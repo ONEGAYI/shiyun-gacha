@@ -60,6 +60,7 @@ internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false,pr
         for (mat in paints) mat.setParameter("serving",0f,0f)
         if (cut>0) {
             optics.setParameter("cut",cut.toFloat())
+            optics.setParameter("witnessFrame",0f)
             optics.setParameter("hand",gpu.paint(gpu.bytes("triptych/hand.png")),gpu.mipClamp)
         }
         optics.setParameter("cloud",gpu.field("cloud",1536,1344),gpu.linear)
@@ -218,6 +219,11 @@ internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false,pr
             mat.setParameter("eye",p[0],p[1],p[2])
             mat.setParameter("meteor",track[13],track[14],track[15])
         }
+    }
+
+    fun witnessFrame(frame:Int) {
+        check(cut==1)
+        optics.setParameter("witnessFrame",frame+1f)
     }
 
     fun present() {
