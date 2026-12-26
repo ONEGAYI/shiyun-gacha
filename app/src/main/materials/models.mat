@@ -13,12 +13,19 @@ material {
         { type : float4, name : clock, precision : high },
         { type : float3, name : meteor, precision : high },
         { type : float4, name : dishPose, precision : high },
+        { type : float2, name : serving, precision : high },
         { type : float3, name : eye, precision : high }
     ]
 }
 vertex {
     void materialVertex(inout MaterialVertexInputs m) {
         m.curve=vec4(0.);
+        // 烘焙篦面 y=.810，内衬与屉圈分离。按各碟足高垫起整块内衬，不动外圈。
+        if(materialParams.board>1.5 && materialParams.scenery==2.) {
+            highp vec3 q=getPosition().xyz;
+            if(q.y>.76 && q.y<.84 && dot(q.xz,q.xz)<.934*.934)
+                m.worldPosition.y+=materialParams.board>3.5 ? .050 : .020;
+        }
         if(materialParams.board>.5 && materialParams.scenery>2.5 && materialParams.scenery<3.5) {
             // 盖和蛋共享这组插值槽，盖用局部坐标随模型运动。
             m.curve.xyz=getPosition().xyz;
@@ -110,9 +117,21 @@ fragment {
             float steam=smoothstep(251.,254.,n)*(1.-smoothstep(257.,272.,n));
             rgb+=steam*vec3(.40,.274,.114)*smoothstep(-.9,1.,p.x-p.z);
             if(n>=378.) {
-                float contact=abs(length(p.xz)-.194)*17.;
-                float shadow=max(0.,length(p.xz-vec2(.032,.012))-.285)*4.4;
-                rgb*=1.-.19*exp(-contact*contact)-.29*exp(-shadow*shadow);
+                vec2 deckXZ=p.xz-materialParams.serving;
+                if(materialParams.board>1.5) {
+                    // 盆足压在篦面；上部宽口的柔影向窗光反向伸出半寸，随盘而动。
+                    bool bowl=materialParams.board>3.5;
+                    float contact=(length(deckXZ)-(bowl?.143:.173))*41.;
+                    float nearEdge=length(deckXZ)- (bowl?.227:.260);
+                    float penumbra=length((deckXZ-vec2(.077,.092))*vec2(1.,.95));
+                    float castShade=1.-smoothstep(.24,bowl?.55:.59,penumbra);
+                    float occlusion=.46*exp(-contact*contact)+.31*(1.-smoothstep(.0,.155,nearEdge))+.34*castShade;
+                    rgb*=1.-min(.71,occlusion)*vec3(.91,.99,1.);
+                } else {
+                    float contact=abs(length(p.xz)-.194)*17.;
+                    float shadow=max(0.,length(p.xz-vec2(.032,.012))-.285)*4.4;
+                    rgb*=1.-.19*exp(-contact*contact)-.29*exp(-shadow*shadow);
+                }
             }
         } else {
             // 还原俯拍冷调、追星时压暗画面上部，触梁后收光。亮边只随实际光位。
@@ -132,7 +151,7 @@ fragment {
                 // 编纹比笼壁受天光多；撞击后的亮金留在提梁本体，光弧由镜头层绘制。
                 rgb+=vec3(.016,.026,.049)*max(0.,normal.y);
                 if(board) {
-                    if(n>233. && n<259.) {
+                    if(n>233. && n<259. && materialParams.board<1.5) {
                         // 火沿真梁顶点传到两脚，再散到足下的竹篾。前层篾片自然遮住后层。
                         vec3 local=variable_curve.xyz;
                         bool handle=getUV0().x>1664./2048. && getUV0().y<1248./3840.;
@@ -209,7 +228,8 @@ fragment {
         gloss+=lobe((d.x+.01)*7.4)*lobe(d.y*17.)*(.78-.45*lobe((d.x-.03)*59.));
         gloss+=.64*lobe((d.x+.057)*14.)*lobe((d.y+.074)*39.);
         gloss*=smoothstep(.5,.83,dot(g,h));
-        float sheen=pow(max(0.,dot(g,normalize(v+vec3(.56,.76,-.32)))),49.);
+        // 避开部分移动 GPU 的零底数幂路径；背光侧 .5^49 < 2e-15，不改变可见釉光。
+        float sheen=pow(max(.5,dot(g,normalize(v+vec3(.56,.76,-.32)))),49.);
         // 亮处按剩余色阶收肩，细小水光不把茶纹截成纯白方块。
         rgb+=vec3(.41,.29,.13)*sheen;
         float glint=.43*lobe((d.x+.055)*29.)*lobe((d.y+.021)*56.);
@@ -226,10 +246,11 @@ fragment {
         vec2 d=p.xz-center.xz-toFoot;
         float contact=length(d*(token?vec2(13.,38.):vec2(7.,10.)));
         float shade=length((d+vec2(.032,-.028))*vec2(4.5,5.9));
-        float shadow=.34*lobe(contact)+.21*lobe(shade);
+        // 包子三道底影由它们各自的网格给出，不能再叠一枚看不见的蛋。
+        float shadow=abs(materialParams.board-3.)<.5 ? 0. : .34*lobe(contact)+.21*lobe(shade);
         vec3 rgb=glaze*vec3(.91,.944,.972)*(1.-shadow*(1.-air));
         // 反光只留在青花和釉口上，物体深度自然裁掉后半段。
-        float edge=lobe((length(p.xz)-.452)*53.);
+        float edge=lobe((length(p.xz-materialParams.serving)-.452)*53.);
         float window=lobe((p.x-.26)*8.)+.48*lobe((p.x+.31)*12.);
         rgb+=vec3(.42,.29,.12)*window*edge*(.67+arrival);
         rgb+=vec3(.21,.109,.036)*arrival*lobe((p.x+.153)*5.)*lobe((p.z-.18)*6.);
@@ -264,6 +285,7 @@ fragment {
         highp float h=max(0.,materialParams.meteor.y-1.292222);
         float power=(8.2+min(215.,38.*h*h))/(250.*d2+.76);
         float bounce=(1.-smoothstep(239.,250.,clock.x))*(.12+.88*slope)*power/(1.+power);
+        if(materialParams.board>1.5) bounce*=.22;
         vec3 rgb;
         if(lane) {
             rgb=lane13(paint,p,normal,clock,bounce);

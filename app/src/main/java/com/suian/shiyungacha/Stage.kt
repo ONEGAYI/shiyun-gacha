@@ -7,13 +7,14 @@ import com.google.android.filament.Filament
 import com.google.android.filament.SwapChain
 
 /** 渲染器和窗口在三餐、演出、揭晓、重抽之间一直存活；只换绘制的场景。 */
-internal class Stage private constructor(private val gpu: Gpu,private val board:Boolean) {
+internal class Stage private constructor(private val gpu: Gpu,private val board:Boolean,private val cut:Int) {
     companion object {
-        fun create(assets: AssetManager,board:Boolean=false): Stage {
+        fun create(assets: AssetManager,board:Boolean=false,cut:Int=0): Stage {
+            require(cut==0 || (board && cut in 1..3))
             Filament.init()
             val engine = Engine.create(Engine.Backend.OPENGL)
             return try {
-                Stage(Gpu(assets,engine),board)
+                Stage(Gpu(assets,engine),board,cut)
             } catch(e: Throwable) {
                 engine.destroy()
                 throw e
@@ -40,7 +41,7 @@ internal class Stage private constructor(private val gpu: Gpu,private val board:
             gpu.model(warmProps[progress++])
             return false
         }
-        val film = story ?: Breakfast(gpu,board).also { story=it }
+        val film = story ?: Breakfast(gpu,board,cut).also { story=it }
         val i=progress-warmProps.size
         if (i>=warmShots.size) return true
         val small=probe ?: gpu.engine.createSwapChain(90,200,0L).also { probe=it }
@@ -56,7 +57,7 @@ internal class Stage private constructor(private val gpu: Gpu,private val board:
     fun prepareFilm() {
         probe?.let { gpu.engine.destroySwapChain(it) }
         probe=null
-        val film=story ?: Breakfast(gpu,board).also { story=it }
+        val film=story ?: Breakfast(gpu,board,cut).also { story=it }
         film.resize(width,height)
         progress=warmProps.size+warmShots.size
     }
@@ -100,7 +101,7 @@ internal class Stage private constructor(private val gpu: Gpu,private val board:
             FirstLight.Source.RESULT -> film.prepare(Take.LAST.toFloat(),steam.seconds(vsync),
                 detail,checkNotNull(previousEgg),n)
             FirstLight.Source.FILM -> film.prepare(n,seconds,detail,isEgg,
-                if(n<FirstLight.CLEAR) n else -1f)
+                if(cut==0 && n<FirstLight.CLEAR) n else -1f)
         }
         return paint(chain,vsync) { film.present() }
     }

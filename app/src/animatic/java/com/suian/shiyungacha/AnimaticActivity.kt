@@ -1,6 +1,7 @@
 package com.suian.shiyungacha
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.media.MediaPlayer
 import android.os.Bundle
 import android.util.Log
@@ -17,9 +18,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -42,9 +45,19 @@ class AnimaticActivity:ComponentActivity() {
             systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
         }
-        val clock=BoardTiming(assets.open("animatic/timing.csv").bufferedReader().use { it.readText() })
-        val proof=ProofFrames.take(this,clock)
-        setContent { BoardScreen(clock,proof) { finish() } }
+        val trio=assets.list("triptych")?.contains("take1.csv")==true
+        val initial=BoardChoice.select(trio,intent.getIntExtra("take",1))
+        fun clock(choice:BoardChoice)=BoardTiming(
+            assets.open(choice.sheet).bufferedReader().use { it.readText() },choice)
+        val first=clock(initial)
+        val proof=ProofFrames.take(this,first)
+        setContent {
+            var choice by remember { mutableStateOf(initial) }
+            key(choice) {
+                val timing=remember { if(choice==initial) first else clock(choice) }
+                BoardScreen(timing,proof,{ choice=it }) { finish() }
+            }
+        }
     }
 }
 
@@ -65,7 +78,14 @@ private class ScreeningRoom(
     private var start=0
     private var active=true
     private var firstUpdate=0
-    private val audio=if(proof==null) checkNotNull(MediaPlayer.create(context,R.raw.board_mix)) else null
+    private val audio=if (proof!=null) null else clock.choice.sound?.let { name ->
+        context.assets.openFd(name).use { fd ->
+            MediaPlayer().apply {
+                setDataSource(fd.fileDescriptor,fd.startOffset,fd.length)
+                prepare()
+            }
+        }
+    } ?: checkNotNull(MediaPlayer.create(context,R.raw.board_mix))
     val view=BoardTexture(context,clock,plate,proof,::present,done) {
         pause()
         failed=true
@@ -139,9 +159,15 @@ private val DeskGold=Color(0xFFF9D58E)
 private val Pearl=Color(0xFFFFF2D3)
 
 @Composable
-private fun BoardScreen(clock:BoardTiming,proof:ProofFrames?,done:()->Unit) {
+private fun BoardScreen(clock:BoardTiming,proof:ProofFrames?,choose:(BoardChoice)->Unit,done:()->Unit) {
     val context=LocalContext.current
-    val plate=rememberPrizePlate("茶叶蛋",WIDTH,HEIGHT)
+    val ink=remember(clock) {
+        if(clock.choice.id<2) null else
+            context.assets.open("triptych/title${clock.choice.id}.png").use {
+                checkNotNull(BitmapFactory.decodeStream(it)).asImageBitmap()
+            }
+    }
+    val plate=rememberPrizePlate(clock.choice.dish,WIDTH,HEIGHT,ink)
     val room=remember(clock,proof) { ScreeningRoom(context,clock,plate,proof,done) }
     DisposableEffect(room) { onDispose { room.close() } }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { room.suspendScreen() }
@@ -149,7 +175,7 @@ private fun BoardScreen(clock:BoardTiming,proof:ProofFrames?,done:()->Unit) {
     MaterialTheme(colorScheme=darkColorScheme(primary=DeskGold,onPrimary=DeskInk,surface=DeskInk,onSurface=Pearl)) {
         BoxWithConstraints(Modifier.fillMaxSize().background(DeskInk),contentAlignment=Alignment.Center) {
             val controls=proof==null && room.ready && !room.playing && !room.failed
-            val space=if(controls) 152.dp else 0.dp
+            val space=if(!controls) 0.dp else if (clock.choice.id==0) 152.dp else 198.dp
             val scale=if(controls) ((maxHeight-space)/maxHeight).coerceIn(.1f,1f) else 1f
             // 只在停住看分镜时给控制条让位，不重建交换链，不遮盖底的最后一眼。
             Box(Modifier.fillMaxSize().graphicsLayer {
@@ -159,15 +185,18 @@ private fun BoardScreen(clock:BoardTiming,proof:ProofFrames?,done:()->Unit) {
                 Box(Modifier.aspectRatio(.45f).clipToBounds()) {
                     AndroidView(factory={ room.view },modifier=Modifier.fillMaxSize())
                     if (proof==null) {
-                        PrizeLettering("茶叶蛋",clock.source(room.shown.toFloat()))
-                        Box(Modifier.fillMaxSize().clickable(enabled=room.ready,
+                        val source=clock.source(room.shown.toFloat())
+                        PrizeLettering(clock.choice.dish,source,ink)
+                        Box(Modifier.fillMaxSize().semantics {
+                            if(source>=plate.title) contentDescription=clock.choice.dish
+                        }.clickable(enabled=room.ready,
                             onClickLabel=if(room.playing) "暂停分镜" else "放映分镜") {
                             if (room.playing) room.pause() else room.play()
                         })
                     }
                 }
             }
-            if (controls) Desk(room,Modifier.align(Alignment.BottomCenter).height(space))
+            if (controls) Desk(room,choose,Modifier.align(Alignment.BottomCenter).height(space))
             if (room.failed || !room.ready && proof==null) {
                 Box(Modifier.fillMaxSize().background(DeskInk),contentAlignment=Alignment.Center) {
                     Text(if(room.failed) "未能启动 3D 舞台" else "一桌山河   /   正在布景",
@@ -179,10 +208,11 @@ private fun BoardScreen(clock:BoardTiming,proof:ProofFrames?,done:()->Unit) {
 }
 
 @Composable
-private fun Desk(room:ScreeningRoom,modifier:Modifier) {
+private fun Desk(room:ScreeningRoom,choose:(BoardChoice)->Unit,modifier:Modifier) {
     val clock=room.clock
     val f=room.cursor
     val name=when {
+        clock.choice.id!=0 && f<clock.frame("drop") -> "执筷"
         f<clock.frame("sky") -> "起势"
         f<clock.frame("island") -> "破云"
         f<clock.frame("dive") -> "湖心岛"
@@ -194,8 +224,19 @@ private fun Desk(room:ScreeningRoom,modifier:Modifier) {
     }
     Column(modifier.fillMaxWidth().widthIn(max=500.dp).padding(horizontal=14.dp),
         verticalArrangement=Arrangement.Center) {
+        if (clock.choice.id!=0) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+            for (cut in BoardChoice.entries.drop(1)) {
+                val active=clock.choice==cut
+                TextButton(onClick={ if(!active) choose(cut) },modifier=Modifier.semantics { selected=active },
+                        contentPadding=PaddingValues(horizontal=5.dp)) {
+                    Text("16.${cut.id}  ${cut.dish}",color=if(active) DeskGold else Pearl,
+                        fontSize=13.sp,maxLines=1)
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-            Text("分镜 15   /   $name",color=Pearl,fontSize=15.sp)
+            val title=if(clock.choice.id==0) "分镜 15" else clock.choice.title
+            Text("$title   /   $name",color=Pearl,fontSize=15.sp,maxLines=1)
             Text(String.format(Locale.ROOT,"%05.2f s    F%03d",f/60f,f),color=DeskGold,
                 fontFamily=FontFamily.Monospace,fontSize=14.sp)
         }

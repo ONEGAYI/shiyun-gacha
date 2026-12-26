@@ -4,7 +4,6 @@ package com.suian.shiyungacha
 internal class PrizeLayout(height: Float) {
     val starY = height * .130f
     val titleY = height * .229f
-    val sealY = height * .307f
     private val titleHeight = height * .102f
 
     fun fit(width: Float, height: Float) = minOf(612f / width, titleHeight / height, 1.5f)

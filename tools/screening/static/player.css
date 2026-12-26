@@ -1,0 +1,274 @@
+.projector {
+  --pj-accent: #ffad68;
+  --pj-text: #f1eee8;
+  container-type: inline-size;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #111316;
+  color: var(--pj-text);
+  color-scheme: dark;
+  user-select: none;
+}
+
+.projector:fullscreen {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+
+.projector *, .projector *::before, .projector *::after { box-sizing: border-box; }
+.projector [hidden] { display: none !important; }
+.projector :is(button, input, select) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.projector :is(button, input, select):focus-visible {
+  outline: 2px solid var(--pj-accent);
+  outline-offset: -2px;
+}
+
+.projector button, .projector .pj-rate {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 7px;
+}
+
+.projector svg { display: block; width: 20px; height: 20px; }
+.projector .pj-stage {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.projector .pj-pane {
+  position: relative;
+  flex: 1 1 0;
+  overflow: hidden;
+  background: #090a0c;
+}
+
+.projector .pj-pair .pj-pane:last-child { border-left: 1px solid #ffffff26; }
+.projector .pj-pane :is(img, video), .projector .pj-pane::before {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.projector .pj-pane .pj-light {
+  z-index: 0;
+  object-fit: cover;
+  opacity: 0.48;
+  transform: scale(1.18);
+  filter: blur(30px) saturate(0.92);
+}
+
+.projector .pj-pane::before {
+  content: "";
+  z-index: 1;
+  background: radial-gradient(ellipse at 50% 44%, transparent 12%, #090a0c66 68%, #090a0cb3 100%);
+}
+
+.projector .pj-pane video { z-index: 2; }
+.projector .pj-pane .pj-cover { z-index: 3; }
+.projector .pj-id { display: none; }
+.projector .pj-pair .pj-id, .projector .pj-sync {
+  position: absolute;
+  z-index: 4;
+  top: 12px;
+  width: auto;
+  height: 28px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid #ffffff24;
+  background: #111316c9;
+  border-radius: 6px;
+}
+
+.projector .pj-id { left: 12px; }
+.projector .pj-pane:last-child .pj-id { left: auto; right: 12px; }
+.projector .pj-pair button.pj-id {
+  gap: 5px;
+  height: 32px;
+  background: #15171bf2;
+}
+.projector button.pj-id svg { width: 16px; height: 16px; flex: none; pointer-events: none; }
+.projector button.pj-id:enabled:hover { border-color: var(--pj-accent); }
+.projector button.pj-id[aria-pressed=true] {
+  color: var(--pj-accent);
+  border-color: #ffad6880;
+  background: #35261df5;
+}
+.projector .pj-sync { left: 50%; transform: translateX(-50%); padding: 0; height: 32px; }
+.projector .pj-sync button { width: auto; height: 100%; padding: 0 9px; border-radius: 5px; }
+.projector .pj-sync button:hover { color: var(--pj-accent); }
+.projector .pj-sync [aria-pressed=true] { color: var(--pj-accent); background: #ffad681c; }
+
+.projector .pj-start {
+  position: absolute;
+  z-index: 5;
+  top: 54%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: clamp(48px, 7cqw, 62px);
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid #fff9ed99;
+  background: #16181c70;
+  box-shadow: 0 4px 18px #06090d36, inset 0 1px 4px #ffffff26;
+  backdrop-filter: blur(10px);
+}
+
+.projector .pj-start svg {
+  /* 24 格视口内，三角形含描边占 14.2 格；固定视口避免网格再缩一次。 */
+  width: 34px;
+  height: 34px;
+  transform: translateX(1.5px);
+}
+.projector .pj-start:hover { color: var(--pj-accent); background: #111316aa; }
+
+.projector .pj-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 60px;
+  padding: 6px 14px 0;
+  background: #15171b;
+}
+
+.projector .pj-play svg { width: 23px; height: 23px; }
+.projector .pj-bar :is(button, select):hover { color: var(--pj-accent); background: #ffffff0c; }
+.projector .pj-counter {
+  margin: 0 auto 0 10px;
+  color: #a8a8ad;
+  font: 500 12px/1.3 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.projector .pj-counter span { color: var(--pj-text); }
+.projector .pj-estimate { display: block; font-size: 11px; }
+.projector .pj-sound { display: flex; align-items: center; position: relative; }
+.projector .pj-sound .pj-gain { width: 70px; height: 32px; accent-color: var(--pj-text); }
+.projector .pj-sound .pj-gain:hover { accent-color: var(--pj-accent); }
+.projector .pj-rate {
+  display: block;
+  width: 56px;
+  margin: 0 4px;
+  appearance: none;
+  text-align: center;
+  text-align-last: center;
+  font-size: 13px;
+  font-weight: 600;
+}
+.projector .pj-rate option { background: #17191c; color: var(--pj-text); }
+
+.projector .pj-track {
+  position: absolute;
+  top: -6px;
+  left: 22px;
+  right: 22px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+}
+
+.projector .pj-track .pj-time {
+  appearance: none;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  background: linear-gradient(to right, var(--pj-accent) var(--played), #ffffff42 var(--played)) center / 100% 3px no-repeat;
+}
+
+.projector .pj-time::-webkit-slider-thumb {
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--pj-accent);
+  box-shadow: 0 0 0 2px #16181c80;
+}
+.projector .pj-time::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border: none;
+  border-radius: 50%;
+  background: var(--pj-accent);
+}
+.projector .pj-track i {
+  position: absolute;
+  pointer-events: none;
+  width: 2px;
+  height: 7px;
+  background: #eeebe6c7;
+  box-shadow: 0 0 0 1px #11131652;
+}
+
+@container (max-width: 550px) {
+  /* 两片等量让出顶栏，触梁切换与版本号不压住画面。 */
+  .projector .pj-pair .pj-pane :is(video, .pj-cover) { top: 48px; height: calc(100% - 48px); }
+  .projector .pj-pair .pj-start { top: calc(54% + 22px); }
+  .projector .pj-pair .pj-id {
+    top: 10px;
+    left: 8px;
+    padding: 0 6px;
+    max-width: calc(100% - 68px);
+    font-size: 11px;
+    line-height: 1.1;
+    overflow-wrap: anywhere;
+  }
+  .projector .pj-pair .pj-pane:last-child .pj-id { left: auto; right: 8px; }
+  .projector .pj-pair button.pj-id { top: 6px; height: 36px; padding: 0 6px; }
+  .projector .pj-sync { top: 6px; height: 36px; white-space: nowrap; }
+  .projector .pj-bar { gap: 0; padding: 6px 6px 0; }
+  .projector .pj-bar button { width: clamp(27px, 9cqw, 36px); }
+  .projector .pj-counter { margin-left: 4px; font-size: 11px; }
+  .projector .pj-rate { width: 45px; margin: 0; font-size: 12px; }
+  .projector .pj-track { left: 14px; right: 14px; }
+  .projector .pj-sound .pj-gain {
+    display: none;
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 118px;
+    height: 40px;
+    padding: 0 12px;
+    background: #16181cf5;
+    border-radius: 8px;
+  }
+  .projector .pj-sound:is(:hover, :focus-within) .pj-gain { display: block; }
+}
+
+@container (max-width: 315px) {
+  .projector .pj-counter { font-size: 10px; }
+  .projector .pj-bar button { width: 8cqw; }
+  .projector .pj-rate { width: 40px; }
+  .projector .pj-sync button { padding: 0 6px; }
+}

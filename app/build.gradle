@@ -4,6 +4,8 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.compose'
 }
 
+def triple = providers.gradleProperty('triptych').isPresent()
+
 android {
     namespace 'com.suian.shiyungacha'
     compileSdk 36
@@ -21,8 +23,9 @@ android {
             initWith release
             signingConfig signingConfigs.debug
             matchingFallbacks = ['release']
-            applicationIdSuffix '.animatic'
-            versionNameSuffix '-v15-board'
+            applicationIdSuffix (triple ? '.animatic.trio' : '.animatic')
+            versionNameSuffix (triple ? '-v16-three' : '-v15-board')
+            manifestPlaceholders = [boardName: triple ? '食运 · 天外一筷' : '食运 · 分镜 15']
             debuggable true
         }
         // 独立性能包，无调试器；不使用正式版身份与签名。
@@ -39,7 +42,7 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = '17' }
-    androidResources { noCompress += ['glb','filamat','rg8','rgba','bin'] }
+    androidResources { noCompress += ['glb','filamat','rg8','rgba','bin','ogg'] }
     sourceSets.main.assets.srcDir(layout.buildDirectory.dir('stage-materials'))
 }
 
@@ -63,29 +66,40 @@ dependencies {
     testImplementation 'org.json:json:20240303'
 }
 
-def compiled = layout.buildDirectory.dir('stage-materials/materials')
-def stageSources = fileTree('src/main/materials') { include '**/*.mat' }
-def compileStage = tasks.register('compileStage') {
-    inputs.files(stageSources)
-    inputs.files(fileTree('src/main/materials') { include '**/*.glsl' })
-    inputs.files(configurations.materialCompiler)
-    outputs.dir(compiled)
-    doLast {
-        def folder = compiled.get().asFile
-        folder.mkdirs()
-        def binary = configurations.materialCompiler.singleFile
-        if (!os.startsWith('windows')) {
-            def execFile = new File(temporaryDir, 'matc')
-            execFile.bytes = binary.bytes
-            execFile.setExecutable(true)
-            binary = execFile
-        }
-        stageSources.each { material ->
-            project.exec {
-                executable binary
-                args '-p','mobile','-a','opengl','-o',new File(folder,material.name.replace('.mat','.filamat')),material
+def compileMaterials = { taskName, compiled, stageSources ->
+    tasks.register(taskName) {
+        inputs.files(stageSources)
+        inputs.files(fileTree('src/main/materials') { include '**/*.glsl' })
+        inputs.files(configurations.materialCompiler)
+        outputs.dir(compiled)
+        doLast {
+            def folder = compiled.get().asFile
+            folder.mkdirs()
+            def binary = configurations.materialCompiler.singleFile
+            if (!os.startsWith('windows')) {
+                def execFile = new File(temporaryDir, 'matc')
+                execFile.bytes = binary.bytes
+                execFile.setExecutable(true)
+                binary = execFile
+            }
+            stageSources.each { material ->
+                project.exec {
+                    executable binary
+                    args '-p','mobile','-a','opengl','-o',new File(folder,material.name.replace('.mat','.filamat')),material
+                }
             }
         }
     }
 }
+
+def specials = ['banquet.mat', 'special.mat']
+def stageSources = fileTree('src/main/materials') { include '**/*.mat'; exclude specials }
+def compileStage = compileMaterials('compileStage', layout.buildDirectory.dir('stage-materials/materials'), stageSources)
 tasks.named('preBuild').configure { dependsOn compileStage }
+if (triple) {
+    def extra = layout.buildDirectory.dir('three-materials')
+    def films = fileTree('src/main/materials') { include specials }
+    def lens = compileMaterials('compileThreeMaterials', extra.map { it.dir('materials') }, films)
+    android.sourceSets.animatic.assets.srcDir(extra)
+    tasks.matching { it.name == 'preAnimaticBuild' }.configureEach { dependsOn lens }
+}

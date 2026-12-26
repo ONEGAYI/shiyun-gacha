@@ -15,20 +15,21 @@ class PrizeLayoutTest {
         }
     }
 
-    @Test fun titleAndSealKeepClearOfStarsAndFood() {
+    @Test fun titleKeepsClearOfStarsAndFood() {
         for (height in listOf(1280f, 1600f, 1680f)) {
             val layout = PrizeLayout(height)
             val starTop = layout.starY - 32f
             val starBottom = layout.starY + 58f
             assertTrue(starTop >= height * .10f)
-            assertTrue(layout.sealY + 26f <= height * .33f)
+            // 菜名回弹到最大时，下方仍留白，不占用原先的落款区域。
+            val titleBottomLimit = height * .285f
             // 原字形和不同字体度量下的短菜名、两行 18 字菜名。
             for ((width, rows) in listOf(299f to 90f, 400f to 145f, 960f to 284f, 1800f to 145f)) {
                 for (n in 456..471) {
                     val k = layout.fit(width, rows) * impression(n.toFloat(), 456)
                     assertTrue(width * k <= 660f)
                     assertTrue(layout.titleY - rows * k / 2 > starBottom)
-                    assertTrue(layout.titleY + rows * k / 2 < layout.sealY - 26f)
+                    assertTrue(layout.titleY + rows * k / 2 < titleBottomLimit)
                 }
             }
             assertTrue(layout.fit(960f, 284f) > layout.fit(1800f, 145f))

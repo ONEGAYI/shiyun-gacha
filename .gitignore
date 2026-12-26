@@ -42,3 +42,13 @@ __pycache__/
 *.pftrace
 *.webm
 *.mp4
+
+# tools/screening/package_room.py 生成的本地分发件及片库数据
+Shiyun-Screening.pyz
+打开样片室.cmd
+关闭样片室.cmd
+**/screening-room/index.json
+**/screening-room/index.lock
+**/screening-room/media/
+**/screening-room/trash/
+**/screening-room/posters/

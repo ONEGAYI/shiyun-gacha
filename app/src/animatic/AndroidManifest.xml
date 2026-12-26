@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <application android:label="食运 · 分镜 15" tools:replace="android:label">
+    <application android:label="${boardName}" tools:replace="android:label">
         <activity android:name=".MainActivity" tools:node="remove"/>
         <activity android:name=".AnimaticActivity" android:exported="true" android:screenOrientation="portrait">
             <intent-filter>

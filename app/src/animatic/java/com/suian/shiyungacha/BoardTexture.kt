@@ -107,7 +107,7 @@ internal class BoardTexture(
         t.setDefaultBufferSize(WIDTH,HEIGHT)
         queue.post {
             renderTask(g) {
-                val engine=stage ?: Stage.create(context.assets,board=true).also { stage=it }
+                val engine=stage ?: Stage.create(context.assets,board=true,cut=timing.choice.id).also { stage=it }
                 val output=Surface(t).also { surface=it }
                 chain=engine.attach(output,budget)
                 fun prepare() {
