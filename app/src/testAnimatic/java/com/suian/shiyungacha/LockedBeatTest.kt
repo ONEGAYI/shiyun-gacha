@@ -148,4 +148,55 @@ class LockedBeatTest {
         val ticks = listOf(0L, 16_579_452L, 50_804_841L, 66_348_708L, 82_928_420L, 99_508_004L)
         assertEquals(listOf(0, 0, 1, 2, 3, 4), ticks.map(clock::advance))
     }
+
+    @Test fun switchOnEitherParityCanUseTailSlackWithoutCrossingTwoFrames() {
+        // beat-a/r1 与 beat-b/r1：偶数个半拍，可能先经历一次整拍，再跨三个半拍。
+        for (half in listOf(8_289_000L, 8_291_600L, 8_294_000L)) {
+            for (cut in 6..89) for (bridge in 0..1) {
+                val clock = warmed(half)
+                val pivot = cut + 2 * bridge
+                val times = (0..cut).toMutableList()
+                if (bridge == 1) times.add(pivot)
+                times.addAll(pivot + 3..1378 step 2)
+                val changes = times.map { it * half }.takeWhile { it < duration }
+                    .map { it to clock.advance(it) }.distinctBy { it.second }
+                assertEquals("half=$half cut=$cut bridge=$bridge", 684, changes.size)
+                assertTrue(changes.withIndex().all { (f, sample) ->
+                    sample.second == f && kotlin.math.abs(sample.first - f * 1e9 / 60) < 42e6
+                })
+                assertTrue(changes.last().first + half * 2 <= duration)
+            }
+        }
+    }
+
+    @Test fun lateFirstSampleAndReboundDoNotCancelTheFastWarmup() {
+        // beat-a/r4：首拍延迟，第二拍回摆。一个偏晚的回调不是降频证据。
+        val clock = warmed(16_582_784)
+        val ticks = listOf(0L, 17_736_025L, 33_064_792L, 49_634_908L, 66_216_412L)
+        assertEquals(listOf(0, 0, 0, 1, 2), ticks.map(clock::advance))
+    }
+
+    @Test fun newRefreshModeNear60NeedsNoPaddingButAnIsolatedLateTickDoes() {
+        for (offset in listOf(-15_000, 0, 15_000)) {
+            val first = 16_666_667L + offset
+            val changed = warmed(8_291_000L)
+            assertEquals(1, changed.advance(first))
+            assertEquals(2, changed.advance(33_333_333L))
+
+            val same = warmed(16_582_000L)
+            assertEquals(0, same.advance(first))
+            assertEquals(0, same.advance(33_164_000L))
+            assertEquals(1, same.advance(49_746_000L))
+        }
+    }
+
+    @Test fun switchCannotSpendTheLastFrameOrExceedThePhaseLimit() {
+        // 16.64 ms 只有约 18 ms 余量，不够 1.5 拍。16.56 ms 片头已有两拍，
+        // 若在早期额外等一拍，下一格会落后音轨约 48 ms。
+        for ((half, cut, expected) in listOf(Triple(8_320_000L, 36, 19), Triple(8_280_000L, 35, 17))) {
+            val clock = warmed(half)
+            for (i in 0..cut) clock.advance(i * half)
+            assertEquals(expected, clock.advance((cut + 3) * half))
+        }
+    }
 }
