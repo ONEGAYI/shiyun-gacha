@@ -72,6 +72,7 @@ internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false,pr
         for ((i,z) in floatArrayOf(-.74f,-.28f,.51f,.76f).withIndex()) {
             val material=gpu.instance("kettle").apply {
                 setParameter("grain",gpu.grain,gpu.tiled)
+                setParameter("board",mode)
                 setParameter("row",i.toFloat())
             }
             val plane=gpu.shape(floatArrayOf(-1.73f,.81f,z,1.73f,.81f,z,1.73f,3.63f,z,-1.73f,3.63f,z),

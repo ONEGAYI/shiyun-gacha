@@ -9,7 +9,7 @@ internal enum class BoardChoice(val id:Int,val title:String,val dish:String) {
 
     val label get()=when(this) {
         CLASSIC -> dish
-        OFFER -> "18.1  $dish"
+        OFFER -> "18.2  $dish"
         SNACK, RING -> "16.$id  $dish"
     }
 

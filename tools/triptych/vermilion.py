@@ -8,7 +8,7 @@ import finish
 import rescore
 
 EDITS=("morning","skyguest")
-TITLES={"V18":"朱砂拓印", "V18.1":"初照湖心"}
+TITLES={"V18":"朱砂拓印", "V18.1":"初照湖心", "V18.2":"早市晴光"}
 
 
 def tracks(folder):

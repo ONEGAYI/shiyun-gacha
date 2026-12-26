@@ -113,6 +113,19 @@ class Sources(unittest.TestCase):
 
 
 class Catalogue(unittest.TestCase):
+    def test_v18_2_market_morning_keeps_the_lake_and_seal_timeline(self):
+        lake = history.describe("v18_1-animatic/V18.1-morning.mp4", 684 / 60)
+        for mix, name, order in (("morning", "晨光版", 18201), ("skyguest", "云上来客", 18200)):
+            with self.subTest(mix=mix):
+                key = history.clip_key("v18_2", f"animatic/V18.2-{mix}.mp4")
+                cut = history.describe(key, 684 / 60)
+                self.assertEqual((cut["version"], cut["title"], cut["order"]),
+                                 ("V18.2", "早市晴光 · " + name, order))
+                for field in ("primary", "kind", "anchor", "poster", "posterY", "chapters"):
+                    self.assertEqual(cut[field], lake[field], field)
+                for word in ("出云", "湖心岛", "片尾街巷", "通透", "朱砂"):
+                    self.assertIn(word, cut["note"])
+
     def test_v18_1_first_light_keeps_seal_marks_and_leads_with_morning(self):
         seal = history.describe("v18-animatic/V18-morning.mp4", 684 / 60)
         for mix, name, order in (("morning", "晨光版", 18101), ("skyguest", "云上来客", 18100)):

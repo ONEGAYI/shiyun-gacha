@@ -4,6 +4,7 @@ material {
     parameters : [
         { type : sampler2d, name : grain },
         { type : float4, name : clock, precision : high },
+        { type : float, name : board },
         { type : float, name : row }
     ]
 }
@@ -76,8 +77,11 @@ fragment {
             float flow=taper*flank*(.47+.72*low.r);
             float silk=(.195*edge+.154*feather+.16*ribbon)*flow;
             float vapour=(.026+.026*wisps.g)*taper*flank+silk;
-            density=mix(density,vapour*mix(1.,.48,front),settle);
+            // 早市的亮石路会吃掉余汽。只给后帘卷起的薄边一线逆光，不把蛋和盘罩白。
+            float sunlit=(materialParams.board==2. && row<1.5) ? silk*back : 0.;
+            density=mix(density,vapour*mix(1.,.48,front)+.26*sunlit,settle);
             color=mix(color,mix(vec3(.80,.875,.91),vec3(1.,.89,.71),back),settle);
+            color+=vec3(.19,.28,.43)*sunlit*settle;
         }
         float alpha=clamp(shape*release*density,0.,.91);
         m.baseColor=vec4(min(color,vec3(1.))*alpha,alpha);

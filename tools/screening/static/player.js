@@ -38,7 +38,7 @@ export function starStudy(clip) {
 }
 
 export function sealTrack(clip) {
-  const match = /^(V18(?:\.1)?)-(morning|skyguest)\.mp4$/.exec(clip.filename);
+  const match = /^(V18(?:\.[12])?)-(morning|skyguest)\.mp4$/.exec(clip.filename);
   if (match) return { version: match[1], label: match[2] === "morning" ? "晨光版" : "云上来客" };
 }
 
