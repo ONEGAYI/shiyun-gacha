@@ -5,7 +5,8 @@ material {
     parameters : [
         { type : sampler2d, name : grain },
         { type : float4, name : clock, precision : high },
-        { type : float3, name : eye, precision : high }
+        { type : float3, name : eye, precision : high },
+        { type : float3, name : spark, precision : high }
     ]
 }
 fragment {
@@ -32,6 +33,19 @@ fragment {
             rgb=vec3(0.);
             if(mixLake<1.) rgb=varnish13(q,ray,clock,-1.);
             if(mixLake>0.) rgb=mix(rgb,lake13(q,ray,clock,length(p-eye)),mixLake);
+        }
+        if(clock.x>102. && clock.x<244.) {
+            // 反射光跟着同一颗星下坠，不是锁在屏幕上的第二颗星。漆面波纹把倒影拉碎。
+            highp vec3 light=normalize(materialParams.spark-p);
+            highp vec3 d=reflect(ray,vec3(0.,1.,0.))-light;
+            vec3 field=textureLod(materialParams_grain,q*vec2(.69,.84),.9).rgb;
+            vec2 rough=field.gb-vec2(.49);
+            vec2 slope=d.xz+rough*vec2(.32,.49);
+            float shards=exp(-dot(slope*slope,vec2(205.,69.)));
+            float high=exp(-dot(slope,slope)*866.);
+            float glow=smoothstep(102.,132.,clock.x)*(1.-smoothstep(232.,244.,clock.x));
+            float wet=smoothstep(.42,.78,field.b);
+            rgb+=vec3(1.,.61,.215)*glow*(.19*shards+.78*high)*(.19+wet);
         }
         m.baseColor=vec4(clamp(rgb,0.,1.),1.);
     }

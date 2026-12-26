@@ -6,8 +6,6 @@ import kotlin.math.*
 import com.suian.shiyungacha.Portico.Companion.Y
 import com.suian.shiyungacha.Portico.Companion.Z
 import com.suian.shiyungacha.Portico.Companion.AIM
-import com.suian.shiyungacha.Portico.Companion.sinPitch
-import com.suian.shiyungacha.Portico.Companion.cosPitch
 
 /** 一维轨道、两组可见摊位、一根过镜的柱。没有按来源/目的地分支的切换脚本。 */
 internal class Market(private val gpu: Gpu) {
@@ -25,8 +23,14 @@ internal class Market(private val gpu: Gpu) {
 
     private var lens = Portico(.45f)
     private val aspect get() = lens.aspect
-    private val fx get() = lens.fx
-    private val fy get() = lens.fy
+    private var zoom = 1f
+    private var sinPitch = Portico.sinPitch
+    private var cosPitch = Portico.cosPitch
+    private var lift = 0f
+    private val fx get() = lens.fx*zoom
+    private val fy get() = lens.fy*zoom
+    private var targetWidth=0
+    private var targetHeight=0
     private val filter = RailFilter()
     private val transform = FloatArray(16)
     private var lastPosition: Float? = null
@@ -93,6 +97,7 @@ internal class Market(private val gpu: Gpu) {
                 finishes[i].opening(rail.postX)
                 finishes[i].setParameter("side",if(tag=="A") -1f else 1f)
                 finishes[i].setParameter("pulse",sin(seconds*1.3f+index))
+                finishes[i].setParameter("lift",if(i==0 && spec.hero=="assets") lift else 0f)
             }
         }
     }
@@ -125,10 +130,10 @@ internal class Market(private val gpu: Gpu) {
     }
 
     fun resize(width: Int,height: Int) {
+        if(width==targetWidth && height==targetHeight) return
+        targetWidth=width; targetHeight=height
         lens = Portico(width.toFloat()/height)
         view.viewport=Viewport(0,0,width,height)
-        // 在较短的手机上也让器物、木柱投影与选景交线共用同一组实际焦距。
-        water.setParameter("lens",fx,fy,cosPitch,sinPitch)
     }
 
     private fun bind(a: Stall,b: Stall) {
@@ -145,7 +150,7 @@ internal class Market(private val gpu: Gpu) {
         water.color("sunB",b.spec.accent)
     }
 
-    fun prepare(frame: MarketFrame, seconds: Float, detail: Float, vsync:Long) {
+    fun prepare(frame: MarketFrame, seconds: Float, detail: Float, vsync:Long, launch:Float=-1f) {
         val position=filter.sample(frame.position,vsync)
         val track = Arcade.sample(position, frame.pools.size)
         val first = frame.pools[track.left].name
@@ -164,8 +169,18 @@ internal class Market(private val gpu: Gpu) {
         swing = (swing+angularSpeed*dt).coerceIn(-.64f,.64f)
         val moving = min(1f,abs(velocity)*.39f)
         val tilt = swing*14f + 1.25f*sin(seconds*1.65f)
+        // 移镜时桌面反射、檐柱裁剪和蒸汽跟着同一台相机，回到首页恢复原投影。
+        zoom=FirstLight.zoom(launch)
+        lift=FirstLight.lift(launch)
+        val aim=AIM+.42f*smooth(8f,24f,launch)
+        val distance=sqrt((Y-aim)*(Y-aim)+Z*Z)
+        sinPitch=(Y-aim)/distance
+        cosPitch=Z/distance
+        water.setParameter("lens",fx,fy,cosPitch,sinPitch)
+        atmosphere.setParameter("launch",launch,FirstLight.cover(launch),
+            FirstLight.x(launch),FirstLight.y(launch))
         gpu.camera.setProjection(Math.toDegrees(2.0*atan(.5/fy)),aspect.toDouble(),.03,44.0,Camera.Fov.VERTICAL)
-        gpu.camera.lookAt(0.0,Y.toDouble(),Z.toDouble(),0.0,AIM.toDouble(),0.0,0.0,1.0,0.0)
+        gpu.camera.lookAt(0.0,Y.toDouble(),Z.toDouble(),0.0,aim.toDouble(),0.0,0.0,1.0,0.0)
         val timing = seconds%2048f
         water.opening(track.postX)
         atmosphere.opening(track.postX)

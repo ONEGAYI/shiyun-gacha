@@ -2,6 +2,7 @@ material {
     name : BakedDawn,
     shadingModel : unlit,
     requires : [uv0],
+    variables : [ curve ],
     flipUV : false,
     culling : none,
     parameters : [
@@ -10,8 +11,24 @@ material {
         { type : float, name : scenery },
         { type : float4, name : clock, precision : high },
         { type : float3, name : meteor, precision : high },
+        { type : float4, name : dishPose, precision : high },
         { type : float3, name : eye, precision : high }
     ]
+}
+vertex {
+    void materialVertex(inout MaterialVertexInputs m) {
+        m.curve=vec4(0.);
+        if(materialParams.scenery>4.5 && materialParams.scenery<5.5) {
+            // 母版经线 r=.194·sqrt(1-t²)·(1-.122t)，t 为归一化蛋高。
+            // 用隐式曲面梯度而非三角面法线做釉光。按逆转置变换，保留落地时的不等比压缩。
+            highp vec3 p=getPosition().xyz;
+            highp float t=p.y/.255;
+            highp vec3 g=vec3(p.x,.14759*(1.-.122*t)*(.122+t-.244*t*t),p.z);
+            highp mat3 a=mat3(getWorldFromModelMatrix());
+            g/=vec3(dot(a[0],a[0]),dot(a[1],a[1]),dot(a[2],a[2]));
+            m.curve.xyz=normalize(a*g);
+        }
+    }
 }
 fragment {
     #include "shore.glsl"
@@ -48,6 +65,8 @@ fragment {
             float shade=(.38+.11*smoothstep(377.,385.,clock.x))*shadow;
             rgb*=1.-vec3(1.12,.98,.88)*shade*roof*mix(.16,1.,wall);
         }
+        // 推近后把食物留给暖窗光，巷口退回青蓝阴影。
+        rgb*=mix(vec3(1.),vec3(.41,.60,.69),smoothstep(380.,419.,clock.x));
         return rgb+vec3(.16,.072,.02)*bounce;
     }
 
@@ -60,29 +79,33 @@ fragment {
         // 笼壁烘焙时降低了色度；盖底和内屉在独立的图集区域。
         vec3 rgb=cane13(paint,lid?.059:.076);
         if(back) {
-            rgb=max(vec3(0.),paint*vec3(1.014,.975,1.)-vec3(.004,.014,.067));
+            rgb=paint*vec3(.95,.93,.89)+vec3(.043,.026,.009);
             float burst=smoothstep(252.,256.,n)*(1.-smoothstep(261.,265.,n));
             // 盖底飞出时背光，转正贴镜才吃到正面窗光。
             float turn=1.-smoothstep(276.,288.,n);
-            rgb=max(vec3(0.),rgb-turn*vec3(.116,.112,.145));
-            float height=1.-smoothstep(1.4,4.,p.y);
-            rgb+=vec3(.231,.16,.095)*burst*(.74+.26*height);
+            rgb*=1.-turn*.26;
+            vec2 weave=(getUV0()*vec2(2048.,3840.)-vec2(896.,2944.))/896.;
+            float window=smoothstep(-.6,1.1,weave.x-.53*weave.y);
+            rgb+=vec3(.105,.081,.054)*window;
+            rgb+=vec3(.255,.17,.082)*burst*(1.-.47*window);
             if(n>344.) {
                 // 盖底图集按局部 -Z 排布。此段转角固定，消去局部高度得到盖心的世界高度，
                 // 下滑时窗下的反照随整片竹编抬起，抵消静态烘焙里原有的上缘阴影。
                 float localZ=(2944.-3840.*getUV0().y)*(2.10/1792.);
                 float centerY=p.y-.985*localZ;
                 float drop=clamp(2.30-centerY,0.,1.57)*smoothstep(344.,355.,n);
-                rgb+=vec3(.048,.084,.118)*drop;
+                rgb+=vec3(.023,.049,.062)*drop;
             }
         } else if(deck) {
             rgb=max(vec3(0.),paint-vec3(.0,.016,.063));
             // 微抬笼盖时内唇仍在盖檐阴影里。落碟后，碟足和直径 .944 的碟面分别投影。
-            rgb*=.60+.40*smoothstep(251.,255.,n);
+            rgb*=.57+.43*smoothstep(251.,255.,n);
+            float steam=smoothstep(251.,254.,n)*(1.-smoothstep(257.,272.,n));
+            rgb+=steam*vec3(.40,.274,.114)*smoothstep(-.9,1.,p.x-p.z);
             if(n>=378.) {
                 float contact=abs(length(p.xz)-.194)*17.;
                 float shadow=max(0.,length(p.xz-vec2(.032,.012))-.285)*4.4;
-                rgb*=1.-.32*exp(-contact*contact)-.42*exp(-shadow*shadow);
+                rgb*=1.-.19*exp(-contact*contact)-.29*exp(-shadow*shadow);
             }
         } else {
             // 还原俯拍冷调、追星时压暗画面上部，触梁后收光。亮边只随实际光位。
@@ -106,8 +129,75 @@ fragment {
                 rgb=mix(rgb,vec3(1.,.808,.349)+.21*(paint-.62),strike*handle*.91);
             }
         }
+        if(!lid) {
+            float open=smoothstep(251.,254.,n)*(1.-smoothstep(257.,272.,n));
+            float sun=smoothstep(-.6,.84,p.x-.42*p.z);
+            float lip=smoothstep(.79,.93,p.y);
+            rgb+=vec3(.38,.26,.105)*open*lip*(.12+.88*sun);
+            rgb*=mix(vec3(1.),vec3(.55,.53,.58)+.24*sun,smoothstep(379.,412.,n));
+        }
         float rim=1.-clamp(abs(dot(normal,ray)),0.,1.);
         return rgb+vec3(.043,.026,.011)*rim*rim*rim;
+    }
+
+    float lobe(float x) { return exp(-x*x); }
+
+    vec3 marbledEgg(vec3 tea,vec3 v,highp vec3 p,float arrival) {
+        highp vec3 g=normalize(variable_curve.xyz);
+        // 近窗柔光，盘面反射从下方补冷。透光只偏向后窗，不给整颗蛋描边。
+        float key=clamp(.49+.57*dot(g,vec3(-.63,.74,.22)),0.,1.);
+        float fill=max(0.,-g.y);
+        float graze=1.-max(0.,dot(g,v));
+        float warm=smoothstep(-.18,.82,dot(g,vec3(.79,.59,-.16)));
+        vec3 rgb=tea*mix(vec3(.62,.49,.46),vec3(1.04,1.01,.966),key);
+        rgb+=vec3(.086,.106,.126)*fill;
+        rgb+=vec3(.39,.268,.098)*warm*(.21+.79*graze);
+        rgb+=vec3(1.,.73,.315)*warm*graze*graze*(.43+.36*arrival);
+        rgb*=.75+.25*smoothstep(.89,.972,p.y);
+        // 光源映入湿润表面，宽柔光里嵌一对分开的窗格；小尺度起伏随蛋滚动。
+        vec2 ripple=textureLod(materialParams_grain,getUV0()*vec2(3.,1.5),1.5).rg-.45;
+        vec3 h=normalize(v+normalize(vec3(-.71,.71,.08)));
+        vec2 d=g.xy-h.xy+.071*ripple;
+        d.x+=.36*d.y;
+        float gloss=.32*lobe(d.x*3.4)*lobe(d.y*5.2);
+        gloss+=lobe((d.x+.01)*7.4)*lobe(d.y*17.)*(.78-.45*lobe((d.x-.03)*59.));
+        gloss+=.64*lobe((d.x+.057)*14.)*lobe((d.y+.074)*39.);
+        gloss*=smoothstep(.5,.83,dot(g,h));
+        float sheen=pow(max(0.,dot(g,normalize(v+vec3(.56,.76,-.32)))),49.);
+        // 亮处按剩余色阶收肩，细小水光不把茶纹截成纯白方块。
+        rgb+=vec3(.41,.29,.13)*sheen;
+        float glint=.43*lobe((d.x+.055)*29.)*lobe((d.y+.021)*56.);
+        return mix(rgb,vec3(1.,.996,.971),1.-exp(-1.58*gloss))+glint*vec3(.22,.23,.26);
+    }
+
+    vec3 saucer(vec3 glaze,highp vec3 p,highp vec4 center,float arrival) {
+        if(getUV0().y>896./1152.) return glaze*vec3(.70,.78,.82);
+        bool token=center.w<0.;
+        float air=smoothstep(token?1.16:1.14,1.53,center.y);
+        // 实测签底由左角滚向右角，第二次落地时移到右前方。
+        float roll=smoothstep(402.,411.,materialParams.clock.x);
+        vec2 toFoot=token?mix(vec2(-.045,.089),vec2(.043,.076),roll):vec2(-.04,.023);
+        vec2 d=p.xz-center.xz-toFoot;
+        float contact=length(d*(token?vec2(13.,38.):vec2(7.,10.)));
+        float shade=length((d+vec2(.032,-.028))*vec2(4.5,5.9));
+        float shadow=.34*lobe(contact)+.21*lobe(shade);
+        vec3 rgb=glaze*vec3(.91,.944,.972)*(1.-shadow*(1.-air));
+        // 反光只留在青花和釉口上，物体深度自然裁掉后半段。
+        float edge=lobe((length(p.xz)-.452)*53.);
+        float window=lobe((p.x-.26)*8.)+.48*lobe((p.x+.31)*12.);
+        rgb+=vec3(.42,.29,.12)*window*edge*(.67+arrival);
+        rgb+=vec3(.21,.109,.036)*arrival*lobe((p.x+.153)*5.)*lobe((p.z-.18)*6.);
+        return rgb;
+    }
+
+    vec3 lacquer(vec3 paint,vec3 v,highp vec3 p,float arrival) {
+        vec2 uv=getUV0();
+        float gold=smoothstep(.19,.58,paint.g);
+        float sweep=lobe((uv.x*2.+.59*uv.y-.48-.39*v.x-.62*(p.y-1.15))*6.);
+        vec3 rgb=paint*mix(vec3(.94,.91,.94),vec3(1.,.98,.93),gold);
+        rgb+=vec3(.31,.24,.14)*gold*(.27*arrival+sweep);
+        if(uv.x<.5) rgb+=vec3(.103,.084,.069)*sweep;
+        return rgb*(.78+.22*smoothstep(.89,.996,p.y));
     }
 
     void material(inout MaterialInputs m) {
@@ -121,7 +211,7 @@ fragment {
         highp vec3 normal=normalize(cross(dFdx(p),dFdy(p)));
         if(dot(normal,ray)>0.) normal=-normal;
         bool lane=role>.5 && role<1.5;
-        if(lane && !street13(eye,ray,clock)) discard;
+        if(lane && !street13(eye,ray,clock) && distance(p.xz,vec2(-1.55,-1.07))>.66) discard;
         highp vec3 light=materialParams.meteor-p;
         highp float d2=dot(light,light);
         float slope=max(0.,dot(normal,light)*inversesqrt(d2+.001));
@@ -134,20 +224,10 @@ fragment {
         } else if(role<3.5) {
             rgb=basket13(paint,p,normal,ray,clock,role,bounce);
         } else {
-            // 瓷釉和蛋壳的窄窗高光，不给签字纹样另加光斑。
-            float spot=clamp(dot(normal,normalize(vec3(.21,.72,.78))),0.,1.);
-            float rim=1.-clamp(abs(dot(normal,ray)),0.,1.);
-            float hop=1.-smoothstep(389.,403.,clock.x);
-            float reveal=1.-smoothstep(381.,397.,clock.x);
-            vec3 tint=role<4.5 ? vec3(.823,.803,.784) : vec3(.866,.788,.823);
-            if(role>5.5) tint=vec3(.968,.942,.895);
-            rgb=paint*tint+vec3(1.,.65,.26)*(.034*hop+.069*rim*rim);
-            rgb=mix(rgb,vec3(.948,.881,.763),.63*reveal);
-            if(role<5.5) rgb+=vec3(.13,.12,.1)*pow(spot,46.);
-            if(role<4.5) {
-                vec3 cap=vec3(.843,.826,.793)+.105*reveal;
-                rgb=min(rgb,cap);
-            }
+            float arrival=lobe((clock.x-402.)*.36)+.42*lobe((clock.x-411.)*.41);
+            if(role<4.5) rgb=saucer(paint,p,materialParams.dishPose,arrival);
+            else if(role<5.5) rgb=marbledEgg(paint,-ray,p,arrival);
+            else rgb=lacquer(paint,-ray,p,arrival);
         }
         m.baseColor=vec4(clamp(rgb,0.,1.),1.);
     }

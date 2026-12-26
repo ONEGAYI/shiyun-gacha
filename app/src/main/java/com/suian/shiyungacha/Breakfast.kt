@@ -142,8 +142,8 @@ internal class Breakfast(private val gpu: Gpu) {
             }
             actors[i].show(on)
         }
-        if(n>=240f) {
-            if(n<=283f) Sensor.project(p,1,-.00661126f,1.2054789f,.00220816f,peak)
+        if(n>=240f && n<280f) {
+            Sensor.project(p,1,-.00661126f,1.2054789f,.00220816f,peak)
             Sensor.project(p,if(isEgg)3 else 4,0f,0f,0f,center)
             glass.setParameter("orb",(center[0]-360f)/720f,(center[1]-800f)/720f,
                 (peak[0]-360f)/720f,(peak[1]-800f)/720f)
@@ -152,8 +152,8 @@ internal class Breakfast(private val gpu: Gpu) {
         }
     }
 
-    fun prepare(n:Float,seconds:Float,detail:Float,egg:Boolean) {
-        film.at(n,egg)
+    fun prepare(n:Float,seconds:Float,detail:Float,egg:Boolean,launch:Float=-1f) {
+        film.at(n,egg,hero=true,aspect=aspect)
         val p=film.pose
         val track=film.track
         val scale=aspect/.45f
@@ -162,21 +162,30 @@ internal class Breakfast(private val gpu: Gpu) {
         optics.setParameter("clock",n,scale,travel,detail)
         optics.setParameter("eye",p[0],p[1],p[2])
         if(n<250f) light(track)
+        val inSky=launch>=FirstLight.JOIN
+        optics.setParameter("launch",launch,FirstLight.cover(launch),
+            if(inSky) track[16]-360f else FirstLight.x(launch),
+            if(inSky) 800f-track[17] else FirstLight.y(launch))
         droplets.sample(n,scale,film)
-        cover.show(n>=240f)
+        cover.show(n>=240f && n<280f)
         ground=n>=87f
         if(!ground) return
         focus(p)
         sky.setParameter("clock",n,scale,travel,detail)
         lake.setParameter("clock",n,scale,travel,detail)
         lake.setParameter("eye",p[0],p[1],p[2])
-        city.show(travel>141f)
+        lake.setParameter("spark",track[13],track[14],track[15])
+        city.show(n>=165f)
         performance(n,seconds,detail,egg)
         for ((mat,node) in vapour) {
             node.show(n>=249f)
             if(n>=249f) mat.setParameter("clock",n,seconds,scale,detail)
         }
+        val subject=if(egg) 61 else 77
         for (mat in paints) {
+            if(n>=378f) mat.setParameter("dishPose",p[subject+12],p[subject+13],p[subject+14],
+                if(egg) 1f else -1f)
+            else mat.setParameter("dishPose",0f,0f,0f,0f)
             mat.setParameter("clock",n,scale,travel,detail)
             mat.setParameter("eye",p[0],p[1],p[2])
             mat.setParameter("meteor",track[13],track[14],track[15])

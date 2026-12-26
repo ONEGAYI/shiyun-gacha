@@ -26,11 +26,15 @@ uniform vec4 clockTime;
 out vec4 result;
 """
     probe = "" if legacy else """
-    if(clockTime.y == 2.) {
+    if(clockTime.y == 2. || clockTime.y == 3.) {
         vec2 p=(uv-.5)*vec2(720.,-1600.)/materialParams.airEye.w;
         vec3 d=normalize(materialParams.airFront+p.x*materialParams.airRight+p.y*materialParams.airUp);
         float dist=materialParams.eye.y/max(.013,-d.y);
         result=stratusBank(materialParams.eye,d,clockTime,dist);
+        if(clockTime.y == 3.) {
+            result.r = street13(materialParams.eye,d,clockTime) ? 1. : 0.;
+            result.g = step(1.36,length((materialParams.eye + d*dist).xz));
+        }
     }
 """
     return prefix + shore.read_text(encoding="utf8") + "\n" + SHADER.read_text(encoding="utf8") + """

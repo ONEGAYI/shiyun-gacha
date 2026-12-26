@@ -295,6 +295,16 @@ private fun Result(draw: Draw, done: () -> Unit, again: () -> Unit) {
                         fontWeight = FontWeight.Bold, shadow = Shadow(Color(0xFFFFEACC), Offset.Zero, 12f)),
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
+        } else {
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxHeight(.23f)
+                .navigationBarsPadding().widthIn(max = 480.dp).fillMaxWidth()
+                .padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    BreakfastAction("就吃这个", Modifier.weight(1f), done)
+                    BreakfastAction("再抽一次", Modifier.weight(1f), again, replay = true)
+                }
+            }
+            return@BoxWithConstraints
         }
         Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
             .widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 18.dp)
@@ -310,6 +320,31 @@ private fun Result(draw: Draw, done: () -> Unit, again: () -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Text("再抽一次", style = goldText(23))
             }
+        }
+    }
+}
+
+@Composable
+private fun BreakfastAction(label: String, modifier: Modifier, click: () -> Unit, replay: Boolean = false) {
+    val shape = RoundedCornerShape(17.dp)
+    val lacquer = if (replay) listOf(Color(0xF1233938), Color(0xF10A1B1F))
+        else listOf(Color(0xFFC93F25), Color(0xFFAA230F), Color(0xFF781107))
+    val trim = Brush.verticalGradient(listOf(Color(0xFFFFE9A2), Color(0xFFCA8434)))
+    BoxWithConstraints(modifier.height(60.dp).clip(shape)
+        .background(Brush.verticalGradient(lacquer))
+        .border(if (replay) 1.dp else 1.5.dp, trim, shape)
+        .clickable(role = Role.Button, onClick = click), contentAlignment = Alignment.Center) {
+        val available = maxWidth - if (replay) 42.dp else 18.dp
+        val font = with(androidx.compose.ui.platform.LocalDensity.current) {
+            minOf(23.sp.toPx(), available.coerceAtLeast(1.dp).toPx() / 4.2f, maxHeight.toPx() * .47f).toSp()
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (replay) {
+                Mark(Symbol.Again, Gold, 21.dp)
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(label, maxLines = 1, style = goldText(23).copy(fontSize = font,
+                color = if (replay) Gold else Color(0xFFFFF1CB)))
         }
     }
 }

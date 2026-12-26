@@ -34,9 +34,9 @@ fragment {
         vec4 seed=fract(rnd*vec4(11.,7.,13.,23.));
         highp vec2 d=vec2(p.x-width*(2.*seed.x-1.),(fract(h)-.5+.36*(seed.y-.5))*24.);
         float core=bell(abs(d.x)*.30+abs(d.y)*.18);
-        float streak=bell(d.y*.83)*bell(d.x*.0085);
+        float streak=bell(d.y*.83)*bell(d.x*.034);
         float glint=.58+.29*seed.z+.14*sin(time*.59+seed.a*17.);
-        return glint*(6.7*core+1.32*streak+.25*bell(length(d)*.076));
+        return glint*(6.7*core+.44*streak+.25*bell(length(d)*.076));
     }
 
     // 沿竹梁原弧亮起；下侧弧面只点亮相邻几条交错竹篾。
@@ -46,11 +46,12 @@ fragment {
         q/=max(k,.01);
         highp vec2 a=q-vec2(1.,218.);
         a.y+=.036*a.x;
-        float arc=(length(a*vec2(.708,1.))-189.);
+        vec2 fleck=textureLod(materialParams_grain,q*.007+vec2(.13,n*.019),.7).rg;
+        float arc=length(a*vec2(.708,1.))-189.+8.*(fleck.r-.45);
         float edge=1.-smoothstep(181.,201.,q.y);
         float ignite=smoothstep(240.,245.,n);
         float run=1.-smoothstep(218.*ignite,38.+260.*ignite,abs(q.x));
-        float gold=edge*run*(3.95*bell(arc*.266)+.93*bell(arc*.056)+.43*bell(arc*.021));
+        float gold=edge*run*((.81+3.54*fleck.g)*bell(arc*.266)+.93*bell(arc*.056)+.43*bell(arc*.021));
         float age=n-240.;
         // 梁上的金屑自落点向两侧飞散，粒子随横芒展开，收住两翼亮度。
         float throwOut=smoothstep(2.,10.,age);
@@ -78,126 +79,35 @@ fragment {
         return gold;
     }
 
-    // F252 硬切后换成笼口，金线先从迎光一侧开始，再沿椭圆传到背面。
+    // 开盖时只有一小片逆光散射和金屑。亮边、落地回光留给实景表面和蒸汽。
     float openLight(highp vec2 pix, highp float n, float detail) {
         highp float age=n-252.;
-        float settle=1.-pow(max(0.,1.-age/27.),3.);
-        highp vec2 center=vec2(0.,185.-12.*settle);
-        highp vec2 q=pix-center;
-        vec2 r=vec2(299.-19.*settle,104.-31.*settle);
-        float rim=(length(q/r)-1.)*r.y*(1.+1.06*smoothstep(.68,1.,abs(q.x)/r.x));
-        float phase=smoothstep(.0,2.6,age);
-        float nearEdge=mix(smoothstep(-.17,.12,q.y/r.y),1.,phase);
-        float glow=bell((age-6.)*.135);
-        float decay=1.-smoothstep(7.,21.,age);
-        float light=nearEdge*(1.-smoothstep(9.,18.,age))*
-            (3.82*bell(rim*.36)+.93*bell(rim*.077)+.46*bell(rim*.028));
-        light+=.42*decay*bell(q.y*.022)*(.6+.51*phase);
-        if(age>0.) {
-            float fan=phase*decay;
-            float angle=atan(q.x,max(.1,22.-q.y));
-            float rays=.5+.5*sin(43.*angle+sin(7.*angle+age*.15));
-            float thin=pow(rays,18.)+.45*pow(.5+.5*sin(96.*angle+cos(angle*13.)),13.);
-            float shaft=bell(length(q*vec2(1.,.77))*.0026)*(1.-smoothstep(-28.,11.,q.y));
-            float above=smoothstep(-370.,-155.,q.y);
-            light+=fan*shaft*(.09+1.17*thin)*above;
-            float radial=bell(length(q*vec2(1.,.77))*.0041)*(1.-smoothstep(38.,r.y+12.,q.y));
-            light+=phase*(1.-smoothstep(6.,24.,age))*radial*(.62+.69*glow)*above;
-            float spray=above*bell((q.y+142.)*.0055)*(1.-smoothstep(-28.,19.,q.y));
-            float scatter=smoothstep(1.6,6.6,age);
-            light+=sparks(q,age+3.,detail)*spray*bell((age-9.)*.122)*scatter*1.2;
-            light+=diamond(q,age,235.)*spray*scatter*bell((age-9.)*.16)*1.21;
-        }
-        return light;
-    }
-
-    // 细弧跟着本次的蛋或食签，不用固定的中心位置。
-    float jumpLight(highp vec2 pix, highp float n, float detail) {
-        highp vec2 q=pix-materialParams.orb.xy*720.;
-        float rise=smoothstep(378.,389.,n);
-        float fade=1.-smoothstep(393.,400.,n);
-        float dist=length(q);
-        float reveal=smoothstep(386.,391.,n)*fade;
-        float alpha=smoothstep(381.,392.5,n)*fade;
-        float ring=length((q-vec2(10.,-23.))*vec2(1.,1.04))-(98.+59.*rise);
-        float angle=atan(q.y,q.x+.00001);
-        float broken=smoothstep(-.39,.21,sin(2.*angle-.37*n));
-        // 主体在光前，横芒、散光和跳动的弧段都在轮廓外。
-        float mask=smoothstep(61.,89.,dist);
-        float light=alpha*(.52*bell((dist-104.)*.0044)+.083*bell(dist*.003));
-        light+=reveal*broken*(5.95*bell(ring*.32)+.59*bell(ring*.086));
-        float age=n-378.;
-        float dust=bell((age-8.)*.123)*smoothstep(0.,1.5,age);
-        float band=smoothstep(-121.-130.*reveal,-47.-130.*reveal,q.y);
-        float particles=sparks(q-vec2(0.,12.*age),age+1.,detail);
-        light+=dust*band*bell(dist*.0045)*(.8*particles+1.23*diamond(q,age,191.));
-        return light*mix(1.,mask,rise);
-
-    }
-
-    float landingLight(highp vec2 pix, highp float n) {
-        float t=clamp((n-402.)/18.,0.,1.);
-        highp vec2 q=pix-vec2(0.,99.-16.*t);
-        float radius=163.+54.*t;
-        float e=(length(q*vec2(1.,1.65+.06*t))-radius);
-        float front=smoothstep(-60.,82.,q.y);
-        float light=smoothstep(402.,407.,n)*(1.-smoothstep(418.,423.,n));
-        float flare=bell((n-408.)*.21)+.58*bell((n-418.)*.39);
-        float halo=light*(.22+.78*front)*(.48*bell(e*.033)+(5.28+2.52*flare)*bell(e*.17));
-        float land=bell((n-402.)*.47)+.43*bell((n-411.)*.37);
-        halo+=land*bell(length((q-vec2(-24.,44.))*vec2(.013,.026)))*4.32;
-        return halo;
-    }
-
-    // 从瓷碟左前缘飞往第一颗星。亮点引出每六帧一颗的落款。
-    float signatureLight(highp vec2 p, highp float n) {
-        float energy=0.;
-        if(n<430.) {
-            float t=clamp((n-415.)/11.,0.,1.);
-            float y=clamp((115.-p.y)/624.,0.,1.);
-            float trail=smoothstep(-.03,.025,t-y)*(1.-smoothstep(.08,.32,t-y));
-            float curve=p.x+135.+665.*y*(1.-y)-10.*y;
-            float fade=smoothstep(414.,418.,n)*(1.-smoothstep(425.,430.,n));
-            float head=length(vec2(curve,p.y-115.+624.*t));
-            energy+=fade*(trail*bell(curve*.32)*4.3*step(-509.,p.y)*step(p.y,115.)+
-                4.73*bell(head*.103)+.91*bell(head*.019)+.39*bell((p.y-115.+624.*t)*.232)*bell(curve*.008));
-        }
-        if(p.y< -300. && n>421.) {
-            float k=clamp(floor((n-423.)/6.),0.,4.);
-            vec2 delta=p-vec2((k-2.)*62.4,-528.9+10.1*abs(k-2.));
-            float burst=bell((n-426.-k*6.)*.36);
-            energy+=burst*(1.78*bell(length(delta)*.036)+.46*bell(length(delta)*.013)+
-                .37*bell(delta.y*.23)*bell(delta.x*.009));
-        }
-        return energy;
+        highp vec2 q=pix-vec2(47.,158.-age*5.);
+        float bloom=bell((age-3.)*.203);
+        float light=.92*bloom*bell(q.x*.0046)*bell(q.y*.010);
+        float cloud=bell((age-8.)*.14)*smoothstep(0.,4.,age);
+        float spray=bell((q.y+112.)*.006)*bell(q.x*.0046);
+        light+=cloud*spray*(.19+.74*sparks(q,age+2.,detail)+.56*diamond(q,age,183.));
+        return light*(1.-smoothstep(17.,26.,age));
     }
 
     void material(inout MaterialInputs m) {
         prepareMaterial(m);
         highp vec4 c=materialParams.clock;
-        highp float n=c.x;
         highp vec2 uv=getNormalizedViewportCoord().xy;
         highp vec2 p=vec2((uv.x-.5)*720.*c.y,(.5-uv.y)*1600.);
         float light=0.;
-        if(n<252.) light=handleLight(p,n,c.w);
-        else if(n<280.) light=openLight(p,n,c.w);
-        else if(n>=378. && n<456.) {
-            if(n<400.) light=jumpLight(p,n,c.w);
-            if(n>=400. && n<423.) light+=landingLight(p,n);
-            if(n>=414.) light+=signatureLight(p,n);
+        if(c.x>=240. && c.x<252.) light=handleLight(p,c.x,c.w);
+        else if(c.x>=252. && c.x<280.) light=openLight(p,c.x,c.w);
+        // 梁上亮点在 F251、252 分别位于中心下 45、88 px。以同一片局部余辉接住切口。
+        if(c.x>249. && c.x<258.) {
+            float flash=smoothstep(249.8,252.,c.x)*(1.-smoothstep(252.,257.,c.x));
+            vec2 q=p-vec2(0.,104.);
+            light+=flash*(2.17*bell(q.x*.0059)*bell(q.y*.0087)+
+                           .83*bell(q.x*.0033)*bell(q.y*.0049));
         }
-        // 显示域柔肩：散射先偏琥珀，只有丝线中心和火屑接近白色。
-        vec3 exposure=vec3(1.24,.926,.463);
         float opacity=1.-exp(-light);
-        vec3 glow=1.-exp(-light*exposure);
-        if(n>=252. && n<401.) glow=mix(glow,opacity*vec3(1.,.875,.692),.47*exp(-.61*light));
-        if(n>=378. && n<400.) {
-            // 琥珀逆光：中间调先显橙金，再让火芯溢白。保留壳面暗纹。
-            glow=1.-exp(-light*vec3(1.53,.84,.322));
-            float shade=bell((n-393.)*.17)*bell(length(p-materialParams.orb.xy*720.)*.014)*(1.-smoothstep(397.,400.,n));
-            glow+=vec3(.109,.012,0.)*shade*(1.-opacity);
-            opacity+=.358*shade*(1.-opacity);
-        }
+        vec3 glow=1.-exp(-light*vec3(1.24,.926,.463));
         m.baseColor=vec4(glow,opacity);
     }
 }

@@ -30,7 +30,7 @@ float stratusSkim(highp vec2 foot,highp vec3 center,highp float drift) {
 // 按 shore.glsl 的同一条射线、同一深度求掠过量；不再把雾当作选景权重。
 // 返回线性预乘；星光穿过雾的相位项在外部计算，不让岸边云纱压灭星核。
 vec4 stratusBank(highp vec3 eye,highp vec3 ray,highp vec4 clock,highp float dist) {
-    if(clock.z<=141. || clock.z>=178.) return vec4(0.);
+    if(clock.z<=136. || clock.z>=192.) return vec4(0.);
     highp float mid;
     highp vec3 center=bankCenter13(eye,ray,clock,mid);
     if(abs(center.x-bankOffset13(center.y))>1.84) return vec4(0.);
@@ -43,11 +43,15 @@ vec4 stratusBank(highp vec3 eye,highp vec3 ray,highp vec4 clock,highp float dist
     vec3 sum=vec3(0.);
     float trans=1.;
     // 短曝光。以相邻深度对称分配快门两侧的微量风移，不改中间时刻的脊线。
+    float wake=.47*smoothstep(168.,180.,clock.z);
     highp float shift=.019+.009*(1.-smoothstep(152.,159.,clock.z));
     for(int i=0;i<16;i++){
         highp float t=dt*(float(i)+.5)-halfDepth;
         if(i>=count || trans<.002 || mid+t>dist) break;
         highp vec3 p=center+dir*t;
+        // 只拓宽靠近上沿的厚云截面，不放大笼腰的细丝。
+        float shoulder=.17*smoothstep(2.1,4.45,p.y);
+        p.x=mix(p.x,bankOffset13(p.y),shoulder+wake*(1.-shoulder));
         p.x+=shift;
         shift=-shift;
         vec4 field=stratusVoxel(p);
@@ -128,6 +132,25 @@ vec4 stratusShore(highp vec2 screen,highp vec3 ray,highp vec4 clock) {
                 }
                 air=mix(air,vec4(.46,.36,.276,1.),min(1.,steam*smoothstep(154.,177.,travel)));
             }
+        }
+    }
+    // 同一片横雾抵住碗口，向左后方卷走。青花碗从它后面露出，桌沿稍后才到。
+    if(n>117. && n<191. && ray.y<-.24) {
+        vec2 a=(eye+ray*((eye.y-1.31)/-ray.y)).xz;
+        vec2 rel=a+vec2(1.12,.47);
+        float distToEdge=dot(rel,vec2(.84,.543));
+        float sweep=smoothstep(164.,184.,n);
+        if(distToEdge<1.73 && dot(rel,rel)<11.) {
+            vec2 adv=(a+vec2(.012*n+.44*sweep,-.009*n+.68*sweep))*.18;
+            vec3 roll=textureLod(materialParams_grain,adv,1.12).rgb;
+            float lace=textureLod(materialParams_grain,adv*1.8+.14*roll.gr,1.4).r;
+            float ridge=distToEdge+1.83*sweep+.36*(roll.r-.43)+.149*(lace-.45);
+            float sheet=1.-smoothstep(.525,1.15,ridge);
+            sheet*=1.-smoothstep(1.52,3.25,length(rel)+.36*roll.g);
+            sheet*=smoothstep(117.,140.,n)*(1.-smoothstep(183.,191.,n));
+            vec3 pearl=mix(vec3(.064,.121,.213),vec3(.35,.392,.41),
+                clamp(roll.r+.44*(lace-.44)+.32*(roll.g-.48),0.,1.));
+            air=mix(air,vec4(pearl,1.),sheet);
         }
     }
     vec4 bank=stratusBank(eye,ray,clock,dist);

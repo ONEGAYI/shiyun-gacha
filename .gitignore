@@ -37,6 +37,7 @@ __pycache__/
 *.bin
 /app/src/main/assets/stage/
 /app/src/main/res/drawable-nodpi/*.webp
+/app/src/main/res/raw/plunge.ogg
 *.log
 *.pftrace
 *.webm

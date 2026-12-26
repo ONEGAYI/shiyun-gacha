@@ -22,8 +22,11 @@ internal class Stage private constructor(private val gpu: Gpu) {
     }
     private val market = Market(gpu)
     private var story: Breakfast? = null
+    private val steam = ResultSteam()
     private var width = 1
     private var height = 1
+    private var streetWidth = 1
+    private var streetHeight = 1
     private var startedAt = 0L
 
     // 只在首页停稳时逐件上传；第一次滑动不会与所有模型加载、四次栅栏等待挤在同一拍。
@@ -59,7 +62,7 @@ internal class Stage private constructor(private val gpu: Gpu) {
     }
 
     fun attachStreet(surface: Surface,w:Int,h:Int): SwapChain {
-        market.resize(w,h)
+        streetWidth=w; streetHeight=h
         return gpu.engine.createSwapChain(surface)
     }
 
@@ -78,14 +81,33 @@ internal class Stage private constructor(private val gpu: Gpu) {
 
     fun lobby(chain:SwapChain,vsync:Long,frame:MarketFrame,detail:Float):Boolean {
         if(startedAt==0L) startedAt=vsync
+        market.resize(streetWidth,streetHeight)
         market.prepare(frame,(vsync-startedAt)/1e9f,detail,vsync)
         return paint(chain,vsync) { market.present() }
     }
 
     fun render(chain:SwapChain,vsync:Long,n:Float,seconds:Float,detail:Float,
-               isEgg:Boolean):Boolean {
+               isEgg:Boolean,street:MarketFrame,previousEgg:Boolean?):Boolean {
         val film=checkNotNull(story)
-        film.prepare(n,seconds,detail,isEgg)
+        // 不取屏幕截图。第一镜复用仍活着的桌面；再抽沿用眼前的菜，雾合拢才换景。
+        when(FirstLight.source(n,previousEgg)) {
+            FirstLight.Source.MARKET -> {
+                if (startedAt==0L) startedAt=vsync
+                market.resize(width,height)
+                market.prepare(street,(vsync-startedAt)/1e9f,detail,vsync,n)
+                return paint(chain,vsync) { market.present() }
+            }
+            FirstLight.Source.RESULT -> film.prepare(Take.LAST.toFloat(),steam.seconds(vsync),
+                detail,checkNotNull(previousEgg),n)
+            FirstLight.Source.FILM -> film.prepare(n,seconds,detail,isEgg,
+                if(n<FirstLight.CLEAR) n else -1f)
+        }
+        return paint(chain,vsync) { film.present() }
+    }
+
+    fun result(chain:SwapChain,vsync:Long,detail:Float,draw:Draw):Boolean {
+        val film=checkNotNull(story)
+        film.prepare(Take.LAST.toFloat(),steam.reveal(draw.id,vsync),detail,draw.dish=="茶叶蛋")
         return paint(chain,vsync) { film.present() }
     }
 

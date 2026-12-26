@@ -14,6 +14,19 @@ class PlayheadTest {
         assertEquals(114f, run.frame(2_050_000_000), .0001f)
     }
 
+    @Test fun firstDecodeCannotConsumeTheRisingSteamOrStartTheLidEarly() {
+        val run=Playhead()
+        // 首次启动本地播放器可能耗去若干次屏幕刷新；这些都不是已经演过的帧。
+        run.submitted(100_000_000L, true, readyNs=209_000_000L)
+        assertEquals(0L,run.elapsed(200_000_000L))
+        assertEquals(1f,run.frame(225_666_667L),.001f)
+        run.submitted(225_666_667L,true,readyNs=241_000_000L)
+        assertEquals(288f,run.frame(5_009_000_000L),.001f)
+        run.submitted(9_450_000_000L,true)
+        assertNull(run.ending(9_450_000_000L))
+        assertEquals("complete",run.ending(9_559_000_000L))
+    }
+
     @Test fun neverFinishAtTheHandleOrBeforeTheTitleAndTail() {
         val run = Playhead()
         run.submitted(0L, true)

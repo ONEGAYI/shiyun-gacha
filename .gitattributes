@@ -9,6 +9,7 @@ gradlew text eol=lf
 *.glsl text eol=lf
 *.blend binary
 *.png binary
+*.wav binary
 *.ogg binary
 *.jar binary
 # 这份手写配置直接入包，保留原有换行字节。

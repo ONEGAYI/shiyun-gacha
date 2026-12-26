@@ -25,13 +25,18 @@ internal class Exposure {
         var x=rx; var y=ry; var z=rz
         var w=rx*(c[0]-side[0])+ry*(c[1]-side[1])+rz*(c[2]-side[2])
         if (actor>=0) {
-            // 旋转与各轴缩放组成的正交基，无剪切。所有不可见角色均在调用方排除。
+            // 蛋滚动时按世界竖轴受压，局部三轴不再正交。用对偶基还原模型坐标。
             x=0f; y=0f; z=0f
             for (k in 0..2) {
                 val o=actor+4*k
+                val a=actor+4*((k+1)%3)
+                val b=actor+4*((k+2)%3)
+                val nx=c[a+1]*c[b+2]-c[a+2]*c[b+1]
+                val ny=c[a+2]*c[b]-c[a]*c[b+2]
+                val nz=c[a]*c[b+1]-c[a+1]*c[b]
                 val d=(rx*side[o]+ry*side[o+1]+rz*side[o+2]) /
-                    (c[o]*c[o]+c[o+1]*c[o+1]+c[o+2]*c[o+2])
-                x+=d*c[o]; y+=d*c[o+1]; z+=d*c[o+2]
+                    (c[o]*nx+c[o+1]*ny+c[o+2]*nz)
+                x+=d*nx; y+=d*ny; z+=d*nz
             }
             val o=actor+12
             w=x*(c[0]-c[o])+y*(c[1]-c[o+1])+z*(c[2]-c[o+2])+
@@ -53,6 +58,7 @@ internal class FilmSample(load:(String)->ByteArray) {
     private val lead = Rail(load("acting/lead.bin"),87,239,32)
     private val play = Rail(load("acting/acting.bin"),240,471,Rail.ACTING)
     private val glass = Rail(load("optics.bin"),0,471,3)
+    private val reveal = HeroShot(play)
 
     val pose = FloatArray(Rail.ACTING)
     val track = FloatArray(Rail.STRIDE)
@@ -78,17 +84,38 @@ internal class FilmSample(load:(String)->ByteArray) {
         }
     }
 
-    fun at(n:Float,egg:Boolean) {
+    fun at(n:Float,egg:Boolean,hero:Boolean=false,aspect:Float=.45f) {
+        val frame=when {
+            !hero || n<=251f || n>=252f -> n
+            n<251.5f -> 251f
+            else -> 252f
+        }
+        expose(frame,egg,hero,aspect)
+    }
+
+    private fun expose(n:Float,egg:Boolean,hero:Boolean,aspect:Float) {
         flight.sample(n,track)
         glass.sample(n,lens)
         sample(n,pose)
         if(n<250f) beams.sample(n,shutterStar)
         val lid=n>=159f && n<=374f
-        val dish=n>=378f && n<=425f
-        val start=max(n-1f,when { dish -> 378f; n>=252f -> 252f; else -> 0f })
+        // 原片的速度包围只到 F425；特写下能看清蛋一直滚到 F455。
+        val dish=n>=378f && n<=(if(hero) 455f else 425f)
+        val start=max(n-1f,when {
+            dish -> 378f
+            hero && n>=288f -> 288f
+            n>=252f -> 252f
+            else -> 0f
+        })
         val end=min(n+1f,when { n<252f -> 251f; lid -> 374f; else -> 471f })
         sample(start,early)
         sample(end,late)
+        if (hero) {
+            reveal.pose(start,early,egg,aspect)
+            reveal.pose(n,pose,egg,aspect)
+            reveal.pose(end,late,egg,aspect)
+            reveal.focus(n,pose,egg,lens)
+        }
         rush=smooth(.22f,.58f,(early[1]-late[1])/(.232387312f*max(.001f,end-start)))
         val strength = lens[2]/max(.001f,end-start)
         viewMotion.set(early,pose,late,strength)
@@ -100,7 +127,7 @@ internal class FilmSample(load:(String)->ByteArray) {
         objectMotion.set(early,pose,late,strength,obj)
         // 在相机空间限定物体包围柱，避免把远处茶楼或近处桌面拖成笼盖的速度。
         val p=pose
-        val h=if(lid) 1.084f else 0f
+        val h=when { !lid -> 0f; hero -> 1.045f; else -> 1.084f }
         val x=p[obj+12]+h*p[obj+4]-p[0]
         val y=p[obj+13]+h*p[obj+5]-p[1]
         val z=p[obj+14]+h*p[obj+6]-p[2]
@@ -110,7 +137,12 @@ internal class FilmSample(load:(String)->ByteArray) {
             actor[i]=(x*p[j]+y*p[j+1]+z*p[j+2])*sign
             plane[i]=(p[obj+4]*p[j]+p[obj+5]*p[j+1]+p[obj+6]*p[j+2])*sign
         }
-        actor[3]=if(lid) 1.08f else .24f
-        plane[3]=if(lid) .178f else .25f
+        actor[3]=when { lid -> 1.08f; hero -> .28f; else -> .24f }
+        plane[3]=when {
+            lid && hero -> .212f
+            lid -> .178f
+            hero -> .28f
+            else -> .25f
+        }
     }
 }

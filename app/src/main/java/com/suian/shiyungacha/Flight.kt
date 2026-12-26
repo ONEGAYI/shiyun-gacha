@@ -19,8 +19,10 @@ import java.util.concurrent.CountDownLatch
 import android.view.TextureView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,7 +31,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,6 +58,21 @@ internal class Theatre(val app: Context) {
     val queue = Handler(thread.looper)
     private var prepared: Result<Stage>? = null
     private var last60P95Ms: Float? = null
+    private var cue: MediaPlayer? = null
+
+    private fun localSound() = runCatching { MediaPlayer.create(app, R.raw.plunge) }
+        .onFailure { Log.w(TAG,"无法载入本地声轨",it) }.getOrNull()
+
+    fun primeSound() {
+        if (cue==null) cue=localSound()
+    }
+
+    fun takeSound(): MediaPlayer? = cue?.also { cue=null } ?: localSound()
+
+    fun dropSound() {
+        cue?.release()
+        cue=null
+    }
 
     init {
         // 让图集解码和 Compose 第一次布局并行；所有后继取用都位于同一消息队列。
@@ -74,13 +93,13 @@ internal class Theatre(val app: Context) {
     fun observe(nanos: Long?) { last60P95Ms = nanos?.div(1_000_000f) }
 
     fun close() {
-        queue.post { prepared?.getOrNull()?.close(); prepared = null }
+        queue.post { dropSound(); prepared?.getOrNull()?.close(); prepared = null }
         thread.quitSafely()
     }
 }
 
 /** 一轮独占自己的时钟和计数器。旧的 UI 回调不能把后一次再抽结算掉。 */
-private class Ticket(val draw: Draw) {
+private class Ticket(val draw: Draw, val previousEgg: Boolean?) {
     val entered = SystemClock.elapsedRealtimeNanos()
     val updates = TextureUpdates()
     val end = AtomicReference<String?>(null)
@@ -92,29 +111,28 @@ private class Screening(private val owner: Theatre, val ticket: Ticket, quality:
     private val head = Playhead()
     private val cadence = FrameStepper(budget.fps)
     private val meter = RunMeter(owner.app,ticket.draw.id,quality,budget.w,budget.h,budget.fps)
-    private val sound = runCatching { MediaPlayer.create(owner.app, R.raw.plunge) }
-        .onFailure { Log.w(TAG,"无法载入本地声轨",it) }.getOrNull()
+    private val sound = owner.takeSound()
 
     init {
         meter.attachUpdates(ticket.updates)
         meter.start()
     }
 
-    fun draw(stage: Stage, chain: SwapChain, tick: Long): String? {
+    fun draw(stage: Stage, chain: SwapChain, tick: Long, street: MarketFrame): String? {
         val ending = head.ending(tick)
         if (ending != null) return if (ending == "complete" && ticket.firstUpdateMs == null) "error" else ending
         if (!cadence.shouldSubmit(tick)) return null
         val frame = head.frame(tick)
         val before = System.nanoTime()
         val sent = stage.render(chain,tick,frame,head.elapsed(tick)/1e9f,budget.detail,
-            ticket.draw.dish=="茶叶蛋")
+            ticket.draw.dish=="茶叶蛋",street,ticket.previousEgg)
         meter.frame(tick,sent,System.nanoTime()-before)
         if (sent) {
             ticket.image=frame
             if (!head.started && ticket.end.get()==null)
                 runCatching { sound?.start() }.onFailure { Log.w(TAG,"音轨未启动",it) }
         }
-        head.submitted(tick,sent)
+        head.submitted(tick,sent,if(sent && !head.started) System.nanoTime() else tick)
         return null
     }
 
@@ -193,7 +211,7 @@ private class Director(
     fun offer(street: MarketFrame,draw: Draw?,playing: Boolean) {
         val old = request
         val ticket = if (draw!=null && playing)
-            old?.ticket?.takeIf { it.draw.id==draw.id } ?: Ticket(draw)
+            old?.ticket?.takeIf { it.draw.id==draw.id } ?: Ticket(draw,FirstLight.reprise(old?.draw,draw))
         else null
         val next = Request(street,draw,ticket)
         if (old == next) return
@@ -230,7 +248,10 @@ private class Director(
         if (!value) stop("pause")
         queue.post {
             resumed=value
-            if (value) schedule() else unschedule()
+            if (value) schedule() else {
+                unschedule()
+                theatre.dropSound()
+            }
         }
     }
 
@@ -390,7 +411,10 @@ private class Director(
                             ui.post { if (!disposed) firstMarketFrame() }
                         }
                         lastDraw=tick
-                        if (!warmed && tick-lastMove>340_000_000L) warmed=stage.warmNext()
+                        if (!warmed && tick-lastMove>340_000_000L) {
+                            warmed=stage.warmNext()
+                            if (warmed) theatre.primeSound()
+                        }
                     }
                 } else {
                     if (texture==null) return
@@ -407,12 +431,11 @@ private class Director(
                     }
                     if (ticket!=null && ticket.end.get()==null) {
                         val run=active ?: Screening(theatre,ticket,resolved,budget).also { active=it }
-                        val reason=run.draw(stage,chain,tick)
+                        val reason=run.draw(stage,chain,tick,req.street)
                         if (run.ticket.image>=0f) watching=run.ticket
                         if (reason!=null) end(ticket,reason)
                     } else {
-                        if(stage.render(chain,tick,471f,9.35f+(tick-lastMove)/1e9f,budget.detail,
-                                draw.dish=="茶叶蛋")) lastDraw=tick
+                        if(stage.result(chain,tick,budget.detail,draw)) lastDraw=tick
                     }
                 }
                 lastRequest=req
@@ -473,18 +496,30 @@ internal fun KitchenStage(theatre: Theatre, street:MarketFrame, draw: Draw?, pla
         if (failed) Box(Modifier.fillMaxSize().background(Night))
         if(draw?.meal==Meal.BREAKFAST) {
             if (!playing || nameId==draw.id) {
-                PrizeLettering(draw.dish, if (playing) titleFrame else 471f)
+                PrizeLettering(draw.dish, if (playing) titleFrame else Take.LAST.toFloat())
             }
             if (playing) {
-                // 尾迹穿过右上区约三秒。交互热区保留 48dp，视觉只占一枚小签。
-                val pill=RoundedCornerShape(50)
-                Box(Modifier.align(Alignment.TopStart).displayCutoutPadding().padding(start=10.dp,top=5.dp)
-                    .heightIn(min=48.dp).clip(pill)
+                // 热区从第一帧就可用，标签随热汽升起，避开右上方的星核。
+                val ink=remember(draw.id) { Animatable(.12f) }
+                LaunchedEffect(draw.id) { ink.animateTo(1f,tween(260,delayMillis=120)) }
+                Row(Modifier.align(Alignment.TopStart).displayCutoutPadding().padding(start=10.dp,top=5.dp)
+                    .heightIn(min=48.dp).clip(RoundedCornerShape(12.dp))
                     .clickable(role=Role.Button) { director.stop("skip") }
-                    .padding(horizontal=4.dp),contentAlignment=Alignment.Center) {
-                    Text("跳过动画",modifier=Modifier.clip(pill).background(Color(0x700A1A20))
-                        .border(1.dp,Gold.copy(.24f),pill).padding(horizontal=13.dp,vertical=7.dp),
-                        color=Color(0xFFFFE9BA),fontSize=14.sp,fontWeight=FontWeight.Medium)
+                    .graphicsLayer { alpha=ink.value; translationY=(1f-ink.value)*5.dp.toPx() }
+                    .padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Row(Modifier.background(Color(0xA70B191F),RoundedCornerShape(13.dp))
+                        .padding(horizontal=11.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Text("跳过动画",color=Color(0xFFFFECC9),fontSize=14.sp,fontWeight=FontWeight.Medium)
+                        Spacer(Modifier.width(6.dp))
+                        Canvas(Modifier.size(11.dp)) {
+                            repeat(2) { i ->
+                                val x=i*size.width*.44f+.08f*size.width
+                                val tip=Offset(x+.38f*size.width,center.y)
+                                drawLine(Gold,Offset(x,size.height*.12f),tip,1.25.dp.toPx())
+                                drawLine(Gold,tip,Offset(x,size.height*.88f),1.25.dp.toPx())
+                            }
+                        }
+                    }
                 }
             }
         }
