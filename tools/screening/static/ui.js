@@ -1,4 +1,4 @@
-import {canMonitor} from "./player.js"
+import {canMonitor,starStudy} from "./player.js"
 
 // 只渲染本地维护的线稿。片名、文件名与备注始终按纯文本插入。
 const glyphs = {
@@ -146,6 +146,10 @@ export function watchLibrary(onData,onError){
 // 同一画面有多个配乐时，优先和最新的另一条对听；其他片目仍选较早一版。
 export function comparisonFor(a,clips){
   if(!a)return
+  if(starStudy(a)){
+    const peers=clips.filter(c=>c.id!==a.id&&starStudy(c))
+    if(peers.length)return peers.sort((x,y)=>Math.abs(x.order-a.order)-Math.abs(y.order-a.order)||x.order-y.order)[0]
+  }
   const editions=clips.filter(c=>c.primary&&c.id!==a.id&&canMonitor(a,c))
   if(editions.length)return editions.sort((l,r)=>r.order-l.order)[0]
   const other=clips.filter(c=>c.primary&&c.version!==a.version)

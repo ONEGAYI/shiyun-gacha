@@ -1,6 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { frameTime, anchorOffset, follow, timecode, shortcut, canMonitor, setupSound, monitorSeek } from "./static/player.js";
+import { starStudy, frameTime, anchorOffset, follow, timecode, shortcut, canMonitor, setupSound, monitorSeek } from "./static/player.js";
+
+test("星字放大只作用于四个无锚点原版短片，不依赖可编辑的标题", () => {
+  const study={primary:true,managed:false,filename:"V17.1-stars.mp4",fps:60,duration:2,width:720,height:1600};
+  assert.equal(starStudy({...study, title:"自定义", version:"我的片子"}),true);
+  assert.equal(starStudy(null),false);
+  for(const changed of [{filename:"V17.5-stars.mp4"},{filename:"V16.1-morning.mp4"},{managed:true},
+      {duration:11.4},{height:720},{width:800},{primary:false},{fps:30},{anchor:0}]) {
+    assert.equal(starStudy({...study,...changed}),false);
+  }
+});
 
 const a = { duration: 9, fps: 60, anchor: 3.85 }; // V15 第 231 帧
 const b = { duration: 8, fps: 30, anchor: 2.25 };

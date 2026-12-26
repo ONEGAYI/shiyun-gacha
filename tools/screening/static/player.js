@@ -23,6 +23,13 @@ export function anchorOffset(a, b) {
   return valid(a) && valid(b) ? b.anchor - a.anchor : null;
 }
 
+// 只识别这四支已知构图的试样，不按用户自己填写的标题、版本或关键词裁画面。
+export function starStudy(clip) {
+  return !!clip && clip.primary === true && clip.managed === false && clip.anchor == null &&
+    /^V17\.[1-4]-stars\.mp4$/.test(clip.filename) && clip.duration === 2 && clip.fps === 60 &&
+    clip.width === 720 && clip.height === 1600;
+}
+
 export function canMonitor(a, b) {
   // 版本名可以手改；还需确认两片的显示时间戳和触梁时刻完全一致。
   return a.version === "V16.1" && b?.version === a.version && a.audio === true && b.audio === true &&
@@ -113,7 +120,7 @@ function screen(clip, slot, monitor) {
 
 export function createPlayer(root, { onFrame, onError }) {
   root.classList.add("projector");
-  const prefs = { rate: 1, volume: 1, muted: false };
+  const prefs = { rate: 1, volume: 1, muted: false, detail: true };
   let current;
 
   function keydown(event) {
@@ -361,15 +368,34 @@ function mount(root, a, b, prefs, onFrame, onError) {
   play.onclick = toggle;
   get("prev").onclick = () => step(-1);
   get("next").onclick = () => step(1);
-  sync.hidden = offset === null;
-  function align(useAnchor) {
-    aligned = useAnchor;
-    get("common").setAttribute("aria-pressed", String(!aligned));
-    get("align").setAttribute("aria-pressed", String(aligned));
-    seek(aligned ? a.anchor : 0);
+  const common = get("common"), alternate = get("align");
+  function choose(second) {
+    common.setAttribute("aria-pressed", String(!second));
+    alternate.setAttribute("aria-pressed", String(second));
   }
-  get("common").onclick = () => align(false);
-  get("align").onclick = () => align(true);
+  if (starStudy(a) && starStudy(b)) {
+    sync.setAttribute("aria-label", "对比取景");
+    common.textContent = common.title = "全画面";
+    alternate.textContent = alternate.title = "星字特写";
+    function focus(detail) {
+      // 只换同一播放器的取景，不重建视频、不重新定位，连播中也可放大。
+      prefs.detail = detail;
+      choose(detail);
+      stage.classList.toggle("pj-detail", detail);
+    }
+    common.onclick = () => focus(false);
+    alternate.onclick = () => focus(true);
+    focus(prefs.detail);
+  } else {
+    sync.hidden = offset === null;
+    function align(useAnchor) {
+      aligned = useAnchor;
+      choose(aligned);
+      seek(aligned ? a.anchor : 0);
+    }
+    common.onclick = () => align(false);
+    alternate.onclick = () => align(true);
+  }
 
   timeline.max = a.duration;
   for (const { t } of a.chapters) {

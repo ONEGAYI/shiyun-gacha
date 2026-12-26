@@ -4,6 +4,17 @@ import {setImmediate} from "node:timers/promises"
 import * as ui from "./static/ui.js"
 import {createFiles} from "./static/files.js"
 
+test("星仪只优先同模版试样，对比列表不丢失其他历史版本",()=>{
+  const study=n=>({id:"star"+n,version:"V17."+n,order:17000+n*100,primary:true,
+    managed:false,filename:"V17."+n+"-stars.mp4",duration:2,fps:60,width:720,height:1600})
+  const a=study(1), b=study(2), c=study(3)
+  const old={...a,id:"morning",version:"V16.1",filename:"V16.1-morning.mp4",order:16100}
+  assert.equal(ui.comparisonFor(a,[c,b,a,old]),b)
+  assert.equal(ui.comparisonFor(c,[c,b,a,old]),b)
+  assert.equal(ui.comparisonFor(a,[c,a,old]),c)
+  assert.equal(ui.comparisonFor(a,[a,old]),old)
+})
+
 const clip=n=>({id:"clip"+n,version:"V"+n,order:n*1000,primary:true,trashed:false,
   mtime:1234,size:124567,revision:"file"+n})
 const a=clip(15), b=clip(14), next=clip(16)
