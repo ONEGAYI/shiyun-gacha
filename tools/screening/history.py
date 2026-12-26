@@ -116,6 +116,12 @@ _SEAL = replace(
     chapters=tuple((t, label, 588 / 60, 6) if label == "推盘" else (t, label, still, y)
                    for t, label, still, y in _FOR_YOU.chapters))
 _MAIN = {
+    "v19-animatic/V19-开席入格.mp4": _Cut(
+        "一笼开席 · 食签墙", "实录", 16.98,
+        "从日常搭配加一份主食，连开四格。点左上格把鲜肉包换成糯米烧卖，再整餐重抽。配乐与音效沿用《云上来客》。",
+        4.0953 + 270/60, ((0, "搭配", 3.72, 78), (4.0953, "开席", 7.5, 76),
+                           (11.4753, "入格", 12.15, 54), (17.72, "换一道", 18.93, 31),
+                           (19.68, "整餐重抽", 22.67, 38), (28.49, "食单", 29.9, 53)), poster_y=38),
     # 保留已有单片键，以免换轨改变链接、收藏和备注归属。
     **{f"v18_3-animatic/V18.3-晨光-{dish}.mp4": replace(
         _SEAL, title=f"云上来客 · {dish}", order_offset=2-i, poster_y=58,

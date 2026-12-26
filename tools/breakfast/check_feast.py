@@ -1,15 +1,20 @@
-"""验收可独立构建的签墙两组透明食器。可选输出手机用于对齐投影的外接框。"""
+"""验收签墙的两端构图及中间俯角。可选输出手机用于对齐投影的外接框。"""
 import argparse
 import csv
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
 
 from recipes import MENU
 
 
+def sweep():
+    """相邻视角只差两度；省去双角度直接溶接造成的重影。"""
+    return ((i,25+2*i) for i in range(1,6))
+
+
 def check_file(path):
+    from PIL import Image
     with Image.open(path) as image:
         if image.mode != 'RGBA' or image.size != (640,512):
             raise ValueError(f'{path} 需要 640×512 RGBA')
@@ -43,6 +48,7 @@ def write_bounds(path,normal,low):
 
 
 def check(out):
+    from PIL import Image
     expected={r.slug for r in MENU}
     expected.update(('tea_egg','soy_milk'))
     if len(expected)!=20:
@@ -61,6 +67,12 @@ def check(out):
                     if np.array_equal(np.array(a.getchannel('A')),np.array(b.getchannel('A'))):
                         raise ValueError(f'{slug} 低视角没有改变轮廓')
 
+    for index,angle in sweep():
+        inside=out/f'tilt{index}'
+        if {f.stem for f in inside.glob('*.png')}!=expected:
+            raise ValueError(f'{angle} 度清单不完整')
+        for slug in expected:
+            check_file(inside/f'{slug}.png')
     return normal,low
 
 

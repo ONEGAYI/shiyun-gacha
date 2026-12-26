@@ -8,11 +8,11 @@ import com.google.android.filament.SwapChain
 
 /** 渲染器和窗口在三餐、演出、揭晓、重抽之间一直存活；只换绘制的场景。 */
 internal class Stage private constructor(private val gpu: Gpu,private val show:BreakfastShow,
-                                         private val dish:DishReveal) {
+                                         private val dish:DishReveal?) {
     private val board=show.board
     companion object {
         fun create(assets: AssetManager,show:BreakfastShow=BreakfastShow.FAMILY,
-                   dish:DishReveal=DishReveal.TEA_EGG): Stage {
+                   dish:DishReveal?=DishReveal.TEA_EGG): Stage {
             Filament.init()
             val engine = Engine.create(Engine.Backend.OPENGL)
             return try {

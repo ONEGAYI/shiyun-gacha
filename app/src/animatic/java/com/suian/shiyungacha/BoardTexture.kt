@@ -75,7 +75,7 @@ internal class ProofFrames private constructor(private val folder: File, val fra
 
 /** 实时放映可以跳过落后的帧；取景时必须等纹理交换成功，不能拿上一张补帧。 */
 internal class BoardTexture(
-    private val context:Context, private val timing:BoardTiming, private val dish:DishReveal, private val plate:PrizePlate,
+    private val context:Context, private val timing:BoardTiming, private val dish:DishReveal?, private val plate:PrizePlate,
     private val proof:ProofFrames?, private val meter:BoardProbe?, private val mode:PathMode,
     private val appeared:(Int)->Unit,
     private val complete:()->Unit, private val fail:()->Unit,

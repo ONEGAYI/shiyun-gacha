@@ -4,6 +4,7 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.compose'
 }
 
+def feast = providers.gradleProperty('feast').isPresent()
 def triple = providers.gradleProperty('triptych').isPresent()
 
 android {
@@ -23,9 +24,9 @@ android {
             initWith release
             signingConfig signingConfigs.debug
             matchingFallbacks = ['release']
-            applicationIdSuffix (triple ? '.animatic.trio' : '.animatic')
-            versionNameSuffix (triple ? '-v18.3-breakfast' : '-v15-board')
-            manifestPlaceholders = [boardName: triple ? '食运 · 天外一筷' : '食运 · 分镜 15']
+            applicationIdSuffix (feast ? '.animatic.feast' : triple ? '.animatic.trio' : '.animatic')
+            versionNameSuffix (feast ? '-v19-feast' : triple ? '-v18.3-breakfast' : '-v15-board')
+            manifestPlaceholders = [boardName: feast ? '食运 · 开席' : triple ? '食运 · 天外一筷' : '食运 · 分镜 15']
             debuggable true
         }
         // 独立性能包，无调试器；不使用正式版身份与签名。
@@ -102,4 +103,44 @@ if (triple) {
     def lens = compileMaterials('compileThreeMaterials', extra.map { it.dir('materials') }, films)
     android.sourceSets.animatic.assets.srcDir(extra)
     tasks.matching { it.name == 'preAnimaticBuild' }.configureEach { dependsOn lens }
+}
+
+// 交互原型单独安装，复用已校准的晨光摄影与《云上来客》，不修改旧审片入口。
+if (feast) {
+    def pictures = providers.gradleProperty('feastPlates')
+    if (!triple || !pictures.isPresent()) throw new GradleException('请使用 -Ptriptych -Pfeast -PfeastPlates=<七视角早餐目录>')
+    def generated = layout.buildDirectory.dir('generated/feast/assets')
+    def plateTask = tasks.register('prepareFeastPlates', Sync) {
+        from(pictures.get()) {
+            include '*.png','low/*.png','tilt*/*.png','bounds.csv'
+        }
+        into(generated.map { it.dir('feast/plates') })
+        doLast {
+            def directory = destinationDir
+            def rows = new File(directory, 'bounds.csv').readLines('UTF-8').drop(1)
+            if (rows.size()!=20) throw new GradleException('食器清单不完整')
+            rows.each { row ->
+                def name = row.split(',')[0]
+                for (def prefix : ['', 'low/', 'tilt1/', 'tilt2/', 'tilt3/', 'tilt4/', 'tilt5/']) {
+                    if (!new File(directory, prefix+name+'.png').isFile())
+                        throw new GradleException('少了食器：'+prefix+name)
+                }
+            }
+        }
+    }
+    def signs = layout.buildDirectory.dir('generated/feast-signs/assets')
+    def stampTask = tasks.register('prepareFeastInk', Exec) {
+        workingDir rootProject.projectDir
+        inputs.files(rootProject.file('tools/breakfast/feast_type.py'),rootProject.file('tools/breakfast/recipes.py'))
+        inputs.property('font',providers.environmentVariable('SHIYUN_CALLIGRAPHY').getOrElse('simkai.ttf'))
+        outputs.dir(signs)
+        commandLine providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python'), '-B',
+            'tools/breakfast/feast_type.py', signs.get().asFile
+    }
+    android.sourceSets.animatic.assets.srcDir(signs)
+    android.sourceSets.animatic.java.srcDir('src/feast/java')
+    android.sourceSets.animatic.manifest.srcFile('src/feast/AndroidManifest.xml')
+    android.sourceSets.animatic.assets.srcDir(generated)
+    android.sourceSets.testAnimatic.java.srcDir('src/feastTest/java')
+    tasks.matching { it.name == 'preAnimaticBuild' }.configureEach { dependsOn plateTask, stampTask }
 }

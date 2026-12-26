@@ -1,0 +1,284 @@
+package com.suian.shiyungacha
+
+import android.app.AlertDialog
+import android.graphics.*
+import android.media.MediaPlayer
+import android.os.SystemClock
+import android.util.Log
+import android.view.*
+import android.widget.FrameLayout
+import android.widget.OverScroller
+import kotlin.math.*
+
+internal enum class Page { HOME, OPEN, WALL, MENU, BOOK }
+internal data class Hit(val title:String,val x:Int,val y:Int,val w:Int,val h:Int,val action:()->Unit)
+
+internal class FeastDesk(
+    val host:FeastActivity, val state:FeastSession, val film:BoardTexture, val audio:MediaPlayer
+):FrameLayout(host) {
+    val art=FeastArt(context)
+    var page=if (state.wall.isEmpty()) Page.HOME else Page.WALL
+    var ready=false
+    var sceneFault=false
+    var scroll=0f
+    var limit=0f
+    private var downY=0f
+    private var drag=false
+    private val glide=OverScroller(context)
+    private var speed:VelocityTracker?=null
+    private var started=0L
+    private var pausedAt=0L
+    private var firstFrame=0
+    var swapIndex=-1
+    var oldPlate=""
+    var swapAt=0L
+    var noteAt=0L
+    var seconds=0f
+    var journal=emptyList<Pair<Long,String>>()
+    private val buttons=ArrayList<Hit>()
+    private var last=""
+    private val actionViews=ArrayList<View>()
+    private var unit=1f
+    var heightDp=800f
+    var enterAt=0L
+    var justPicked=0L
+    var tapTime=0L
+    var tapX=0f
+    var tapY=0f
+    val quick get()=firstFrame>0
+    private var origin=SystemClock.uptimeMillis()
+    private fun now()=SystemClock.uptimeMillis()
+    init {
+        setWillNotDraw(false)
+        isClickable=true
+        importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO
+        if (page==Page.WALL) art.prime(state.wall)
+    }
+    fun atRest()=if (page==Page.HOME) 210 else 573
+    fun pause(){pausedAt=now()}
+    fun resume(){
+        if(pausedAt>0){
+            val away=now()-pausedAt
+            started+=away
+            swapAt+=away
+        }
+        pausedAt=0
+        invalidate()
+    }
+    fun action(title:String,x:Float,y:Float,w:Float,h:Float,go:()->Unit) {
+        buttons.add(Hit(title,((x-w/2)*unit).roundToInt(),((y-h/2)*unit).roundToInt(),
+            (w*unit).roundToInt(),(h*unit).roundToInt(),go))
+    }
+
+    // 与绘制使用相同区域。保留原生点击、键盘焦点和读屏节点；滚动不重建控件。
+    private fun sync(){
+        val stamp=buttons.joinToString { "${it.title}:${it.x}:${it.y}:${it.w}:${it.h}" }
+        if(stamp==last)return
+        last=stamp
+        val visible=buttons.toList()
+        post {
+            if(last!=stamp)return@post
+            while(actionViews.size<visible.size){
+                val v=View(context).apply {
+                    importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_YES
+                    isClickable=true
+                    isFocusable=true
+                }
+                actionViews.add(v)
+                addView(v)
+            }
+            for((i,v) in actionViews.withIndex()){
+                val hit=visible.getOrNull(i)
+                v.visibility=if(hit==null) GONE else VISIBLE
+                if(hit!=null){
+                    v.contentDescription=hit.title
+                    v.layoutParams=LayoutParams(hit.w,hit.h).apply { leftMargin=hit.x;topMargin=hit.y }
+                    v.setOnClickListener {
+                        if(stamp==last && !drag){
+                            tapTime=now()
+                            tapX=(hit.x+hit.w*.5f)/unit
+                            tapY=(hit.y+hit.h*.5f)/unit
+                            Log.i("Feast19","tap "+hit.title+" "+now())
+                            hit.action()
+                            invalidate()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    private fun resetScroll(){
+        glide.forceFinished(true)
+        scroll=0f
+        limit=0f
+        last="!"
+    }
+    fun panel(p:Page) {
+        if(p==Page.BOOK) journal=host.journal()
+        if(p==Page.MENU) art.prime(state.items.map{it.key})
+        if(p==Page.HOME) film.seek(210)
+        page=p
+        enterAt=now()
+        resetScroll()
+        invalidate()
+    }
+    private fun quiet(){
+        if(audio.isPlaying) audio.pause()
+        audio.seekTo(0)
+    }
+    fun preset(n:Int){
+        if(page!=Page.HOME)return
+        state.select(n)
+        host.saveMeal()
+        justPicked=now()
+    }
+    fun adjust(i:Int,d:Int){
+        if(page!=Page.HOME)return
+        state.adjust(i,d)
+        host.saveMeal()
+        justPicked=now()
+    }
+    private fun ask(again:()->Unit) {
+        AlertDialog.Builder(host).setTitle("不同的单品不够了")
+            .setMessage("要用同一种早点补足这次搭配吗？")
+            .setNegativeButton("先不换",null)
+            .setPositiveButton("允许重复"){_,_->again()}.show()
+    }
+    fun open(short:Boolean,allow:Boolean=false){
+        if(!ready || state.size==0 || page!=(if(short)Page.WALL else Page.HOME))return
+        if(!state.open(allow)){
+            if(!allow)ask{open(short,true)}
+            return
+        }
+        host.saveMeal()
+        art.prime(state.wall,true)
+        quiet()
+        page=Page.OPEN
+        swapIndex=-1
+        firstFrame=if(short) 431 else 0
+        film.seek(firstFrame)
+        resetScroll()
+        audio.seekTo(firstFrame.toLong()*1000L/60L,MediaPlayer.SEEK_CLOSEST)
+        audio.start()
+        started=now()
+        Log.i("Feast19","play $firstFrame $started "+state.wall.joinToString())
+        invalidate()
+    }
+    fun skip(){
+        if(page!=Page.OPEN)return
+        quiet()
+        finishShow()
+    }
+    private fun finishShow() {
+        page=Page.WALL
+        enterAt=now()
+        film.seek(573)
+        last="!"
+        invalidate()
+    }
+    fun swap(i:Int,allow:Boolean=false) {
+        if(page!=Page.WALL || swapIndex>=0)return
+        val old=state.wall[i]
+        if(!state.swap(i,allow)){
+            if(!allow)ask { swap(i,true) }
+            return
+        }
+        oldPlate=old
+        swapIndex=i
+        art.prime(listOf(oldPlate,state.wall[i]),true)
+        swapAt=now()
+        last="!"
+        host.saveMeal()
+        Log.i("Feast19","swap $i $old -> "+state.wall[i])
+    }
+    fun confirm(){
+        if(page!=Page.WALL || swapIndex>=0)return
+        val meal=state.accept()
+        host.saveMeal(meal)
+        quiet()
+        noteAt=now()
+        panel(Page.HOME)
+        Log.i("Feast19","saved "+meal.joinToString())
+    }
+    fun back():Boolean{
+        when(page){
+            Page.HOME ->return false
+            Page.OPEN ->skip()
+            Page.WALL -> {
+                if(swapIndex>=0)return true
+                AlertDialog.Builder(host).setTitle("放弃这次搭配？")
+                    .setMessage("这餐不会写进食记。")
+                    .setNegativeButton("接着选",null)
+                    .setPositiveButton("放弃"){_,_->
+                        state.discard()
+                        host.saveMeal()
+                        quiet()
+                        panel(Page.HOME)
+                    }.show()
+            }
+            else ->panel(Page.HOME)
+        }
+        return true
+    }
+
+    override fun onInterceptTouchEvent(e:MotionEvent):Boolean {
+        if(e.actionMasked==MotionEvent.ACTION_DOWN){
+            downY=e.y
+            drag=false
+            glide.forceFinished(true)
+            speed?.recycle()
+            speed=VelocityTracker.obtain()
+        }
+        speed?.addMovement(e)
+        if(limit>0 && page!=Page.OPEN && e.actionMasked==MotionEvent.ACTION_MOVE && abs(e.y-downY)>7f*unit){
+            drag=true
+        }
+        return drag
+    }
+    override fun onTouchEvent(e:MotionEvent):Boolean {
+        // 在两列之间按下时，后续移动直接交给画布，不再经过子按钮拦截。
+        speed?.addMovement(e)
+        if(!drag && limit>0 && page!=Page.OPEN && e.actionMasked==MotionEvent.ACTION_MOVE &&
+            abs(e.y-downY)>7f*unit) drag=true
+        if(!drag)return true
+        if(e.actionMasked==MotionEvent.ACTION_MOVE) {
+            scroll=(scroll+(downY-e.y)/unit).coerceIn(0f,limit)
+            downY=e.y
+            invalidate()
+        } else if(e.actionMasked==MotionEvent.ACTION_UP) {
+            speed?.computeCurrentVelocity(1000)
+            val v=-(speed?.yVelocity ?:0f)/unit
+            glide.fling(0,scroll.roundToInt(),0,v.toInt(),0,0,0,limit.roundToInt())
+            invalidate()
+        }
+        return true
+    }
+    override fun onDraw(canvas:Canvas) {
+        val time=now()
+        seconds=(time-origin)/1000f
+        unit=width/360f
+        if (unit<=0f)return
+        heightDp=height/unit
+        buttons.clear()
+        if(glide.computeScrollOffset())scroll=glide.currY.toFloat()
+        if(swapIndex>=0 && time-swapAt>620L)swapIndex=-1
+        val frame=firstFrame+(time-started)*.06f
+        val elapsed=(frame-443f)/.06f
+        if(page==Page.OPEN) {
+            film.seek(frame.toInt().coerceIn(0,573))
+            if(elapsed>FeastMotion.span(state.size))finishShow()
+        }
+        val s=canvas.save()
+        canvas.scale(unit,unit)
+        val home=page!=Page.WALL && page!=Page.OPEN
+        film.target.translationY=if(home) -min(height*.35f,290f*unit) else 0f
+        art.paint(canvas,this,time,frame,elapsed)
+        canvas.restoreToCount(s)
+        sync()
+        if(pausedAt==0L && isAttachedToWindow) {
+            if(page==Page.OPEN || swapIndex>=0 || !glide.isFinished || time-enterAt<700 || time-justPicked<520 || time-tapTime<400)
+                postInvalidateOnAnimation()
+            else postInvalidateDelayed(46)
+        }
+    }
+}

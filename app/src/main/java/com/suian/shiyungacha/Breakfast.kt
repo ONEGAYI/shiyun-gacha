@@ -4,7 +4,9 @@ import com.google.android.filament.*
 import kotlin.math.*
 
 /** 共用一台透视摄影机。实景先写颜色和深度，再积分镜头光圈、快门、云和镜前的演员。 */
-internal class Breakfast(private val gpu: Gpu,show:BreakfastShow,dish:DishReveal) {
+internal class Breakfast(private val gpu: Gpu,show:BreakfastShow,dish:DishReveal?) {
+    // 食签墙按格子端出整盘；场景仍负责筷子挑盖、撞镜、烟雾和摄影。
+    private val wall=dish==null
     private val board=show.board
     private val morning=show==BreakfastShow.MORNING
     private val travel = if(board) gpu.bytes("animatic/board.bin") else null
@@ -22,7 +24,7 @@ internal class Breakfast(private val gpu: Gpu,show:BreakfastShow,dish:DishReveal
     private val sky = gpu.instance("world")
     private val lake = gpu.instance("water")
     private val optics = gpu.instance(if(!morning) "flare" else "banquet")
-    private val meal=if (dish==DishReveal.TEA_EGG) null else SpecialDish(gpu,scene,dish)
+    private val meal=if (dish==null || dish==DishReveal.TEA_EGG) null else SpecialDish(gpu,scene,dish)
     private val sticks=if (morning) Lacquer() else null
     private val rodNames=Array(sticks?.rows?.size ?: 0) { "rod$it" }
     private val down = gpu.instance("aperture")
@@ -153,9 +155,9 @@ internal class Breakfast(private val gpu: Gpu,show:BreakfastShow,dish:DishReveal
             val on=when(i) {
                 0 -> true
                 1 -> if(board) LidAct.visible(n) else n<375f
-                2 -> n>=378f
-                3 -> n>=378f && isEgg && meal==null
-                else -> n>=378f && !isEgg
+                2 -> !wall && n>=378f
+                3 -> !wall && n>=378f && isEgg && meal==null
+                else -> !wall && n>=378f && !isEgg
             }
             if(on) {
                 val off=13+i*16
@@ -192,7 +194,7 @@ internal class Breakfast(private val gpu: Gpu,show:BreakfastShow,dish:DishReveal
             optics.setParameter("airFront",-p[9],-p[10],-p[11])
         }
         if (sticks!=null) {
-            sticks.at(n,p,track)
+            sticks.at(if(wall && n>=378f) 0f else n,p,track)
             for (i in sticks.rows.indices) optics.vector(rodNames[i],sticks.rows[i])
         } else {
             val inSky=launch>=FirstLight.JOIN
@@ -218,10 +220,10 @@ internal class Breakfast(private val gpu: Gpu,show:BreakfastShow,dish:DishReveal
         val subject=if(egg) 61 else 77
         for (mat in paints) {
             if (meal!=null && n>=378f) mat.setParameter("dishPose",p[57],meal.lift,p[59],meal.plateShadow)
-            else if(n>=378f) mat.setParameter("dishPose",p[subject+12],p[subject+13],p[subject+14],
+            else if(!wall && n>=378f) mat.setParameter("dishPose",p[subject+12],p[subject+13],p[subject+14],
                 if(egg) 1f else -1f)
             else mat.setParameter("dishPose",0f,0f,0f,0f)
-            if (morning) mat.setParameter("serving",p[57],p[59])
+            if (morning) mat.setParameter("serving",if(wall) 10f else p[57],p[59])
             mat.setParameter("clock",n,scale,travel,detail)
             mat.setParameter("eye",p[0],p[1],p[2])
             mat.setParameter("meteor",track[13],track[14],track[15])

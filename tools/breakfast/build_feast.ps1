@@ -40,7 +40,7 @@ try {
         Step '准备早市模型与原片落盘姿态' '.\gradlew.bat' ($gradle+@(':app:generateStage',':app:breakfastMesh'))
     }
     Step '核对签墙外接框契约' $python @('-B','-m','unittest','discover','-s','tools/breakfast','-p','test_feast.py')
-    Step '生成含盛器的双视角透明图' $blender @('--background','--factory-startup','--disable-autoexec',
+    Step '生成含盛器的七视角透明图' $blender @('--background','--factory-startup','--disable-autoexec',
           '-t','9','--python-exit-code','1','-P','tools/breakfast/feast_plates.py','--',
           $out,$native,$actors,'--samples',$Samples)
     Step '核对单品、透明度和构图，写入外接框' $python @('-B','tools/breakfast/check_feast.py',$out,'--write-bounds')

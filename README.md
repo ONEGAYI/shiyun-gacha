@@ -2,6 +2,24 @@
 
 给家人用的手机抽签器。左右滑到早餐、午餐或晚餐，点「今天吃什么」，让一道普通的菜享受五星登场的待遇。
 
+## 一笼开席 · 手机交互原型 V19
+
+[打开模拟器实录](http://127.0.0.1:47652/#5751849195d75403981a889b8ab15788)，点「入格」「换一道」「整餐重抽」可直接看对应操作。从「日常」加一份主食，点「今天吃什么」。挑盖、撞镜和滑落只演一次，食物带着食器依次入格。点「换一道」只动原格；「整餐重抽」从揭盖开始。中途退出再打开可接着选，确认后可在「食记」查看。右上角「食单」能上下浏览 20 份早餐。
+
+这是独立的安卓原型，使用固定的三套示例搭配，支持临时调整分类份数、默认跨类去重和缺额询问。本机可断网使用，不碰家庭试演数据。编辑自己的餐单和照片、管理预设、其余重复策略与近期降权、修改食记属于[完整玩法设计](CONTEXT.md)，本轮侧重开席交互。
+
+**重建**：准备下方 Android 工具链，按[七视角食器说明](tools/breakfast/README.md)导出新目录，在工作树根执行：
+
+~~~powershell
+$plates = "D:/CODE/temp/shiyun-gacha/feast-run/plates"
+pwsh -NoProfile -File tools/breakfast/build_feast.ps1 -OutDir $plates -Offline
+.\gradlew.bat --offline -Ptriptych -Pfeast "-PfeastPlates=$plates" :app:assembleAnimatic
+~~~
+
+安装包位于 `app/build/outputs/apk/animatic/app-animatic.apk`，原型包名以 `.animatic.feast` 结尾。只需验证交互契约时，把最后的任务换为 `:app:testAnimaticUnitTest --tests "*Feast*"`。不加 `-Pfeast` 时保留原审片入口。
+
+[实时食签墙](app/src/feast/java/com/suian/shiyungacha/FeastArt.kt)以早市实时三维场景为底，食器使用七视角透明投影，手势、转角、抛接、阴影、热气和落位在手机上实时计算。样片取自安卓模拟器原生录屏；录屏没有系统声，按两次实际放映起点同步包内《云上来客》，不替换画面。模拟器视频帧率不代表真机性能。
+
 ## 早市晴光 · 三菜共用《云上来客》（V18.3）
 
 [打开三菜同屏](http://127.0.0.1:47652/#948e905e154d5d628c58b2635f401b40)，点「揭晓」从第一帧差异开始看。从左到右是茶叶蛋、鲜肉包、水蒸蛋。三道菜沿用 V18.2 早市晴光场景，全程共用《云上来客》的配乐与音效。筷子推的是青花碟，蒸蛋和肉末在揭盖前已经装好。

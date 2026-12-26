@@ -113,6 +113,18 @@ class Sources(unittest.TestCase):
 
 
 class Catalogue(unittest.TestCase):
+    def test_feast_is_an_interactive_recording_with_separate_replacement_and_redraw(self):
+        key = history.clip_key("v19", "animatic/V19-开席入格.mp4")
+        clip = history.describe(key, 40.0)
+        self.assertTrue(clip["primary"])
+        self.assertEqual(("V19", "实录"), (clip["version"], clip["kind"]))
+        chapters = clip["chapters"]
+        self.assertEqual(["搭配", "开席", "入格", "换一道", "整餐重抽", "食单"],
+                         [ch["label"] for ch in chapters])
+        self.assertAlmostEqual(clip["anchor"], chapters[1]["t"] + 4.5)
+        self.assertTrue(all(a["t"] < b["t"] for a, b in zip(chapters,chapters[1:])))
+        self.assertIn("云上来客", clip["note"])
+
     def test_v18_3_preserves_existing_clip_keys_and_names_the_skyguest_soundtrack(self):
         base=history.describe("v18_2-animatic/V18.2-skyguest.mp4",684/60)
         for i,dish in enumerate(("茶叶蛋","鲜肉包","水蒸蛋")):
