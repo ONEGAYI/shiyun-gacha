@@ -16,6 +16,15 @@ android {
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
     }
     buildTypes {
+        // 独立审片包。可以和上一个试演同时安装，绝不带入家庭奖池或既有抽取。
+        animatic {
+            initWith release
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
+            applicationIdSuffix '.animatic'
+            versionNameSuffix '-v15-board'
+            debuggable true
+        }
         // 独立性能包，无调试器；不使用正式版身份与签名。
         probe {
             initWith release
@@ -35,6 +44,7 @@ android {
 }
 
 apply from: 'art.gradle'
+apply from: 'animatic.gradle'
 
 def filament = '1.74.1'
 def os = System.getProperty('os.name').toLowerCase(Locale.ROOT)

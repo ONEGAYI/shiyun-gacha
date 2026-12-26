@@ -2,6 +2,12 @@
 
 给家人用的手机抽签器。左右滑到早餐、午餐或晚餐，点「今天吃什么」，让一道普通的菜享受五星登场的待遇。
 
+## 先看 V15 动态分镜《偷看一眼》
+
+在独立的「食运 · 分镜 15」里看一颗流星怎样把湖心岛变成早餐桌。打开即播放，点画面暂停，拖进度条或按「上一帧」「下一帧」细看；「湖心」「偷看」直达两处关键动作。片尾点「重播」。这是固定茶叶蛋的放映器，能离线运行，可与下方 V14 试演并装，不读写家庭奖池。
+
+用下方相同的构建环境，在根目录运行 `.\gradlew.bat :app:assembleAnimatic`，安装 `app/build/outputs/apk/animatic/app-animatic.apk`。摄影、声音、取帧和验收入口见[动态分镜拍点表](tools/animatic/README.md)。
+
 ## 在手机上使用 · V14 一笼山河（0.4.0）
 
 1. 把试演 APK 传到手机，从文件管理器点开安装，启动「食运降临 · 试演」。不用注册、开 USB 调试或配置代理。
@@ -55,6 +61,6 @@ Windows 下在项目根目录双击 **build.cmd**，或在终端执行：
 
 - **制作原件**：[场景和相机校准](art/scene/)、[三张原画](art/illustrations/)、[摊位配方](art/market/stalls.json)与[三份母带](art/audio/)。这些输入保留在 Git 中。
 - **代码**：[Android](app/src/main/java/)、[着色器](app/src/main/materials/)、[美术生成器](tools/art/ART_DIRECTION.md)。[构建任务](app/art.gradle)分组跟踪输入，改菜名或 Kotlin 不重新烘焙竹笼。
-- **生成物**：`app/build/generated/shiyun/` 下的 `assets/stage/` 和 `res/` 是运行资源，包括从母带混出的 `res/raw/plunge.ogg`；`app/build/stage-materials/` 存放编译好的材质。它们和 APK、日志、预览、模拟器都不进 Git。
+- **生成物**：分镜轨道、时钟副本和工作混音在 `app/build/generated/animatic/`。`app/build/generated/shiyun/` 下的 `assets/stage/` 和 `res/` 是运行资源，包括从母带混出的 `res/raw/plunge.ogg`；`app/build/stage-materials/` 存放编译好的材质。它们和 APK、日志、预览、模拟器都不进 Git。
 
 [原轨与手机镜头取舍](docs/adr/0002-locked-optics.md) · [资产构建边界](docs/adr/0003-source-assets.md) · [领域用语](CONTEXT.md) · [协作约定](AGENTS.md)

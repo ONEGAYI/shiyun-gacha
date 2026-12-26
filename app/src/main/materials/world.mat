@@ -6,6 +6,7 @@ material {
     depthCulling : false,
     culling : none,
     parameters : [
+        { type : float, name : board },
         { type : sampler2d, name : grain },
         { type : float4, name : clock, precision : high }
     ]
@@ -24,12 +25,14 @@ fragment {
             // 进入巷口后远景变暖。天际线以下是拱桥后方的远巷阴影。
             vec3 sky=mix(vec3(.32,.326,.409),vec3(.48,.498,.588),smoothstep(.02,.26,ray.y));
             sky+=vec3(.27,.112,.033)*cloud;
-            float open=step(252.,clock.x);
+            float open=materialParams.board>.5 ? smoothstep(246.,259.,clock.x) : step(252.,clock.x);
             sky*=.9-.21*smoothstep(238.,251.,clock.x)*(1.-open);
             sky+=vec3(.082,.041,.027)*(1.-smoothstep(238.,250.,clock.x));
             sky+=vec3(.12,.126,.143)*open*(.58+.42*smoothstep(252.,275.,clock.x));
             sky=mix(vec3(.219,.255,.331),sky,smoothstep(-.3,.06,ray.y));
-            rgb=mix(rgb,sky,smoothstep(153.,185.,clock.z));
+            // n184 起湖面网格远边进入画内。保留同一色温，直到风卷把远边换进街巷。
+            float dawn=materialParams.board>.5 ? smoothstep(191.,201.,clock.x) : smoothstep(153.,185.,clock.z);
+            rgb=mix(rgb,sky,dawn);
         }
         m.baseColor=vec4(rgb,1.);
     }

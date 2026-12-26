@@ -99,9 +99,11 @@ private fun DrawScope.colophon(line: TextLayoutResult, stamp: TextLayoutResult) 
     }
 }
 
+/** 手机上的图层和逐格取景共用相同矢量字模与排版，不另外烧制一套片尾。 */
+internal class PrizePlate(val title:Int,val stars:Int,val press:DrawScope.(Float)->Unit)
+
 @Composable
-internal fun PrizeLettering(dish: String, n: Float) {
-    if (n < 423f) return
+internal fun rememberPrizePlate(dish:String,w:Int,h:Int): PrizePlate {
     val context = LocalContext.current
     val dies = remember(context) {
         val data = context.assets.open("stage/lettering.bin").use { it.readBytes() }
@@ -117,25 +119,16 @@ internal fun PrizeLettering(dish: String, n: Float) {
         measurer.measure("阅", TextStyle(fontWeight = FontWeight.Bold, fontSize = 27.sp),
             density = Density(1f))
     }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val unit = minOf(constraints.maxWidth / 720f, constraints.maxHeight / 1280f)
-        if (unit <= 0f) return@BoxWithConstraints
-        val height = constraints.maxHeight / unit
-        val layout = remember(height) { PrizeLayout(height) }
-        val custom = remember(measurer, dish, layout) {
-            if (dish == "茶叶蛋") null else measurer.typeset(dish, layout)
-        }
-        val face = remember(custom) { custom?.let { gold(it.size.height.toFloat()) } }
-        val revealed = n >= word.cue
-        Canvas(Modifier.fillMaxWidth().fillMaxHeight(.33f).semantics {
-            if (revealed) {
-                text = AnnotatedString(dish)
-                stateDescription = "五星"
-                liveRegion = LiveRegionMode.Polite
-            } else if (n >= dies[4].cue) {
-                contentDescription = "五星"
-            }
-        }) {
+    val unit = minOf(w / 720f, h / 1280f)
+    val height = h / unit
+    val layout = remember(height) { PrizeLayout(height) }
+    val custom = remember(measurer, dish, layout) {
+        if (dish == "茶叶蛋") null else measurer.typeset(dish, layout)
+    }
+    val face = remember(custom) { custom?.let { gold(it.size.height.toFloat()) } }
+    return remember(dies,line,stamp,custom,layout,unit,face) {
+        PrizePlate(word.cue,dies[4].cue) { n ->
+            val revealed = n >= word.cue
             withTransform({
                 translate(size.width / 2, 0f)
                 scale(unit, unit, Offset.Zero)
@@ -174,5 +167,23 @@ internal fun PrizeLettering(dish: String, n: Float) {
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun PrizeLettering(dish: String, n: Float) {
+    if (n < 423f) return
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (constraints.maxWidth <= 0 || constraints.maxHeight <= 0) return@BoxWithConstraints
+        val plate = rememberPrizePlate(dish,constraints.maxWidth,constraints.maxHeight)
+        Canvas(Modifier.fillMaxWidth().fillMaxHeight(.33f).semantics {
+            if (n >= plate.title) {
+                text = AnnotatedString(dish)
+                stateDescription = "五星"
+                liveRegion = LiveRegionMode.Polite
+            } else if (n >= plate.stars) {
+                contentDescription = "五星"
+            }
+        }) { plate.press(this,n) }
     }
 }

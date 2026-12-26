@@ -71,7 +71,12 @@ texture(1,512,512,(stage/'grain.rgba').read_bytes(),True,True)
 def expand(path):
     if path.name=='shore.glsl' and args.shore: path=args.shore
     return re.sub(r'#include "(.+?)"',lambda m:expand(materials/m[1]),path.read_text('utf8'))
+params="""
+struct Params {vec3 eye,meteor,spark;vec4 clock,dishPose;float scenery,board;};
+uniform Params materialParams;
+"""
 vert="""#version 450
+""" + params + """
 layout(location=0) in vec3 xyz;
 layout(location=1) in vec2 data;
 uniform vec3 eye,X,Y,Z;
@@ -80,7 +85,13 @@ uniform float background;
 uniform float focal;
 out vec3 p0;
 out vec2 uv0;
+out vec4 variable_curve;
+struct MaterialVertexInputs {vec4 curve;};
+#define getPosition() vec4(xyz,1.)
+#define getWorldFromModelMatrix() model
+// VERTEX_BODY
 void main(){
+    // VERTEX_CALL
     p0=(model*vec4(xyz,1.)).xyz;
     vec3 rel=p0-eye;
     float z=-dot(Z,rel);
@@ -90,13 +101,13 @@ void main(){
 }
 """
 frag="""#version 450
+""" + params + """
+in vec4 variable_curve;
 in vec3 p0;
 in vec2 uv0;
 out vec4 color;
 struct MaterialInputs{vec4 baseColor;};
 uniform sampler2D materialParams_grain, materialParams_atlas;
-struct Params {vec3 eye,meteor;vec4 clock;float scenery;};
-uniform Params materialParams;
 uniform float focal;
 uniform vec3 X,Y,Z;
 #define getUserWorldPosition() p0
@@ -108,12 +119,19 @@ uniform vec3 X,Y,Z;
 #define prepareMaterial(m)
 """
 def program(name):
-    body=expand(materials/(name+'.mat')).split('fragment {',1)[1].rsplit('}',1)[0]
+    header,fragment=expand(materials/(name+'.mat')).split('fragment {',1)
+    body=fragment.rsplit('}',1)[0]
+    # 直接运行原材质的顶点程序，盖沿局部坐标与蛋面法线都从实际顶点来。
+    vertex=vert
+    if 'void materialVertex(' in header:
+        function=header.split('vertex {',1)[1].rsplit('}',1)[0]
+        vertex=vert.replace('// VERTEX_BODY',function).replace('// VERTEX_CALL',
+            'MaterialVertexInputs v=MaterialVertexInputs(vec4(0.)); materialVertex(v); variable_curve=v.curve;')
     shader=frag+body+"""
 void main(){MaterialInputs inp;inp.baseColor=vec4(0.);material(inp);color=inp.baseColor;}
 """
     p=gl('CreateProgram')
-    for kind,source in ((35633,vert),(35632,shader)):
+    for kind,source in ((35633,vertex),(35632,shader)):
         sid=gl('CreateShader',kind)
         gl('ShaderSource',sid,1,pointer(c_char_p(source.encode())),c_void_p())
         gl('CompileShader',sid)
@@ -188,6 +206,9 @@ def draw(n,detail=.5):
         param('eye',*eye)
         param('materialParams.eye',*eye)
         param('materialParams.meteor',*a['star'])
+        param('materialParams.spark',*a['star'])
+        if n>=378:
+            param('materialParams.dishPose',*matrices[60:63],1.)
         param('materialParams.scenery',role)
         param('background',float(role==-2))
         param('focal',focal)

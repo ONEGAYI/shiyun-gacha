@@ -8,7 +8,7 @@ import com.suian.shiyungacha.Portico.Companion.Z
 import com.suian.shiyungacha.Portico.Companion.AIM
 
 /** 一维轨道、两组可见摊位、一根过镜的柱。没有按来源/目的地分支的切换脚本。 */
-internal class Market(private val gpu: Gpu) {
+internal class Market(private val gpu: Gpu,private val board:Boolean=false) {
     private val stalls = Storefront.read(gpu.bytes("stage/market/stalls.json").decodeToString())
     private val hall = gpu.scene()
     private val reflected = gpu.scene()
@@ -49,6 +49,7 @@ internal class Market(private val gpu: Gpu) {
         private val finishes = cast.map { prop ->
             gpu.instance("vessel").apply {
                 setParameter("atlas",prop.color,gpu.mipClamp)
+                setParameter("board",if(board) 1f else 0f)
                 color("light",spec.keyLight)
                 color("amber",spec.accent)
             }
@@ -116,7 +117,8 @@ internal class Market(private val gpu: Gpu) {
         gpu.node(reflected,gpu.screen,gpu.instance("black"),0)
         val mirror = gpu.reflection(mirrorView,270,600)
         water.setParameter("mirror",mirror,gpu.linear)
-        water.setParameter("eye",Y,Z,Arcade.POST_DEPTH,0f)
+        atmosphere.setParameter("board",if(board) 1f else 0f)
+        water.setParameter("eye",Y,Z,Arcade.POST_DEPTH,if(board) 1f else 0f)
         for (mat in arrayOf(water,atmosphere,trim)) mat.setParameter("grain",gpu.grain,gpu.tiled)
     }
 
@@ -172,7 +174,7 @@ internal class Market(private val gpu: Gpu) {
         // 移镜时桌面反射、檐柱裁剪和蒸汽跟着同一台相机，回到首页恢复原投影。
         zoom=FirstLight.zoom(launch)
         lift=FirstLight.lift(launch)
-        val aim=AIM+.42f*smooth(8f,24f,launch)
+        val aim=if(board) FirstLight.aim(launch) else AIM+.42f*smooth(8f,24f,launch)
         val distance=sqrt((Y-aim)*(Y-aim)+Z*Z)
         sinPitch=(Y-aim)/distance
         cosPitch=Z/distance

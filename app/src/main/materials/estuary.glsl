@@ -32,8 +32,22 @@ vec3 lake13(highp vec2 q,highp vec3 ray,highp vec4 clock,float dist) {
     vec3 tint=mix(vec3(.059,.123,.193),vec3(.141,.151,.172),wisps*bell13((ray.y+.201)/.22)*1.08);
     float air=.063+smoothstep(2.8,12.5,r)*.26+.11*smoothstep(14.,23.,dist);
     light=mix(light,tint,air);
+    if(ISLAND_BOARD>.5) {
+        // 逆光从岛后掠过，银线断在波谷；近岸保留笼屉投下的冷影。
+        float axis=q.x-.48*q.y;
+        float silver=bell13((axis+.39*rough+.15*fine)/(.98+.105*r));
+        float rear=smoothstep(-1.1,1.7,-q.y)*(1.-smoothstep(14.,37.,r));
+        float crestLight=smoothstep(-.28,.38,rough+.51*fine);
+        float rim=bell13((r-1.08+.05*rough)*9.);
+        float skyFall=1.-smoothstep(168.,187.,clock.x);
+        light*=mix(vec3(1.),vec3(.53,.74,.91),skyFall);
+        light+=vec3(.52,.71,.79)*skyFall*silver*rear*(.13+.76*crestLight*crestLight);
+        light*=1.-.68*skyFall*bell13((r-.78)*1.56);
+        light+=vec3(.105,.134,.162)*rim*(.19+crestLight)*skyFall;
+    }
     light=mix(light,horizon13(ray,wisps),smoothstep(-.241,-.07,ray.y));
     vec3 grade=vec3(.85+.11*smoothstep(133.,184.,clock.z),.956,1.034)*.97;
+    if(ISLAND_BOARD>.5) grade=mix(grade,vec3(.825,.927,1.003),smoothstep(-.241,-.07,ray.y));
     return display13(light*grade);
 }
 
@@ -77,7 +91,7 @@ vec3 varnish13(highp vec2 q,highp vec3 ray,highp vec4 clock,float edge) {
     float brass=bell13((edge+.046)/.022)*(.32+.68*max(0.,ray.x+.48));
     vec3 strip=vec3(.213,.106,.069)+vec3(.39,.243,.136)*brass+.18*micro;
     rgb=mix(rgb,strip,smoothstep(-.096,-.081,edge));
-    // 远景仍可见红漆筷，宽度用像素足迹抗锯齿。
+    // 先在笼边露出两枚朱漆尖，再顺着筷身辨出全长。
     for(int j=0;j<2;j++) {
         highp vec2 tip=j==0 ? vec2(-.36,1.125) : vec2(-.215,1.185);
         highp vec2 ab=q-tip;
@@ -87,10 +101,15 @@ vec3 varnish13(highp vec2 q,highp vec3 ray,highp vec4 clock,float edge) {
         float width=.024+.014*clamp(len*.44,0.,1.);
         float d=length(vec2(side,len-clamp(len,0.,2.21)))-width;
         float aa=max(.0008,fwidth(d));
-        rgb*=1.-.57*bell13(d/.031);
         vec3 red=vec3(.28,.019,.017)+vec3(.29,.089,.043)*(.41+.26*n.g+micro*.6);
         red+=vec3(.31,.121,.067)*bell13((side-.24*width)/(.37*width));
-        rgb=mix(rgb,.84*red,1.-smoothstep(-aa,aa,d));
+        float show=1.;
+        if(ISLAND_BOARD>.5) {
+            float delay=clamp(len,0.,2.21)*3.2;
+            show=smoothstep(174.+delay,180.+delay,clock.x);
+        }
+        rgb*=1.-.57*show*bell13(d/.031);
+        rgb=mix(rgb,.84*red,show*(1.-smoothstep(-aa,aa,d)));
     }
     return rgb;
 }

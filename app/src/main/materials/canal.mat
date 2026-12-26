@@ -56,6 +56,12 @@ fragment {
         highp float slide=station.w;
         // 远山、岸、近水有不同的光流；从镜头最上沿到桌边取一扇向河的窗。
         highp vec2 raw=vec2(.5+film.x*1.49, (1.-uv.y)*1.79+.02);
+        // 抬镜时把视线投回最初的街景平面。越过屋脊才看见天，不让远岸粘在屏幕上。
+        if(eye.w>.5) {
+            float back=.928477*(-ray.z)-.371391*ray.y;
+            vec2 turn=vec2(ray.x,.928477*ray.y-.371391*ray.z)/max(.36,back);
+            raw=vec2(.5+1.49*turn.x,.915-1.414*turn.y);
+        }
         float wave=smoothstep(.65,.89,raw.y);
         highp vec2 bg=raw;
         bg.x-=slide*(.048+.117*smoothstep(.24,.79,raw.y));
@@ -64,6 +70,7 @@ fragment {
         bg.xy+=wave*vec2(sheet.g-.5,sheet.b-.5)*vec2(.033,.013);
         bg.x+=.0017*sin(.7*time+bg.y*4.)*(1.-wave);
         vec3 rgb=horizon14(second,bg);
+        if(eye.w>.5) rgb=mix(rgb,vec3(.034,.068,.125),smoothstep(-.01,.14,-raw.y));
         float sky=smoothstep(.32,.92,uv.y);
         rgb=mix(rgb,vec3(.11,.184,.237),.09+.11*sky);
         rgb*=1.-.41*sky;

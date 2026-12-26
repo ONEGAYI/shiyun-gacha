@@ -2,6 +2,7 @@ material {
     name : GlassAndGold, shadingModel : unlit, vertexDomain : device,
     depthCulling : false, depthWrite : false, culling : none, blending : transparent,
     parameters : [
+        { type : float, name : board },
         { type : sampler2d, name : grain },
         { type : float4, name : clock, precision : high },
         { type : float4, name : orb, precision : high },
@@ -97,10 +98,21 @@ fragment {
         highp vec2 uv=getNormalizedViewportCoord().xy;
         highp vec2 p=vec2((uv.x-.5)*720.*c.y,(.5-uv.y)*1600.);
         float light=0.;
-        if(c.x>=240. && c.x<252.) light=handleLight(p,c.x,c.w);
+        if(materialParams.board>.5) {
+            // 真梁已在网格上受光；镜片只接住落点飞出的金屑，不再用闪白掩盖切镜。
+            float age=c.x-240.;
+            if(age>=0. && age<19.) {
+                highp vec2 q=(p-materialParams.orb.zw*720.)/max(.34,materialParams.strikeScale*.445);
+                float pulse=smoothstep(0.,4.,age)*(1.-smoothstep(7.,19.,age));
+                float width=44.+196.*smoothstep(0.,9.,age);
+                float halo=bell(q.x/width)*bell((q.y+54.)*.0094);
+                light=pulse*halo*(.092+.83*sparks(q,age,c.w)+.44*diamond(q,age,width));
+            }
+            if(age>=12. && age<40.) light+=openLight(p,c.x,c.w)*smoothstep(12.,16.,age)*.61;
+        } else if(c.x>=240. && c.x<252.) light=handleLight(p,c.x,c.w);
         else if(c.x>=252. && c.x<280.) light=openLight(p,c.x,c.w);
         // 梁上亮点在 F251、252 分别位于中心下 45、88 px。以同一片局部余辉接住切口。
-        if(c.x>249. && c.x<258.) {
+        if(materialParams.board<=.5 && c.x>249. && c.x<258.) {
             float flash=smoothstep(249.8,252.,c.x)*(1.-smoothstep(252.,257.,c.x));
             vec2 q=p-vec2(0.,104.);
             light+=flash*(2.17*bell(q.x*.0059)*bell(q.y*.0087)+

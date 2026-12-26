@@ -4,8 +4,9 @@ import com.google.android.filament.*
 import kotlin.math.*
 
 /** 共用一台透视摄影机。实景先写颜色和深度，再积分镜头光圈、快门、云与流星。 */
-internal class Breakfast(private val gpu: Gpu) {
-    private val film = FilmSample { gpu.bytes("stage/$it") }
+internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false) {
+    private val travel = if(board) gpu.bytes("animatic/board.bin") else null
+    private val film = FilmSample(travel) { gpu.bytes("stage/$it") }
     private val matrix = FloatArray(16)
     private val peak = FloatArray(3)
     private val center = FloatArray(3)
@@ -50,6 +51,7 @@ internal class Breakfast(private val gpu: Gpu) {
 
     init {
         for(mat in listOf(sky,lake,optics,glass)) mat.setParameter("grain",gpu.grain,gpu.tiled)
+        for(mat in listOf(optics,sky,lake,glass)+paints) mat.setParameter("board",if(board) 1f else 0f)
         optics.setParameter("cloud",gpu.field("cloud",1536,1344),gpu.linear)
         optics.setParameter("bankField",gpu.field("bankField",1536,896),gpu.linear)
         gpu.node(scene,gpu.screen,sky,0)
@@ -101,7 +103,8 @@ internal class Breakfast(private val gpu: Gpu) {
     private fun light(p:FloatArray) {
         optics.setParameter("star",p[16],p[17],p[18],p[19])
         optics.setParameter("streak",p[20],p[21],p[25],p[28])
-        optics.setParameter("optics",p[24],p[26],p[27],0f)
+        // 分镜里提梁要先于镜头镀膜被读到，只留很浅的弧光色散。
+        optics.setParameter("optics",p[24],if(board) p[26]*.18f else p[26],p[27],0f)
         optics.setParameter("birth",p[22],p[23],p[29],p[30])
         optics.vector("shutterStar",film.shutterStar)
         optics.setParameter("airEye",p[32],p[33],p[34],p[12])
@@ -130,7 +133,7 @@ internal class Breakfast(private val gpu: Gpu) {
         for (i in actors.indices) {
             val on=when(i) {
                 0 -> true
-                1 -> n<375f
+                1 -> if(board) LidAct.visible(n) else n<375f
                 2 -> n>=378f
                 3 -> n>=378f && isEgg
                 else -> n>=378f && !isEgg

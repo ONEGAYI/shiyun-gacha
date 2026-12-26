@@ -6,6 +6,7 @@ material {
     flipUV : false,
     culling : none,
     parameters : [
+        { type : float, name : board },
         { type : sampler2d, name : atlas },
         { type : sampler2d, name : grain },
         { type : float, name : scenery },
@@ -18,6 +19,10 @@ material {
 vertex {
     void materialVertex(inout MaterialVertexInputs m) {
         m.curve=vec4(0.);
+        if(materialParams.board>.5 && materialParams.scenery>2.5 && materialParams.scenery<3.5) {
+            // 盖和蛋共享这组插值槽，盖用局部坐标随模型运动。
+            m.curve.xyz=getPosition().xyz;
+        }
         if(materialParams.scenery>4.5 && materialParams.scenery<5.5) {
             // 母版经线 r=.194·sqrt(1-t²)·(1-.122t)，t 为归一化蛋高。
             // 用隐式曲面梯度而非三角面法线做釉光。按逆转置变换，保留落地时的不等比压缩。
@@ -31,6 +36,7 @@ vertex {
     }
 }
 fragment {
+    #define ISLAND_BOARD materialParams.board
     #include "shore.glsl"
 
     // 图集中已烘焙晨光。近景修正导出时的抬蓝与降饱和，保留竹篾投影。
@@ -74,6 +80,7 @@ fragment {
                   float role,float bounce) {
         highp float n=clock.x;
         bool lid=role>2.5;
+        bool board=materialParams.board>.5;
         bool back=lid && getUV0().y>2048./3840.;
         bool deck=!lid && getUV0().y>832./2112.;
         // 笼壁烘焙时降低了色度；盖底和内屉在独立的图集区域。
@@ -88,7 +95,7 @@ fragment {
             float window=smoothstep(-.6,1.1,weave.x-.53*weave.y);
             rgb+=vec3(.105,.081,.054)*window;
             rgb+=vec3(.255,.17,.082)*burst*(1.-.47*window);
-            if(n>344.) {
+            if(n>344. && (!board || n<471.)) {
                 // 盖底图集按局部 -Z 排布。此段转角固定，消去局部高度得到盖心的世界高度，
                 // 下滑时窗下的反照随整片竹编抬起，抵消静态烘焙里原有的上缘阴影。
                 float localZ=(2944.-3840.*getUV0().y)*(2.10/1792.);
@@ -112,7 +119,7 @@ fragment {
             float upper=smoothstep(790.,1310.,1600.*getNormalizedViewportCoord().y);
             float approach=smoothstep(191.,228.,clock.z);
             float touch=smoothstep(241.,251.,n);
-            float cut=step(252.,n);
+            float cut=board ? smoothstep(246.,259.,n) : step(252.,n);
             float iris=1.-(.104+.14*upper)*approach-.071*touch;
             iris=mix(iris,.91+.09*smoothstep(253.,274.,n),cut);
             rgb*=iris*mix(vec3(.93,.98,1.04),vec3(1.),smoothstep(133.,184.,clock.z));
@@ -124,9 +131,32 @@ fragment {
             if(lid) {
                 // 编纹比笼壁受天光多；撞击后的亮金留在提梁本体，光弧由镜头层绘制。
                 rgb+=vec3(.016,.026,.049)*max(0.,normal.y);
-                float strike=smoothstep(237.,244.,n)*(1.-cut);
-                float handle=smoothstep(1.103,1.184,p.y);
-                rgb=mix(rgb,vec3(1.,.808,.349)+.21*(paint-.62),strike*handle*.91);
+                if(board) {
+                    if(n>233. && n<259.) {
+                        // 火沿真梁顶点传到两脚，再散到足下的竹篾。前层篾片自然遮住后层。
+                        vec3 local=variable_curve.xyz;
+                        bool handle=getUV0().x>1664./2048. && getUV0().y<1248./3840.;
+                        if(handle) {
+                            float along=abs(local.x+.00661);
+                            float front=.23*smoothstep(239.,246.,n);
+                            float run=1.-smoothstep(front,front+.047,along);
+                            float hot=run*smoothstep(237.,241.,n)*(1.-smoothstep(246.,256.,n));
+                            vec3 lit=vec3(1.,.77,.275)+.62*(paint-.54);
+                            rgb=mix(rgb,lit,hot*.91);
+                            rgb+=vec3(.39,.32,.154)*hot*exp(-abs(front-along)*36.);
+                        } else {
+                            vec2 d=vec2(abs(local.x)-.164,local.z);
+                            float r=length(d);
+                            float spread=smoothstep(243.,251.,n);
+                            float wake=spread*(1.-smoothstep(251.,259.,n));
+                            rgb+=vec3(.51,.327,.095)*wake*exp(-r*9.)*(.6+paint);
+                        }
+                    }
+                } else {
+                    float strike=smoothstep(237.,244.,n)*(1.-cut);
+                    float handle=smoothstep(1.103,1.184,p.y);
+                    rgb=mix(rgb,vec3(1.,.808,.349)+.21*(paint-.62),strike*handle*.91);
+                }
             }
         }
         if(!lid) {
@@ -137,6 +167,22 @@ fragment {
             rgb*=mix(vec3(1.),vec3(.55,.53,.58)+.24*sun,smoothstep(379.,412.,n));
         }
         float rim=1.-clamp(abs(dot(normal,ray)),0.,1.);
+        if(board && n<199.) {
+            // 远处只读出受光屋脊和檐下的暗面；近了才看清同一片竹编。
+            float reveal=smoothstep(186.,199.,n);
+            float grey=dot(paint,vec3(.27,.60,.13));
+            float roof=smoothstep(.86,1.09,p.y);
+            float facing=max(0.,dot(normal,vec3(-.414,.46,-.78)));
+            float edge=roof*(.14+.86*smoothstep(-.46,.88,-.5*p.x-.88*p.z));
+            vec3 dawn=vec3(.036,.086,.147)+vec3(.053,.065,.078)*grey;
+            dawn+=vec3(.148,.183,.213)*edge*(.25+facing+rim*rim);
+            float ridge=smoothstep(.90,1.02,length(p.xz));
+            dawn+=vec3(.23,.281,.306)*edge*ridge*max(0.,normal.y);
+            if(lid && getUV0().x>1664./2048. && getUV0().y<1248./3840.)
+                dawn+=vec3(.32,.298,.268)*(.27+.73*max(0.,normal.y));
+            dawn+=vec3(.46,.243,.117)*bounce;
+            rgb=mix(dawn,rgb,reveal);
+        }
         return rgb+vec3(.043,.026,.011)*rim*rim*rim;
     }
 

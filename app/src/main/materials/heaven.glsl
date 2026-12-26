@@ -33,8 +33,15 @@ vec4 stratusBank(highp vec3 eye,highp vec3 ray,highp vec4 clock,highp float dist
     if(clock.z<=136. || clock.z>=192.) return vec4(0.);
     highp float mid;
     highp vec3 center=bankCenter13(eye,ray,clock,mid);
-    if(abs(center.x-bankOffset13(center.y))>1.84) return vec4(0.);
+    highp float radius=abs(center.x-bankOffset13(center.y));
+    if(radius>1.84) return vec4(0.);
     float skim=stratusSkim(bankSpace13(eye+ray*dist).xz,center,bankDrift13(clock.z));
+    if(ISLAND_BOARD>.5) {
+        skim*=.14+.86*smoothstep(1.12,1.36,length((eye+ray*dist).xz));
+        float release=smoothstep(191.,194.,clock.x);
+        float gust=1.-smoothstep(189.,191.,clock.x);
+        skim*=1.-smoothstep(.65+.13*(gust+release),1.02+.26*gust+.64*release,radius);
+    }
     if(skim<=0.) return vec4(0.);
     highp vec3 dir=bankSpace13(ray);
     highp float halfDepth=min(1.52,.84/max(.23,-dir.z));
@@ -134,26 +141,39 @@ vec4 stratusShore(highp vec2 screen,highp vec3 ray,highp vec4 clock) {
             }
         }
     }
+    // 笼口的热流把冷雾托向两边；按笼盖和碗口各自的高度求射线交点，
+    // 否则俯角变缓时，用落在地面的影子避让会让第二道风卷重新盖住提梁。
+    float cap=0., cup=0.;
+    if(ISLAND_BOARD>.5 && ray.y<-.24) {
+        vec2 roof=(eye+ray*((eye.y-1.10)/-ray.y)).xz;
+        vec2 lip=(eye+ray*((eye.y-.46)/-ray.y)).xz;
+        cap=1.-smoothstep(.81,1.21,length(roof));
+        cup=1.-smoothstep(.57,.87,length(lip+vec2(1.55,1.07)));
+    }
     // 同一片横雾抵住碗口，向左后方卷走。青花碗从它后面露出，桌沿稍后才到。
     if(n>117. && n<191. && ray.y<-.24) {
-        vec2 a=(eye+ray*((eye.y-1.31)/-ray.y)).xz;
+        float height=ISLAND_BOARD>.5 ? .57 : 1.31;
+        vec2 a=(eye+ray*((eye.y-height)/-ray.y)).xz;
         vec2 rel=a+vec2(1.12,.47);
         float distToEdge=dot(rel,vec2(.84,.543));
-        float sweep=smoothstep(164.,184.,n);
+        float sweep=ISLAND_BOARD>.5 ? smoothstep(176.,186.,n) : smoothstep(164.,184.,n);
         if(distToEdge<1.73 && dot(rel,rel)<11.) {
             vec2 adv=(a+vec2(.012*n+.44*sweep,-.009*n+.68*sweep))*.18;
             vec3 roll=textureLod(materialParams_grain,adv,1.12).rgb;
             float lace=textureLod(materialParams_grain,adv*1.8+.14*roll.gr,1.4).r;
             float ridge=distToEdge+1.83*sweep+.36*(roll.r-.43)+.149*(lace-.45);
+            if(ISLAND_BOARD>.5) ridge+=.29*(1.-sweep);
             float sheet=1.-smoothstep(.525,1.15,ridge);
             sheet*=1.-smoothstep(1.52,3.25,length(rel)+.36*roll.g);
             sheet*=smoothstep(117.,140.,n)*(1.-smoothstep(183.,191.,n));
+            sheet*=1.-.95*cap*(1.-cup);
             vec3 pearl=mix(vec3(.064,.121,.213),vec3(.35,.392,.41),
                 clamp(roll.r+.44*(lace-.44)+.32*(roll.g-.48),0.,1.));
             air=mix(air,vec4(pearl,1.),sheet);
         }
     }
     vec4 bank=stratusBank(eye,ray,clock,dist);
+    if(ISLAND_BOARD>.5) bank*=1.-.92*max(cap,cup);
     if(bank.a>0.) {
         vec3 delta=normalize(materialParams.airStar.xyz-materialParams.airEye.xyz)-ray;
         float amber=exp(-23.62*dot(delta,delta))*(.57+.63*(1.-bank.a)*(1.-bank.a));

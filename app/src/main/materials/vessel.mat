@@ -11,6 +11,7 @@ material {
         { type : float3, name : amber },
         { type : float, name : side },
         { type : float, name : pulse },
+        { type : float, name : board },
         { type : float, name : lift, precision : high }
     ]
 }
@@ -49,6 +50,11 @@ fragment {
             float d=max(-h,h-gap);
             float edge=smoothstep(.002,.035,gap);
             float hot=(.49+.51*smoothstep(.02,.94,p.z))*edge;
+            if(materialParams.board>.5) {
+                // 笼缝最亮处在火星脚下，朝侧面、背面迅速衰减。
+                float src=p.x-.077-.20*p.z;
+                hot*=.16+.84*exp(-src*src*4.8)*smoothstep(.06,.72,p.z);
+            }
             col*=1.-edge*.20;
             col+=vec3(1.,.395,.085)*hot*exp(-max(0.,d)*18.)*.68;
             col=mix(col,vec3(1.,.86,.56)+.21*hot,

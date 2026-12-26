@@ -7,20 +7,20 @@ import com.google.android.filament.Filament
 import com.google.android.filament.SwapChain
 
 /** 渲染器和窗口在三餐、演出、揭晓、重抽之间一直存活；只换绘制的场景。 */
-internal class Stage private constructor(private val gpu: Gpu) {
+internal class Stage private constructor(private val gpu: Gpu,private val board:Boolean) {
     companion object {
-        fun create(assets: AssetManager): Stage {
+        fun create(assets: AssetManager,board:Boolean=false): Stage {
             Filament.init()
             val engine = Engine.create(Engine.Backend.OPENGL)
             return try {
-                Stage(Gpu(assets,engine))
+                Stage(Gpu(assets,engine),board)
             } catch(e: Throwable) {
                 engine.destroy()
                 throw e
             }
         }
     }
-    private val market = Market(gpu)
+    private val market = Market(gpu,board)
     private var story: Breakfast? = null
     private val steam = ResultSteam()
     private var width = 1
@@ -40,7 +40,7 @@ internal class Stage private constructor(private val gpu: Gpu) {
             gpu.model(warmProps[progress++])
             return false
         }
-        val film = story ?: Breakfast(gpu).also { story=it }
+        val film = story ?: Breakfast(gpu,board).also { story=it }
         val i=progress-warmProps.size
         if (i>=warmShots.size) return true
         val small=probe ?: gpu.engine.createSwapChain(90,200,0L).also { probe=it }
@@ -56,7 +56,7 @@ internal class Stage private constructor(private val gpu: Gpu) {
     fun prepareFilm() {
         probe?.let { gpu.engine.destroySwapChain(it) }
         probe=null
-        val film=story ?: Breakfast(gpu).also { story=it }
+        val film=story ?: Breakfast(gpu,board).also { story=it }
         film.resize(width,height)
         progress=warmProps.size+warmShots.size
     }
@@ -94,7 +94,7 @@ internal class Stage private constructor(private val gpu: Gpu) {
             FirstLight.Source.MARKET -> {
                 if (startedAt==0L) startedAt=vsync
                 market.resize(width,height)
-                market.prepare(street,(vsync-startedAt)/1e9f,detail,vsync,n)
+                market.prepare(street,if(board) seconds else (vsync-startedAt)/1e9f,detail,vsync,n)
                 return paint(chain,vsync) { market.present() }
             }
             FirstLight.Source.RESULT -> film.prepare(Take.LAST.toFloat(),steam.seconds(vsync),
