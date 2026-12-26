@@ -35,12 +35,13 @@ $root = 'D:/CODE/temp/shiyun-gacha/cadence/round-01'
 python -B tools/phone/measure.py 12 "$root/baseline" base --count 2 --witness
 python -B tools/phone/measure.py 12 "$root/clock" pace --count 2 --witness
 python -B tools/phone/measure.py 12 "$root/surface" direct --count 3
+python -B tools/phone/measure.py 12 "$root/locked" locked --count 3
 python -B tools/phone/identity/witness.py "$root/baseline/witness-1.csv"
 ~~~
 
-- **base**：V16.1 的纹理路径和时间取整方式。**pace**：保留纹理，按屏幕节拍选格。**direct**：保持 720 × 1600 与精细材质，3D 直送独立图层，界面只负责题字和控制栏。
+- **base**：V16.1 的纹理路径和时间取整方式。**pace**：保留纹理，按屏幕节拍选格。**direct**：保持 720 × 1600 与精细材质，3D 直送独立图层，界面只负责题字和控制栏。**locked**：正常三片版使用的直出路径。用布景或上一轮末尾的六个屏幕节拍估算可用刷新次数，略快于 60 Hz 时把多余节拍分配到起幅和落幅，保留整段时长和原音轨。报告需同时给出首尾停留与动作中最长间隔。非整倍刷新、明显偏慢或失锁时回到绝对时钟。
 - **双标**：`--witness` 仅用于前两组。第一行黑白条和 3D 色彩一起输出，第二行由本窗口绘制。只在已有窗口提交后回读两行的小矩形，仅保存解出的序号和时间，不保存画面。取样漏失不算作丢帧；同一窗口重复读到不算换帧。应对照相邻窗口的序号、源格、间隔以及不带标记的轮次。120 Hz 的两次更新落在同一部 60 fps 影片的一拍内可能正常。独立画面不在窗口读回中，所以直出不支持该开关。
-- **系统记录**：`r*.csv` 按 run、tick、draw、update、uiAck、device 分列，纳秒采用设备单调时钟。draw 的最后一列为是否提交成功。图层名见 `layer.txt`，`sf*.txt` 是该图层的时间表，第二列为实际呈现时间。需去掉非正数、未完成值及重复快照，并检查快照交叠。界面层的提交不代表 3D 已更新。需要只记应用时标的对照组时，加 `--no-poll`。
+- **系统记录**：`r*.csv` 按 run、warm、tick、draw、update、uiAck、device 分列，纳秒采用设备单调时钟。draw 的最后一列为是否提交成功。图层名见 `layer.txt`，`sf*.txt` 是该图层的时间表，第二列为实际呈现时间。需去掉非正数、未完成值及重复快照，并检查快照交叠。界面层的提交不代表 3D 已更新。需要只记应用时标的对照组时，加 `--no-poll`。
 - **数据与退出**：一组最多五次，发现系统热状态达到 2 或以上不再发起下一轮。自动读取完毕后只清理本轮私有 CSV。中断时保留现场，发现待处理请求或同名文件则停止，确认记录取回后再处理。完成后从分镜返回桌面；测试包和本机资料按需留存。
 
 ## 可选：用 PowerShell 取回调试包记录
