@@ -154,7 +154,7 @@ fragment {
             rgb*=.57+.43*smoothstep(251.,255.,n);
             float steam=smoothstep(251.,254.,n)*(1.-smoothstep(257.,272.,n));
             rgb+=steam*vec3(.40,.274,.114)*smoothstep(-.9,1.,p.x-p.z);
-            if(n>=378.) {
+            if(n>=(materialParams.board>3.5 ? 288. : 378.)) {
                 vec2 deckXZ=p.xz-materialParams.serving;
                 if(materialParams.board>1.5) {
                     // 盆足压在篦面；上部宽口的柔影向窗光反向伸出半寸，随盘而动。

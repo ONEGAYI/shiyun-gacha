@@ -7,6 +7,7 @@ import org.junit.Test
 class ThreeTakesTest {
     @Test fun onlyTheThreeBundledCutsCanBeSelected() {
         val names=listOf("茶叶蛋","鲜肉包","水蒸蛋")
+        assertEquals("揭盖见鲜",BoardChoice.select(true,3).title)
         for(i in names.indices) {
             val take=BoardChoice.select(true,i+1)
             assertEquals(i+1,take.id)

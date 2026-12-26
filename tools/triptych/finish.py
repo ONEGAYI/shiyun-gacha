@@ -43,10 +43,14 @@ class Take:
 TAKES = (Take(1,"第一筷，给你","for-you"), Take(2,"神筷偷嘴","caught"), Take(3,"千钧一葱","one-ring"))
 
 
-def select_takes(sound, films, only):
+def select_takes(sound, films, only, *, breakfast=False):
     """只按已知的混音标记换名。合成三联片时不需要原来的工作声轨。"""
+    takes = TAKES
+    if breakfast:
+        takes = (TAKES[0], replace(TAKES[1],slug="手捏鲜肉包"),
+                 Take(3,"揭盖见鲜","揭盖见鲜-肉末水蒸蛋"))
     if only in ("2", "3"):
-        return TAKES
+        return takes
     editions = tuple(replace(TAKES[0], slug=slug) for slug in ("skyguest", "morning"))
     if only == "panels":
         first = next((t for t in editions if (films / t.filename).is_file()), TAKES[0])
@@ -58,7 +62,7 @@ def select_takes(sound, films, only):
         ])
         tag = edition.strip()
         first = next((t for t in editions if t.slug.encode() == tag), TAKES[0])
-    return (first, *TAKES[1:])
+    return (first, *takes[1:])
 
 
 def verify_roll(folder,count):
@@ -82,14 +86,14 @@ def panels(takes):
     return ";".join(parts)
 
 
-def header(path):
+def header(path, takes=TAKES):
     # 仅用于三联对照。三支正片里没有片号、说明和遮幅。
     image=Image.new("RGB",(1644,64),"#10191d")
     painter=ImageDraw.Draw(image)
     name=os.environ.get("SHIYUN_CALLIGRAPHY","simkai.ttf")
     font=ImageFont.truetype(name,32)
     version=ImageFont.truetype(name,24)
-    for i,take in enumerate(TAKES):
+    for i,take in enumerate(takes):
         w=painter.textlength(take.title,font=font)
         k=painter.textlength(take.key,font=version)
         start=i*548+(548-w-k-43)/2
@@ -136,9 +140,10 @@ def main():
     parser.add_argument("--sound",type=Path,
         default=HERE.parents[1]/"app/build/generated/three/assets/triptych")
     parser.add_argument("--only",choices=["1","2","3","panels"])
+    parser.add_argument("--breakfast",action="store_true",help="给早餐精修分镜使用独立片名，不覆盖历史原片")
     args=parser.parse_args()
     args.out.mkdir(parents=True,exist_ok=True)
-    takes = select_takes(args.sound, args.out, args.only)
+    takes = select_takes(args.sound, args.out, args.only, breakfast=args.breakfast)
     for take in takes:
         if args.only and args.only!=str(take.number):
             continue
@@ -152,12 +157,12 @@ def main():
         return
     with TemporaryDirectory(dir=args.out) as temp:
         strip=Path(temp)/"head.png"
-        header(strip)
+        header(strip,takes)
         sources=[]
         for t in takes:
             sources.extend(["-i",str(args.out/t.filename)])
         sources.extend(["-loop","1","-framerate","60","-i",str(strip)])
-        out=args.out/"V16-triptych.mp4"
+        out=args.out/("V16-早餐精修三联.mp4" if args.breakfast else "V16-triptych.mp4")
         encode(sources,out,"天外一筷 · 三版同屏",True)
         inspect(out,max(t.count for t in TAKES),(1644,1264))
 

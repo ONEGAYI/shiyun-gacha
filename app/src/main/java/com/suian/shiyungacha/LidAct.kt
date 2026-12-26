@@ -35,7 +35,7 @@ internal object LidAct {
     }
 
     // 送餐时从左侧探身确认。偷嘴时先给筷子打掩护，再向左弹起；
-    // 最后一道只探身、歪头，等看清那一圈葱花才撤退。
+    // 最后一道只探身、歪头，等看清那一撮肉末才撤退。
     private fun answer(n:Float,p:FloatArray,cut:Int) {
         val rise=smooth(494f,510f,n)
         val lean=smooth(516f,524f,n)

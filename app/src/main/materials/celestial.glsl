@@ -1,28 +1,5 @@
 // 《天外一筷》上空。像素空间从筷尖指向虎口，前端透视放大，远端退焦。
 // 先按拍点采样腕姿和活动筷的开合，再把像素反投到手部原画上。
-vec4 celScallion(highp vec2 p, highp float scale, float roll) {
-    // 斜切的嫩葱，中空部分透出后面的云；切口外沿上亮下暗。
-    highp vec2 q=p/31.;
-    q.y=(q.y+.095*roll*q.x)/(.74+.09*roll);
-    highp float radius=length(q);
-    if(radius>1.47) return vec4(0.);
-    highp float aa=.034/scale;
-    float swell=.025*q.x*q.y+.032*q.y;
-    float top=length(q+vec2(.0,.103))+swell;
-    float foot=length(q-vec2(.0,.135))+swell;
-    float shell=1.-smoothstep(1.-aa,1.+aa,min(top,foot));
-    float cavity=smoothstep(.65-aa,.65+aa,max(top,foot));
-    float face=smoothstep(.65-aa,.65+aa,top)*(1.-smoothstep(1.-aa,1.+aa,top));
-    vec3 flesh=mix(vec3(.112,.39,.094),vec3(.35,.71,.15),.54-.38*q.x);
-    flesh=mix(flesh,vec3(.76,.91,.39),1.-smoothstep(.59,.69,top));
-    vec3 rim=mix(vec3(.65,.91,.27),vec3(.27,.69,.057),smoothstep(.75,.99,top));
-    rim+=vec3(.26,.16,.18)*max(0.,-.75*q.x-.46*q.y);
-    vec3 tint=mix(flesh,rim,face);
-    float glint=1.-smoothstep(.005,.045,abs(top-.88));
-    tint+=vec3(.39,.33,.37)*glint*max(.0,-q.x*.52-q.y*.79);
-    return vec4(tint,1.)*(shell*cavity);
-}
-
 vec3 celestial16(vec3 rgb, highp vec2 px, highp vec4 clock, vec4 air, float visibility, float cut) {
     highp float n=clock.x;
     if(n>=92.) return rgb;
@@ -54,19 +31,19 @@ vec3 celestial16(vec3 rgb, highp vec2 px, highp vec4 clock, vec4 air, float visi
         gap=82.+85.*openJaw-147.*click+109.*release;
         scale=.83+.066*enter;
     } else {
-        // 千钧一葱：全程夹定，手腕反向纠偏，葱圈随筷轴轻晃。
+        // 揭盖见鲜：空筷轻合，手腕反向纠偏；近桌后只挑笼盖。
         float correct=smoothstep(37.,46.,n);
         tip=mix(vec2(253.,1030.),vec2(347.,1238.),enter);
         tip+=vec2(-58.,-59.)*correct+vec2(12.,26.)*release;
         angle=.22-.24*enter+.138*correct-.045*release;
-        gap=76.;
+        gap=76.+14.*openJaw-57.*click+29.*release;
         scale=.86+.071*enter;
     }
     // 推镜追至筷缝：杆身与握处的放大率不同，腕部先离画，筷尖再掠镜。
     tip=mix(tip,vec2(232.,1350.),fall);
     tip=mix(tip,vec2(336.3,545.),chase);
     angle=mix(angle,.282,fall);
-    if(cut<2.5) gap=mix(gap,83.,fall);
+    gap=mix(gap,83.,fall);
     scale+=.55*fall+4.72*through*through;
     highp vec2 across=vec2(cos(angle),sin(angle));
     highp vec2 d=px-tip;
@@ -96,9 +73,7 @@ vec3 celestial16(vec3 rgb, highp vec2 px, highp vec4 clock, vec4 air, float visi
     vec4 hand=textureLod(materialParams_hand,uv,lod);
     float edge=textureLod(materialParams_hand,uv-vec2(.0024,.00076),lod).a;
     float rim=max(.0,hand.a-edge);
-    vec4 sprig=vec4(0.);
-    if(cut>2.5) sprig=celScallion(q,mag,sin(.265*n));
-    vec4 figure=hand+sprig*(1.-hand.a);
+    vec4 figure=hand;
 
     // 晨光斜穿云顶，随推镜移过虎口，漆杆左缘有窄金色反光。
     highp vec2 gust=(px-vec2(105.,316.))/vec2(532.,993.);

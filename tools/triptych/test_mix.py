@@ -60,9 +60,8 @@ class TestPremix(unittest.TestCase):
             for beat in ("pounce", "flinch"):
                 self.assertGreater(peak(at[beat] - 1, at[beat] + 2), .21)
         else:
-            # 葱落之前屏息，涟漪要早于第一颗星，最后只有蒸汽叹气。
-            self.assertLess(peak(at["touch"] - 6, at["touch"] - 2), .01)
-            self.assertGreater(peak(at["touch"], at["touch"] + 2), .21)
+            # 第三支直接揭晓，留出一小段安静的蛋面，旧投料和落水两处都没有强瞬态。
+            self.assertLess(peak(at["touch"] - 18, at["touch"] + 3), .05)
             self.assertGreater(peak(at["pounce"], at["hide"]), .04)
 
 
