@@ -40,7 +40,7 @@ class OneShow(unittest.TestCase):
         (cls.rolls[2] / "0011.png").write_bytes(png("white", compression=0))
         for folder in cls.rolls:
             (folder / "0442.png").write_bytes(png("black"))
-        cls.master = root / "V18.2-morning.mp4"
+        cls.master = root / "V18.2-skyguest.mp4"
         subprocess.run([
             finish.FFMPEG, "-v", "error", "-nostdin", "-n",
             "-f", "lavfi", "-i", "testsrc2=s=32x48:r=60:d=11.4",
@@ -76,7 +76,7 @@ class OneShow(unittest.TestCase):
                     path.write_bytes(original)
 
     def test_refuse_nonempty_output_or_other_edition(self):
-        other = self.out / "V18.2-skyguest.mp4"
+        other = self.out / "V18.2-morning.mp4"
         other.touch()
         with self.assertRaises(FileExistsError):
             one_show.make(self.prefix, self.master, self.out)
@@ -103,6 +103,13 @@ class OneShow(unittest.TestCase):
         films = [self.out / f"V18.3-晨光-{dish}.mp4" for dish in DISHES]
         panel = self.out / "V18.3-三菜同屏.mp4"
         self.assertCountEqual(self.out.iterdir(), [*films, panel])
+        for path in [*films, panel]:
+            title = subprocess.check_output([
+                finish.FFPROBE, "-v", "error", "-show_entries", "format_tags=title",
+                "-of", "default=nw=1:nk=1", path,
+            ]).decode("utf-8")
+            self.assertIn("云上来客", title)
+            self.assertNotIn("晨光", title)
 
         def audio(path):
             return subprocess.check_output([

@@ -1,4 +1,4 @@
-"""晨光三菜：核对三卷安卓底片，共用一次编码的 F0000–0442 和 V18.2 原声。"""
+"""早市晴光三菜：核对三卷安卓底片，共用一次编码的 F0000–0442 和 V18.2《云上来客》原声。"""
 import argparse
 from contextlib import ExitStack
 import io
@@ -104,11 +104,11 @@ def encode_part(folder, start, count, master, path):
     finish.encode([
         "-xerror", "-framerate", "60", "-start_number", str(start), "-i", folder / "%04d.png",
         "-i", master, "-frames:v", str(count),
-    ], path, "晨光", copy_audio=True)
+    ], path, "云上来客", copy_audio=True)
 
 
 def compare(films, work):
-    # 横向并排，不垫帧、不平移时间轴；只取一条已核过的晨光原声。
+    # 横向并排，不垫帧、不平移时间轴；只取一条已核过的《云上来客》原声。
     panel = work / "V18.3-三菜同屏.mp4"
     filters = [f"[{i}:v]scale=iw*3/4:ih*3/4:flags=lanczos,"
                f"pad=iw+8:ih:4:0:color=0x10191d[d{i}]" for i in range(3)]
@@ -120,7 +120,7 @@ def compare(films, work):
         "-c:v", "libx264", "-crf", "15", "-threads", "6", "-preset", "fast",
         "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_trc", "bt709",
         "-color_primaries", "bt709", "-c:a", "copy", "-video_track_timescale", "90000",
-        "-metadata", "title=食运降临 · 晨光 · 三菜同屏", "-movflags", "+faststart", panel,
+        "-metadata", "title=食运降临 · 云上来客 · 三菜同屏", "-movflags", "+faststart", panel,
     ], check=True)
     finish.inspect(panel, COUNT, (3 * (SIZE[0] * 3 // 4 + 8), SIZE[1] * 3 // 4))
     return panel
@@ -129,8 +129,8 @@ def compare(films, work):
 def make(prefix, master, out):
     if out.exists() and any(out.iterdir()):
         raise FileExistsError(f"请使用空输出目录：{out}")
-    if master.name != "V18.2-morning.mp4":
-        raise ValueError("母版应为 V18.2-morning.mp4")
+    if master.name != "V18.2-skyguest.mp4":
+        raise ValueError("母版应为 V18.2-skyguest.mp4")
     rolls = [Path(f"{prefix}-{i}") for i in (1, 2, 3)]
     check_rolls(rolls)
     finish.inspect(master, COUNT, SIZE)
@@ -147,13 +147,14 @@ def make(prefix, master, out):
             cuts = work / "cuts.ffconcat"
             cuts.write_text(f"file head.mp4\nduration {SPLIT/60:.6f}\nfile {tail.name}\n",
                             encoding="ascii")
+            # 文件名是已发布的样片室链接键，换轨保留旧名；显示名称采用实际音轨。
             film = work / f"V18.3-晨光-{dish}.mp4"
             subprocess.run([
                 finish.FFMPEG, "-nostdin", "-n", "-v", "error", "-xerror",
                 # AAC 的预卷包为负时间戳，不能以它为起点整体平移视频。
                 "-copyts", "-f", "concat", "-i", cuts, "-i", master, "-map", "0:v:0", "-map", "1:a:0",
                 "-c", "copy", "-video_track_timescale", "90000", "-movflags", "+faststart",
-                "-metadata", f"title=食运降临 · 晨光 · {dish}", film,
+                "-metadata", f"title=食运降临 · 云上来客 · {dish}", film,
             ], check=True)
             finish.inspect(film, COUNT, SIZE)
             after = rescore.probe(film)
@@ -171,7 +172,7 @@ def make(prefix, master, out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("prefix", type=Path, help="底片目录前缀，依次加 -1、-2、-3")
-    parser.add_argument("--master", type=Path, required=True, help="V18.2-morning.mp4")
+    parser.add_argument("--master", type=Path, required=True, help="V18.2-skyguest.mp4")
     parser.add_argument("--out", type=Path, required=True, help="空输出目录")
     args = parser.parse_args()
     try:

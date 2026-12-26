@@ -46,15 +46,15 @@ tasks.withType(Test).configureEach {
     }
 }
 
-// 所有菜品共用晨光的放映表和声音，保留握筷原画及各自的题字。
+// 早市晴光场景共用一张放映表和《云上来客》音轨，保留握筷原画及各自的题字。
 if (providers.gradleProperty('triptych').isPresent()) {
     def cuts = new File(repo, 'tools/triptych')
     def dest = layout.buildDirectory.dir('generated/three/assets')
     def assembleTakes = tasks.register('prepareThreeTakes') {
         group = 'art'
-        inputs.files(fileTree(cuts) { include 'take1.csv', 'mix.py', 'morning.py', 'bamboo.py', 'titles.py' },
+        inputs.files(fileTree(cuts) { include 'take1.csv', 'mix.py', 'skyguest.py', 'morning.py', 'bamboo.py', 'titles.py' },
                      new File(repo,'tools/art/sound/mix.py'), new File(repo,'art/celestial/hand.png'))
-        inputs.files(fileTree(new File(repo,'art/audio')) { include 'air.wav', 'foley.wav', 'score.wav' })
+        inputs.files(fileTree(new File(repo,'art/audio')) { include 'air.wav', 'foley.wav', 'skyguest.wav' })
         def font = providers.environmentVariable('SHIYUN_CALLIGRAPHY').getOrElse(
             System.getProperty('os.name').startsWith('Windows') ?
                 new File(System.getenv('WINDIR'),'Fonts/simkai.ttf').absolutePath : 'simkai.ttf')
@@ -82,7 +82,7 @@ if (providers.gradleProperty('triptych').isPresent()) {
                 environment 'PYTHONUTF8','1'
                 environment 'TMP',temporaryDir.absolutePath
                 environment 'TEMP',temporaryDir.absolutePath
-                commandLine python,'-B',new File(cuts,'mix.py'),'--morning','--first-only','--out',folder
+                commandLine python,'-B',new File(cuts,'mix.py'),'--skyguest','--first-only','--out',folder
             }
         }
     }

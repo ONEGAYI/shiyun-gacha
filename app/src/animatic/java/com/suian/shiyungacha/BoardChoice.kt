@@ -9,5 +9,5 @@ internal enum class BoardChoice(
     MORNING(BreakfastShow.MORNING,"第一筷，给你","triptych/take1.csv","triptych/t1.ogg",DishReveal.entries);
 
     fun select(id:Int) = dishes.firstOrNull { it.id==id } ?: dishes.first()
-    fun label(dish:DishReveal) = if (this==MORNING) "晨光  ${dish.title}" else dish.title
+    fun label(dish:DishReveal) = dish.title
 }

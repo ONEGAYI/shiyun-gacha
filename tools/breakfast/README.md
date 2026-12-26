@@ -12,7 +12,7 @@
 | 热汤粥面 | 热干面、鲜肉小馄饨、皮蛋瘦肉粥、胡辣汤 |
 | 家常快手 | 粢饭团、鸡蛋三明治、玉米红薯、鲜果燕麦酸奶杯 |
 
-前两道沿用分镜里的真实几何。打开 V18.3 审片包，选「晨光 鲜肉包」看三只包子的不同收褶，选「晨光 水蒸蛋」看整碗成品从蒸汽中露出。两者与茶叶蛋共用全程镜头和声音。新做的十六道用于挑选下一批要接入的演出，未改变家庭奖池或抽签规则。
+前两道沿用分镜里的真实几何。打开 V18.3 审片包，选「鲜肉包」看三只包子的不同收褶，选「水蒸蛋」看整碗成品从蒸汽中露出。两者与茶叶蛋共用全程镜头和《云上来客》音轨。新做的十六道用于挑选下一批要接入的演出，未改变家庭奖池或抽签规则。
 
 选菜参考：[上海早餐](https://english.shanghai.gov.cn/en-GlobalTasteinShanghai2026-LocalFlavors/20260515/83c642503a5049a68673b4d85c677222.html)、[汉味早点](https://www.wuchang.gov.cn/zjwc/wcly/chi/hwzd/202103/t20210324_1655434.html)、[广州早茶](https://sw.gz.gov.cn/swzx/gnmy/content/post_11016191.html)。[肉末蒸水蛋实拍](https://omnivorescookbook.com/steamed-egg-with-minced-pork/)用来观察肉粒、油光和酱汁的边界。图录里的食物和器皿均由模型渲染，没有把参考照片贴到几何上。
 
@@ -30,4 +30,4 @@ Blender 在 PATH 时可省略第一行。Gradle 依赖已缓存时，可加 `-Of
 - **纸质与浏览**：`早餐餐单.pdf` 是单页 A4，`早餐餐单.jpg` 可以直接转发。单份食单照在 `stills/`。
 - **建模**：`Shiyun-Breakfast.blend` 以菜名分组，相机对准全桌。`models/*.glb` 按米、Y 朝上导出，颜色来自顶点，模型不引用外部贴图。中文菜名、尺寸、面数与文件名见 `catalog.json`。
 - **修改**：先看[餐单与配方入口](recipes.py)。[造型工具](kitchen.py)用厘米、Z 朝上；[棚拍](studio.py)和[单份导出](export.py)复用同一份网格。换菜时同步考虑分组、排版和测试。
-- **手机同源**：[手机网格](../../app/src/main/java/com/suian/shiyungacha/DishMesh.kt)由[只读导出任务](native.gradle)调用 [WritePlates](WritePlates.java)，写到 `app/build/exports/breakfast/`。[图录材质](native_dishes.py)使用静态配色与棚灯，手机用[实时材质](../../app/src/main/materials/special.mat)处理镜头反光和蒸汽，取景见[晨光场景的合片方法](../triptych/README.md#晨光三菜合片)。
+- **手机同源**：[手机网格](../../app/src/main/java/com/suian/shiyungacha/DishMesh.kt)由[只读导出任务](native.gradle)调用 [WritePlates](WritePlates.java)，写到 `app/build/exports/breakfast/`。[图录材质](native_dishes.py)使用静态配色与棚灯，手机用[实时材质](../../app/src/main/materials/special.mat)处理镜头反光和蒸汽，取景见[早市晴光场景的合片方法](../triptych/README.md#早市三菜合片)。
