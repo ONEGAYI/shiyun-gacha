@@ -23,7 +23,8 @@ class LockedBeatTest {
             val t = minOf(tick, 36) * half + maxOf(0, tick - 36) * full
             clock.advance(t)
         }
-        assertEquals(0, frames[5])
+        assertEquals(0, frames[4])
+        assertEquals(1, frames[5]) // 快屏起幅留三个半拍，优先消化切频时的半拍偏移。
         assertEquals(1, frames[6])
         assertEquals(16, frames[36])
         assertEquals((16..683).toList(), frames.subList(36, 704))
@@ -127,5 +128,24 @@ class LockedBeatTest {
         for (i in 0..683) {
             assertEquals(i, clock.advance(i * 1_000_000_000L / 60))
         }
+    }
+
+    @Test fun oddHalfBeatSwitchSpendsOnlyTheUnavoidableLongInterval() {
+        // sync-a/r1：33 个半拍后先到 35，再跨三个半拍到 38，随后是稳定的整拍。
+        val clock = warmed(8_291_456)
+        val ticks = (0..33).map { it * 8_291_200L } +
+            listOf(290_194_816L, 315_068_160L, 331_651_072L, 348_233_600L)
+        val changes = ticks.map { it to clock.advance(it) }.distinctBy { it.second }
+        assertEquals((0..19).toList(), changes.map { it.second })
+        val gaps = changes.drop(1).zipWithNext { a, b -> b.first - a.first }
+        assertEquals(listOf(24_873_344L), gaps.filter { it > 18_000_000L })
+        assertTrue(changes.all { (t, f) -> kotlin.math.abs(t - f * 1e9 / 60) < 42e6 })
+    }
+
+    @Test fun doubleBeatWhileStillOnTheFirstFrameDoesNotDiscardTheOpening() {
+        // sync-a/r2：第二次回调才出现约 34.2 ms 的间隔，之后回摆至 15.54 ms。
+        val clock = warmed(16_581_120)
+        val ticks = listOf(0L, 16_579_452L, 50_804_841L, 66_348_708L, 82_928_420L, 99_508_004L)
+        assertEquals(listOf(0, 0, 1, 2, 3, 4), ticks.map(clock::advance))
     }
 }
