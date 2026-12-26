@@ -14,7 +14,7 @@ class ThreeTakesTest {
         assertEquals(BreakfastShow.MORNING,scene.show)
         val dishes=scene.dishes
         assertEquals(DishReveal.entries,dishes)
-        assertEquals(listOf("晨光  茶叶蛋","晨光  鲜肉包","晨光  水蒸蛋"),dishes.map(scene::label))
+        assertEquals(listOf("茶叶蛋","鲜肉包","水蒸蛋"),dishes.map(scene::label))
         assertEquals(listOf(null,"triptych/title2.png","triptych/title3.png"),dishes.map { it.ink })
         for (dish in dishes) {
             assertSame(dish,clock.scene.select(dish.id))

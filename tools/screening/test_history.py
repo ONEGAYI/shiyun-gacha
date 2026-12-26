@@ -113,14 +113,14 @@ class Sources(unittest.TestCase):
 
 
 class Catalogue(unittest.TestCase):
-    def test_every_v18_3_dish_has_one_morning_timeline_and_names_the_actual_plate(self):
-        base=history.describe("v18_2-animatic/V18.2-morning.mp4",684/60)
+    def test_v18_3_preserves_existing_clip_keys_and_names_the_skyguest_soundtrack(self):
+        base=history.describe("v18_2-animatic/V18.2-skyguest.mp4",684/60)
         for i,dish in enumerate(("茶叶蛋","鲜肉包","水蒸蛋")):
             with self.subTest(dish=dish):
                 key=history.clip_key("v18_3",f"animatic/V18.3-晨光-{dish}.mp4")
                 item=history.describe(key,684/60)
                 self.assertTrue(item["primary"])
-                self.assertEqual(item["title"],"晨光 · "+dish)
+                self.assertEqual(item["title"],"云上来客 · "+dish)
                 self.assertEqual(item["order"],18302-i)
                 for field in ("version","title","note"):
                     self.assertNotEqual(base[field],item[field])
@@ -129,9 +129,12 @@ class Catalogue(unittest.TestCase):
                 self.assertEqual([c["t"] for c in item["chapters"]],
                                  [c["t"] for c in base["chapters"]])
                 self.assertIn("共用",item["note"])
+                self.assertIn("《云上来客》",item["note"])
 
     def test_three_dish_comparison_opens_on_first_distinct_frame(self):
         item = history.describe("v18_3-animatic/V18.3-三菜同屏.mp4", 11.4)
+        self.assertEqual(item["title"], "云上来客 · 三菜同屏")
+        self.assertIn("《云上来客》",item["note"])
         self.assertEqual(item["kind"], "对照")
         self.assertEqual(item["anchor"], 4.5)
         self.assertFalse(item["primary"])
