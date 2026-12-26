@@ -18,7 +18,7 @@
 
 ## V19 食签墙 · 生成透明食器
 
-原型复用餐单十八道的三维配方，并加入原片茶叶蛋和独立的青花杯豆浆。每份都带着盛器，由 Blender 按 37° 和 25° 两个俯角分别渲染。手机使用两种投影实时合成入格动作，不用随包携带 Blender 场景或二十份独立影片。
+原型复用餐单十八道的三维配方，并加入原片茶叶蛋和独立的青花杯豆浆。每份都带着盛器，由 Blender 从 25° 到 37° 每隔 2° 取一个俯角。手机按实际倾角选取相邻投影实时合成入格动作，不用随包携带 Blender 场景或二十份独立影片。
 
 从仓库根目录执行下列命令，输出到一个新目录。只做签墙时不需要 Node.js、Chrome 或图录的 npm 依赖：
 
@@ -28,8 +28,8 @@ pwsh -NoProfile -File tools/breakfast/build_feast.ps1 -OutDir D:/CODE/temp/shiyu
 
 [重建脚本](build_feast.ps1)准备手机网格、驱动[透明棚拍](feast_plates.py)，再[逐盘核对](check_feast.py)。未缓存 Gradle 依赖时去掉 `-Offline`。如已有同一版模型的 `app/build` 目录，同时含 `exports/breakfast` 和 `generated/shiyun/assets/stage/acting`，可加 `-MeshBuild <该目录>` 跳过 Gradle。不会安装 APK 或连接手机。
 
-- `<slug>.png` 为常规视角，`low/<slug>.png` 为低视角。每张 640 × 512，RGBA 透明背景，保留食物在器皿上的阴影，不含桌面投影。单品名使用餐单的 slug，另两份为 `tea_egg`、`soy_milk`。
-- `bounds.csv` 用同一行对应两种投影。前四个坐标为常规视角，后四个为低视角，单位是原图像素；非零透明度外接矩形包含左、上边界，不含右、下边界。
+- `<slug>.png` 为常规视角，`low/<slug>.png` 为低视角，`tilt1` 至 `tilt5` 为中间视角。每张 640 × 512，RGBA 透明背景，保留食物在器皿上的阴影，不含桌面投影。单品名使用餐单的 slug，另两份为 `tea_egg`、`soy_milk`。
+- `bounds.csv` 用同一行对应两端投影。前四个坐标为常规视角，后四个为低视角，单位是原图像素；非零透明度外接矩形包含左、上边界，不含右、下边界。
 
 ## 从独立工作树重建
 

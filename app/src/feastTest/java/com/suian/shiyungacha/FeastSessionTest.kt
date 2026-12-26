@@ -1,0 +1,61 @@
+package com.suian.shiyungacha
+
+import org.junit.Assert.*
+import org.junit.Test
+import kotlin.random.Random
+
+class FeastSessionTest {
+    @Test fun onePlacePerPortionAndAllTwentyAppearInMenus() {
+        val state=FeastSession(Random(8))
+        assertEquals(20, state.items.map { it.key }.distinct().size)
+        assertEquals(state.items.map { it.key }.toSet(),state.groups.flatMap { it.dishes }.toSet())
+        state.select(0)
+        assertEquals(1,state.size)
+        state.select(1)
+        assertEquals(3,state.size)
+        state.select(2)
+        assertTrue(state.size>3)
+        state.adjust(0,1)
+        val modified=state.size
+        state.select(1);state.select(2)
+        assertEquals(modified-1,state.size)
+    }
+
+    @Test fun openingAlreadyCommitsTheWholeWallNeverTheJournal() {
+        val s=FeastSession(Random(42))
+        s.select(1)
+        assertTrue(s.open(false))
+        val first=s.wall.toList()
+        assertEquals(3,first.distinct().size)
+        assertTrue(s.swap(0,false))
+        assertNotEquals(first[0],s.wall[0])
+        assertEquals(first.drop(1),s.wall.drop(1))
+        val pending=s.pack()
+        val t=FeastSession(Random(2))
+        t.restore(pending)
+        assertEquals(s.wall,t.wall)
+        assertEquals(s.counts.toList(),t.counts.toList())
+        assertTrue(t.open(false))
+        assertEquals(3,t.wall.size)
+        assertFalse(t.wall==s.wall)
+        assertEquals(t.wall.toList(),t.accept())
+        assertTrue(t.wall.isEmpty())
+        assertTrue(t.accept().isEmpty())
+    }
+
+    @Test fun manyPlatesRequirePermissionAndNoEmptyGrid() {
+        val s=FeastSession(Random(9))
+        s.select(0)
+        repeat(23){s.adjust(0,1)}
+        assertFalse(s.open(false))
+        assertTrue(s.wall.isEmpty())
+        assertTrue(s.open(true))
+        assertEquals(s.size,s.wall.size)
+        assertTrue(s.size>10)
+        s.discard()
+        assertTrue(s.wall.isEmpty())
+        repeat(27){s.adjust(0,-1)}
+        assertTrue(s.counts.all { it>=0 })
+        if(s.size==0) assertFalse(s.open(true))
+    }
+}

@@ -1,4 +1,4 @@
-"""签墙食器：复用早市造型，按同一灯位渲染一对透明正交视角。运行见 build_feast.ps1。"""
+"""签墙食器：复用早市造型，按同一灯位渲染七个连续的透明正交视角。运行见 build_feast.ps1。"""
 import argparse
 from math import cos, hypot, radians, sin, tan, tau
 from pathlib import Path
@@ -10,6 +10,7 @@ import numpy as np
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import studio
+from check_feast import sweep
 from kitchen import Kitchen
 from recipes import MENU, Recipe, dish
 
@@ -117,6 +118,7 @@ def main():
     parser.add_argument('native',type=Path)
     parser.add_argument('actors',type=Path)
     parser.add_argument('--samples',type=int,default=24)
+    parser.add_argument('--tilt-only',action='store_true')
     parser.add_argument('--only',nargs='+',choices=SHEET)
     opt=parser.parse_args(sys.argv[sys.argv.index('--')+1:])
     folder=opt.out
@@ -139,7 +141,9 @@ def main():
     scene.view_settings.exposure=-.24
     trays={}
     targets=opt.only or SHEET
-    for angle,dst in ((37,folder),(25,folder/'low')):
+    angles=[] if opt.tilt_only else [(37,folder),(25,folder/'low')]
+    angles.extend((angle,folder/f'tilt{i}') for i,angle in sweep())
+    for angle,dst in angles:
         dst.mkdir(parents=True,exist_ok=True)
         cam.rotation_euler=(-Vector((.11,-1.,hypot(1.,.11)*tan(radians(angle))))).to_track_quat('-Z','Y').to_euler()
         for slug in targets:

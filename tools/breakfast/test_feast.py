@@ -30,3 +30,7 @@ class BoundsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 write_bounds(path,{'buns':(30,87,610,425)}, {})
             self.assertFalse(path.exists())
+
+    def test_pitch_sweep_has_real_intermediate_camera_samples(self):
+        from check_feast import sweep
+        self.assertEqual([(i,25+2*i) for i in range(1,6)],list(sweep()))
