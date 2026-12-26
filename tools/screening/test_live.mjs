@@ -41,6 +41,20 @@ test("朱砂首屏默认晨光；直达云上来客展开 V18，对比优先同�
   }
 })
 
+test("初照湖心默认晨光，同版对听优先，仍可直达与 V18 并排的画面",()=>{
+  const dawn={...morning,version:"V18.1",managed:false,filename:"V18.1-morning.mp4",order:18101}
+  const sky={...dawn,id:"guest",filename:"V18.1-skyguest.mp4",order:18100}
+  const old={...dawn,id:"seal",version:"V18",filename:"V18-morning.mp4",order:18001}
+  const state={clips:[],expanded:new Set(),filter:"all"}
+  ui.mergeLibrary(state,[old,sky,dawn],"")
+  assert.equal(state.a,dawn.id)
+  assert.equal(ui.comparisonFor(dawn,state.clips).id,sky.id)
+  assert.equal(ui.comparisonFor(sky,state.clips).id,dawn.id)
+  ui.mergeLibrary(state,[old,sky,dawn],"#guest:seal")
+  assert.deepEqual([state.a,state.b,state.compare],[sky.id,old.id,true])
+  assert(state.expanded.has("V18.1"))
+})
+
 test("新曲从对比放映进入晨光版；顺序和旧片不改变两者优先度",()=>{
   for(const clips of [[guest,morning,original,next],[next,original,morning,guest]]){
     assert.equal(ui.comparisonFor(guest,clips),morning)
@@ -262,10 +276,10 @@ test("朱砂海报和推盘图把时码、对比栏标放到说明行，其他�
   mockDocument(t)
   const source={...clip(18),duration:11.4,managed:false,filename:"V18-morning.mp4",
     chapters:[{label:"执筷",t:0},{label:"推盘",t:464/60}]}
-  for(const filename of ["V18-morning.mp4","V18-skyguest.mp4"]){
+  for(const filename of ["V18-morning.mp4","V18-skyguest.mp4","V18.1-morning.mp4","V18.1-skyguest.mp4"]){
     for(const [chapter,time] of [[null,"00:11"],[1,"7.73 s"]]){
       const line=ui.el("span","")
-      const tile=ui.thumb({...source,filename},chapter,line)
+      const tile=ui.thumb({...source,filename,version:filename.split("-")[0]},chapter,line)
       assert(!tile.find(time))
       assert(line.find(time))
       if(chapter===null){

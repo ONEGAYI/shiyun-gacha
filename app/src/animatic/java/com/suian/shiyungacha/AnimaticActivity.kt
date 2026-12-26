@@ -310,7 +310,7 @@ private fun Desk(room:ScreeningRoom,choose:(BoardChoice)->Unit,modifier:Modifier
                 val active=clock.choice==cut
                 TextButton(onClick={ if(!active) choose(cut) },modifier=Modifier.semantics { selected=active },
                         contentPadding=PaddingValues(horizontal=5.dp)) {
-                    Text("16.${cut.id}  ${cut.dish}",color=if(active) DeskGold else Pearl,
+                    Text(cut.label,color=if(active) DeskGold else Pearl,
                         fontSize=13.sp,maxLines=1)
                 }
             }

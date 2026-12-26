@@ -20,6 +20,11 @@ class ThreeTakesTest {
         assertNull(BoardChoice.select(false,3).sound)
     }
 
+    @Test fun theReviewedCutsShowTheirRealEditionsWithoutChangingTheTakeIds() {
+        val labels=BoardChoice.entries.drop(1).map { it.label }
+        assertEquals(listOf("18.1  茶叶蛋","16.2  鲜肉包","16.3  水蒸蛋"),labels)
+    }
+
     @Test fun threeDifferentReadingsFromAboveTheCloudsNotTheMarket() {
         val durations = listOf(684,756,744)
         val times = (1..3).map { cut ->

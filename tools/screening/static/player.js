@@ -30,17 +30,20 @@ export function starStudy(clip) {
     clip.width === 720 && clip.height === 1600;
 }
 
-function sealTrack(clip) {
-  if (clip.filename === "V18-morning.mp4") return "晨光版";
-  if (clip.filename === "V18-skyguest.mp4") return "云上来客";
+export function sealTrack(clip) {
+  const match = /^(V18(?:\.1)?)-(morning|skyguest)\.mp4$/.exec(clip.filename);
+  if (match) return { version: match[1], label: match[2] === "morning" ? "晨光版" : "云上来客" };
 }
 
 export function canMonitor(a, b) {
   if (!b || a.version !== b.version) return false;
-  if (a.version === "V18") {
-    const original = clip => clip.primary && clip.managed === false && sealTrack(clip);
-    if (!original(a) || !original(b) || a.filename === b.filename) return false;
-  } else if (a.version !== "V16.1" || sealTrack(a) || sealTrack(b)) return false;
+  // 调光前后拍点相同、画面不同；文件名中的原版号必须也与片架分组一致。
+  const left = sealTrack(a), right = sealTrack(b);
+  if (left || right) {
+    if (!left || !right || left.version !== a.version || right.version !== b.version ||
+        !a.primary || !b.primary || a.managed !== false || b.managed !== false ||
+        a.filename === b.filename) return false;
+  } else if (a.version !== "V16.1") return false;
   // 版本名可以手改；还需确认两片的显示时间戳和触梁时刻完全一致。
   return a.audio === true && b.audio === true &&
     a.duration === b.duration && a.fps === b.fps && anchorOffset(a, b) === 0 &&
@@ -102,7 +105,7 @@ function label(button, name, text) {
 
 export function monitorLabel(clip) {
   // 手机下栏会截断同名主片，全屏则只有这两个标签。
-  return sealTrack(clip) || clip.title.match(/^第一筷，给你 · (云上来客|晨光版|原声版)$/)?.[1] || clip.version;
+  return sealTrack(clip)?.label || clip.title.match(/^第一筷，给你 · (云上来客|晨光版|原声版)$/)?.[1] || clip.version;
 }
 
 function screen(clip, slot, monitor) {

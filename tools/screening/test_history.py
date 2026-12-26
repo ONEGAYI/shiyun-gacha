@@ -113,6 +113,19 @@ class Sources(unittest.TestCase):
 
 
 class Catalogue(unittest.TestCase):
+    def test_v18_1_first_light_keeps_seal_marks_and_leads_with_morning(self):
+        seal = history.describe("v18-animatic/V18-morning.mp4", 684 / 60)
+        for mix, name, order in (("morning", "晨光版", 18101), ("skyguest", "云上来客", 18100)):
+            with self.subTest(mix=mix):
+                key = history.clip_key("v18_1", f"animatic/V18.1-{mix}.mp4")
+                cut = history.describe(key, 684 / 60)
+                self.assertEqual((cut["version"], cut["title"], cut["order"]),
+                                 ("V18.1", "初照湖心 · " + name, order))
+                for field in ("primary", "kind", "anchor", "poster", "posterY", "chapters"):
+                    self.assertEqual(cut[field], seal[field], field)
+                for word in ("朱砂", "湖心岛", "出云时的竹色", "触梁"):
+                    self.assertIn(word, cut["note"])
+
     def test_v18_defaults_to_morning_and_keeps_the_full_six_beats(self):
         morning, guest = [
             history.describe(history.clip_key("v18", f"animatic/V18-{mix}.mp4"), 684 / 60)
