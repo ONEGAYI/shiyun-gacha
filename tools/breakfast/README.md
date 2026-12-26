@@ -12,9 +12,24 @@
 | 热汤粥面 | 热干面、鲜肉小馄饨、皮蛋瘦肉粥、胡辣汤 |
 | 家常快手 | 粢饭团、鸡蛋三明治、玉米红薯、鲜果燕麦酸奶杯 |
 
-前两道沿用分镜里的真实几何。打开 V18.3 审片包，选「鲜肉包」看三只包子的不同收褶，选「水蒸蛋」看整碗成品从蒸汽中露出。两者与茶叶蛋共用全程镜头和《云上来客》音轨。新做的十六道用于挑选下一批要接入的演出，未改变家庭奖池或抽签规则。
+前两道沿用分镜里的真实几何。打开 V18.3 审片包，选「鲜肉包」看三只包子的不同收褶，选「水蒸蛋」看整碗成品从蒸汽中露出。两者与茶叶蛋共用全程镜头和《云上来客》音轨。新做的十六道已加入 V19 食签墙素材，不改变旧版图录和家庭试演。
 
 选菜参考：[上海早餐](https://english.shanghai.gov.cn/en-GlobalTasteinShanghai2026-LocalFlavors/20260515/83c642503a5049a68673b4d85c677222.html)、[汉味早点](https://www.wuchang.gov.cn/zjwc/wcly/chi/hwzd/202103/t20210324_1655434.html)、[广州早茶](https://sw.gz.gov.cn/swzx/gnmy/content/post_11016191.html)。[肉末蒸水蛋实拍](https://omnivorescookbook.com/steamed-egg-with-minced-pork/)用来观察肉粒、油光和酱汁的边界。图录里的食物和器皿均由模型渲染，没有把参考照片贴到几何上。
+
+## V19 食签墙 · 生成透明食器
+
+原型复用餐单十八道的三维配方，并加入原片茶叶蛋和独立的青花杯豆浆。每份都带着盛器，由 Blender 按 37° 和 25° 两个俯角分别渲染。手机使用两种投影实时合成入格动作，不用随包携带 Blender 场景或二十份独立影片。
+
+从仓库根目录执行下列命令，输出到一个新目录。只做签墙时不需要 Node.js、Chrome 或图录的 npm 依赖：
+
+~~~powershell
+pwsh -NoProfile -File tools/breakfast/build_feast.ps1 -OutDir D:/CODE/temp/shiyun-gacha/feast-run/plates -Offline
+~~~
+
+[重建脚本](build_feast.ps1)准备手机网格、驱动[透明棚拍](feast_plates.py)，再[逐盘核对](check_feast.py)。未缓存 Gradle 依赖时去掉 `-Offline`。如已有同一版模型的 `app/build` 目录，同时含 `exports/breakfast` 和 `generated/shiyun/assets/stage/acting`，可加 `-MeshBuild <该目录>` 跳过 Gradle。不会安装 APK 或连接手机。
+
+- `<slug>.png` 为常规视角，`low/<slug>.png` 为低视角。每张 640 × 512，RGBA 透明背景，保留食物在器皿上的阴影，不含桌面投影。单品名使用餐单的 slug，另两份为 `tea_egg`、`soy_milk`。
+- `bounds.csv` 用同一行对应两种投影。前四个坐标为常规视角，后四个为低视角，单位是原图像素；非零透明度外接矩形包含左、上边界，不含右、下边界。
 
 ## 从独立工作树重建
 
