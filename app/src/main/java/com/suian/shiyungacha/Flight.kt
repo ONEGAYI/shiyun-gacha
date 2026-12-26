@@ -328,7 +328,7 @@ private class Director(
         val now=SystemClock.elapsedRealtimeNanos()
         ticket.updates.record(now)
         if(ticket.firstUpdateMs==null) ticket.firstUpdateMs=(now-ticket.entered)/1_000_000L
-        if(ticket.image>=423f) updateTitle(ticket.draw.id,ticket.image)
+        if(ticket.image>=420f) updateTitle(ticket.draw.id,ticket.image)
     }
 
     override fun onSurfaceTextureDestroyed(t: SurfaceTexture):Boolean {
@@ -495,6 +495,7 @@ internal fun KitchenStage(theatre: Theatre, street:MarketFrame, draw: Draw?, pla
         }
         if (failed) Box(Modifier.fillMaxSize().background(Night))
         if(draw?.meal==Meal.BREAKFAST) {
+            PrepareSeal(draw.dish)
             if (!playing || nameId==draw.id) {
                 PrizeLettering(draw.dish, if (playing) titleFrame else Take.LAST.toFloat())
             }

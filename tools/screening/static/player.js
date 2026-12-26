@@ -30,9 +30,19 @@ export function starStudy(clip) {
     clip.width === 720 && clip.height === 1600;
 }
 
+function sealTrack(clip) {
+  if (clip.filename === "V18-morning.mp4") return "晨光版";
+  if (clip.filename === "V18-skyguest.mp4") return "云上来客";
+}
+
 export function canMonitor(a, b) {
+  if (!b || a.version !== b.version) return false;
+  if (a.version === "V18") {
+    const original = clip => clip.primary && clip.managed === false && sealTrack(clip);
+    if (!original(a) || !original(b) || a.filename === b.filename) return false;
+  } else if (a.version !== "V16.1" || sealTrack(a) || sealTrack(b)) return false;
   // 版本名可以手改；还需确认两片的显示时间戳和触梁时刻完全一致。
-  return a.version === "V16.1" && b?.version === a.version && a.audio === true && b.audio === true &&
+  return a.audio === true && b.audio === true &&
     a.duration === b.duration && a.fps === b.fps && anchorOffset(a, b) === 0 &&
     a.pts?.length > 0 && a.pts.length === b.pts?.length && a.pts.every((t, i) => t === b.pts[i]);
 }
@@ -90,6 +100,11 @@ function label(button, name, text) {
   button.setAttribute("aria-label", text);
 }
 
+export function monitorLabel(clip) {
+  // 手机下栏会截断同名主片，全屏则只有这两个标签。
+  return sealTrack(clip) || clip.title.match(/^第一筷，给你 · (云上来客|晨光版|原声版)$/)?.[1] || clip.version;
+}
+
 function screen(clip, slot, monitor) {
   const pane = document.createElement("div");
   pane.className = "pj-pane";
@@ -104,9 +119,7 @@ function screen(clip, slot, monitor) {
   if (monitor) {
     id.type = "button";
     label(id, "volume", "监听 " + slot + "：" + clip.title);
-    // 手机下栏会截断同名主片，全屏则只有这两个标签。
-    const short = clip.title.match(/^第一筷，给你 · (云上来客|晨光版|原声版)$/)?.[1];
-    id.append(slot + " " + (short || clip.version));
+    id.append(slot + " " + monitorLabel(clip));
   } else {
     id.append(slot + "　" + clip.version);
   }

@@ -113,6 +113,31 @@ class Sources(unittest.TestCase):
 
 
 class Catalogue(unittest.TestCase):
+    def test_v18_defaults_to_morning_and_keeps_the_full_six_beats(self):
+        morning, guest = [
+            history.describe(history.clip_key("v18", f"animatic/V18-{mix}.mp4"), 684 / 60)
+            for mix in ("morning", "skyguest")
+        ]
+        self.assertEqual(morning["title"], "朱砂拓印 · 晨光版")
+        self.assertEqual(guest["title"], "朱砂拓印 · 云上来客")
+        self.assertGreater(morning["order"], guest["order"])
+        self.assertGreaterEqual(guest["order"], 18000)
+        for cut in (morning, guest):
+            self.assertEqual(cut["version"], "V18")
+            self.assertTrue(cut["primary"])
+            self.assertIn("茶叶蛋", cut["note"])
+            self.assertEqual(cut["anchor"], 270 / 60)
+            self.assertEqual(cut["poster"], 588 / 60)
+            self.assertTrue(0 <= cut["posterY"] <= 8)
+        self.assertEqual(morning["chapters"], guest["chapters"])
+        cues = morning["chapters"]
+        self.assertEqual([(c["label"], c["t"]) for c in cues], [
+            ("执筷", 0), ("湖心", 140 / 60), ("触梁", 270 / 60),
+            ("撞镜", 334 / 60), ("推盘", 464 / 60), ("偷看", 589 / 60)])
+        self.assertTrue(570 / 60 <= cues[4]["still"] < cues[5]["t"])
+        self.assertTrue(0 <= cues[4]["y"] <= 8)
+        self.assertEqual(cues[5]["y"], 100)
+
     def test_star_studies_use_their_own_two_second_timeline(self):
         for i, title in enumerate(("金错云衡", "点翠映月", "朱砂拓印", "凝露星窗"), 1):
             with self.subTest(title=title):

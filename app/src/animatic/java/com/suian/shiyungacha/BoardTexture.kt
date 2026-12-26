@@ -47,11 +47,12 @@ internal class ProofFrames private constructor(private val folder: File, val fra
     private var index=0
     val target get() = frames[index]
 
-    fun expose(view:TextureView, plate:PrizePlate, n:Float) {
+    fun expose(view:TextureView, plate:PrizePlate, timing:BoardTiming) {
         check(view.getBitmap(raster) === raster)
-        if (n>=423f) {
+        val n=timing.source(target.toFloat())
+        if (n>=420f) {
             ink.draw(Density(1f),LayoutDirection.Ltr,Canvas(raster.asImageBitmap()),
-                Size(WIDTH.toFloat(),HEIGHT.toFloat())) { plate.press(this,n) }
+                Size(WIDTH.toFloat(),HEIGHT.toFloat())) { plate.press(this,n,timing.sealFrame(target)) }
         }
     }
 
@@ -221,7 +222,7 @@ internal class BoardTexture(
         shown=f
         ui.post {
             renderTask(g) {
-                proof.expose(target as TextureView,plate,timing.source(f.toFloat()))
+                proof.expose(target as TextureView,plate,timing)
                 queue.post {
                     renderTask(g) {
                         val end=proof.save()

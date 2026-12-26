@@ -31,6 +31,9 @@ internal class BoardTiming(csv: String, val choice:BoardChoice=BoardChoice.CLASS
         return cues.last().n
     }
 
+    // 朱砂母版以第一支完整片的帧号制成；其他镜头的同一帧号不对应同一动作。
+    fun sealFrame(frame:Int): Int? = frame.takeIf { choice.id==1 }
+
     fun advance(start:Int,elapsedNs:Long):Int {
         val delta = elapsedNs.coerceIn(0L,durationMs*1_000_000L)*FPS/1_000_000_000L
         return (start+delta.toInt()).coerceIn(0,last)

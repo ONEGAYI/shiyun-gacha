@@ -109,7 +109,17 @@ _FOR_YOU = _Cut(
     _HAND_HIT, ((0, "执筷", 54 / 60, 28), (140 / 60, "湖心", 171 / 60, 78),
                 (_HAND_HIT, "触梁", 264 / 60, 57), (334 / 60, "撞镜", 326 / 60, 49),
                 (464 / 60, "推盘", 522 / 60, 59), (589 / 60, "偷看", 636 / 60, 100)), poster_y=25)
+# 推盘仍从 F464 看起，取景换到「茶叶蛋」三字落定、笼盖探头之前。
+_SEAL = replace(
+    _FOR_YOU, title="朱砂拓印 · 晨光版", poster=588 / 60, poster_y=5, order_offset=1,
+    note="漆筷把茶叶蛋推到面前。一笔朱砂掠过，五颗星依次落印，写下菜名。",
+    chapters=tuple((t, label, 588 / 60, 6) if label == "推盘" else (t, label, still, y)
+                   for t, label, still, y in _FOR_YOU.chapters))
 _MAIN = {
+    "v18-animatic/V18-morning.mp4": _SEAL,
+    "v18-animatic/V18-skyguest.mp4": replace(
+        _SEAL, title="朱砂拓印 · 云上来客", order_offset=0,
+        note="同一盘茶叶蛋，换一首《云上来客》。点「对比放映」，听两版配乐如何衬托朱砂落印。"),
     "v17_1-animatic/V17.1-stars.mp4": _star_study("金错云衡"),
     "v17_2-animatic/V17.2-stars.mp4": _star_study("点翠映月"),
     "v17_3-animatic/V17.3-stars.mp4": _star_study("朱砂拓印"),

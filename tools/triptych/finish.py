@@ -100,13 +100,14 @@ def header(path):
     image.save(path)
 
 
-def encode(inputs,path,title,compare=False):
+def encode(inputs,path,title,compare=False,*,copy_audio=False):
     args=[FFMPEG,"-nostdin","-n","-hide_banner","-loglevel","warning",*inputs]
     if compare:
         args.extend(["-filter_complex",panels(TAKES),"-map","[view]","-map","1:a:0","-c:a","copy"])
     else:
-        args.extend(["-map","0:v:0","-map","1:a:0","-c:a","aac","-b:a","256k","-ar","48000",
-                     "-vf","scale=in_range=pc:out_range=tv:out_color_matrix=bt709:"
+        args.extend(["-map","0:v:0","-map","1:a:0"])
+        args.extend(["-c:a","copy"] if copy_audio else ["-c:a","aac","-b:a","256k","-ar","48000"])
+        args.extend(["-vf","scale=in_range=pc:out_range=tv:out_color_matrix=bt709:"
                      "flags=lanczos+accurate_rnd+full_chroma_int,format=yuv420p"])
     args.extend(["-c:v","libx264","-threads","7","-preset","slow","-crf","15" if compare else "14",
                  "-profile:v","high","-pix_fmt","yuv420p","-g","30","-keyint_min","1",

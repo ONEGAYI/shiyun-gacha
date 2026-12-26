@@ -1,5 +1,5 @@
 import {createPlayer} from "./player.js"
-import {$,btn,el,icon,size,thumb,label,toast,watchLibrary,mergeLibrary,comparisonFor,change} from "./ui.js"
+import {$,btn,el,icon,size,thumb,markSide,label,toast,watchLibrary,mergeLibrary,comparisonFor,change} from "./ui.js"
 import {createFiles} from "./files.js"
 
 for (const e of document.querySelectorAll("[data-icon]")) e.prepend(icon(e.dataset.icon))
@@ -35,7 +35,7 @@ function updateActive() {
     node.querySelector(".pick").setAttribute("aria-current",String(!!slot))
     let side=node.querySelector(".side")
     if(side) side.remove()
-    if(state.compare&&slot)node.querySelector(".thumb").append(el("span","side",slot))
+    if(state.compare&&slot)markSide(node,slot)
   }
 }
 
@@ -82,7 +82,7 @@ function item(c,secondary,total) {
   if(total>1)meta.append(c.kind+" · "+total+" 个文件")
   else meta.append((c.managed?"本地":c.kind)+" · "+c.width+" × "+c.height)
   info.append(text,meta)
-  pick.append(thumb(c),info)
+  pick.append(thumb(c,null,meta),info)
   row.append(pick)
   return row
 }
@@ -229,7 +229,8 @@ function show(fresh=false){
         const cue=btn("cue","",()=>{ player.seek(c.t);cue.blur() })
         cue.dataset.t=c.t
         label(cue,"跳到 "+c.label+" "+c.t.toFixed(2)+" 秒")
-        cue.append(thumb(a,i),el("span","",c.label))
+        const caption=el("span","",c.label)
+        cue.append(thumb(a,i,caption),caption)
         $("strip").append(cue)
       })
     }
