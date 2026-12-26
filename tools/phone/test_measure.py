@@ -21,10 +21,14 @@ class CollectionTest(unittest.TestCase):
         raw='\n'.join('RequestedLayerState{'+x+' parentId=105456}' for x in
                       [container, 'Background for '+container, live])
         self.assertEqual([live,container], layer_names(raw, 'direct'))
+        self.assertEqual([live,container], layer_names(raw, 'locked'))
 
     def test_request_scope(self):
         self.assertEqual('2 base witness', request(2, 'base', True))
         self.assertEqual('3 direct plain', request(3, 'direct', False))
+        self.assertEqual('3 locked plain', request(3, 'locked', False))
+        with self.assertRaises(ValueError):
+            request(3, 'locked', True)
         for n,m,w in [(0,'base',False),(6,'base',False),(1,'direct',True),(1,'any',False)]:
             with self.assertRaises(ValueError):
                 request(n,m,w)

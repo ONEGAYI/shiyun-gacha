@@ -67,9 +67,25 @@ class AnimaticActivity:ComponentActivity() {
 private class ScreeningRoom(
     context:Context, val clock:BoardTiming, plate:PrizePlate, proof:ProofFrames?, private val meter:BoardProbe?, done:()->Unit,
 ):Runnable,Choreographer.FrameCallback {
-    private val mode=meter?.request?.mode ?: if(clock.choice.id==0) PathMode.BASE else PathMode.DIRECT
+    private val mode=meter?.request?.mode ?: if(clock.choice.id==0) PathMode.BASE else PathMode.LOCKED
     private val vsync=Choreographer.getInstance()
-    private val pacer=BeatPacer(clock.last)
+    private val pacer=LockedBeat(clock.last)
+    // 用布景阶段的 vsync 估计真实拍长；重播沿用上一轮最后六拍。不为采样推迟开播。
+    private val survey=LongArray(6)
+    private var samples=0
+    private fun observe(at:Long) {
+        if (samples==survey.size) survey.copyInto(survey,0,1)
+        else samples++
+        survey[samples-1]=at
+    }
+
+    fun prime() {
+        if (mode==PathMode.LOCKED && audio!=null && !playing) {
+            vsync.removeFrameCallback(this)
+            samples=0
+            vsync.postFrameCallback(this)
+        }
+    }
     var playing by mutableStateOf(false)
         private set
     var ready by mutableStateOf(false)
@@ -105,8 +121,17 @@ private class ScreeningRoom(
         }
     }
 
-    fun resume() { active=true }
-    fun suspendScreen() { active=false; pause() }
+    fun resume() {
+        if (!active) {
+            active=true
+            prime()
+        }
+    }
+    fun suspendScreen() {
+        active=false
+        pause()
+        vsync.removeFrameCallback(this)
+    }
 
     fun play(from:Int=cursor) {
         if (!ready || playing || !active || failed || audio==null) return
@@ -124,7 +149,14 @@ private class ScreeningRoom(
             meter?.current?.base=origin
             view.target.postOnAnimation(this)
         } else {
+            vsync.removeFrameCallback(this)
             pacer.reset(start)
+            if (mode==PathMode.LOCKED) {
+                for(i in 0 until samples) {
+                    pacer.warm(survey[i])
+                    meter?.current?.warm?.put(survey[i],i)
+                }
+            }
             origin=0L
             vsync.postFrameCallback(this)
         }
@@ -139,7 +171,11 @@ private class ScreeningRoom(
     }
 
     override fun doFrame(frameTimeNanos:Long) {
-        if (!playing) return
+        if (mode==PathMode.LOCKED) observe(frameTimeNanos)
+        if (!playing) {
+            if(active && !failed && samples in 1 until survey.size) vsync.postFrameCallback(this)
+            return
+        }
         if (origin==0L) {
             origin=frameTimeNanos
             meter?.current?.base=origin
@@ -189,6 +225,7 @@ private class ScreeningRoom(
     fun close() {
         pause()
         meter?.cancel()
+        vsync.removeFrameCallback(this)
         audio?.release()
         view.release()
     }
@@ -209,7 +246,10 @@ private fun BoardScreen(clock:BoardTiming,proof:ProofFrames?,meter:BoardProbe?,c
     }
     val plate=rememberPrizePlate(clock.choice.dish,WIDTH,HEIGHT,ink)
     val room=remember(clock,proof) { ScreeningRoom(context,clock,plate,proof,meter,done) }
-    DisposableEffect(room) { onDispose { room.close() } }
+    DisposableEffect(room) {
+        room.prime()
+        onDispose { room.close() }
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { room.suspendScreen() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { room.resume() }
     MaterialTheme(colorScheme=darkColorScheme(primary=DeskGold,onPrimary=DeskInk,surface=DeskInk,onSurface=Pearl)) {

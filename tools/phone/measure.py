@@ -14,7 +14,7 @@ APP='run-as '+PACKAGE+' '
 
 
 def request(count, mode, witness):
-    if mode not in ('base','pace','direct') or not 1 <= count <= 5 or (mode=='direct' and witness):
+    if mode not in ('base','pace','direct','locked') or not 1 <= count <= 5 or (mode in ('direct','locked') and witness):
         raise ValueError("只读纹理窗口双标；完整图层用独立呈现时间测量")
     return f"{count} {mode} {'witness' if witness else 'plain'}"
 
@@ -27,7 +27,7 @@ def layer_names(raw, mode):
         if PACKAGE+'/'+ACT not in s or not re.fullmatch(r'[A-Za-z0-9._/,\-: #@()\[\]+=]{1,300}',s):
             continue
         # 部分设备在 SurfaceView 前带短编号。查 --latency 时仍需传递完整原名。
-        if mode=='direct':
+        if mode in ('direct','locked'):
             match=re.match(r'^(?:[0-9a-fA-F]{1,16} )?SurfaceView(?:\[| - )',s)
         else:
             match=s.startswith('VRI-'+PACKAGE+'/')
@@ -81,7 +81,7 @@ class Session:
         s=self.sh('getprop ro.product.model; am get-current-user; '+APP+'id -u; '
                   'dumpsys package '+PACKAGE+" |grep -F 'versionName=' |head -n1").splitlines()
         if (len(s)!=4 or s[:2]!=['V2502DA','0'] or not s[2].isdigit()
-                or s[3].strip()!='versionName=0.4.0-v17-cadence'):
+                or s[3].strip()!='versionName=0.4.0-v17-sync'):
             raise ValueError("手机、当前用户或测试包与目标不符")
         state=self.sh('dumpsys power |grep -c "mWakefulness=Awake"; '
                       'dumpsys window policy | grep -cE "^ +showing=false"', required=False)
@@ -188,7 +188,7 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('transport',type=int)
     p.add_argument('dest',type=Path)
-    p.add_argument('mode',choices=['base','pace','direct'])
+    p.add_argument('mode',choices=['base','pace','direct','locked'])
     p.add_argument('--count',type=int,default=2)
     p.add_argument('--witness',action='store_true')
     p.add_argument('--no-poll',action='store_true')

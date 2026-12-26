@@ -11,6 +11,8 @@ class ScreeningPathTest {
         assertNull(ScreeningRequest.parse("2 direct bad"))
         assertNull(ScreeningRequest.parse("1 direct plain ../file"))
         assertNull(ScreeningRequest.parse("3 direct witness"))
+        assertNull(ScreeningRequest.parse("2 locked witness"))
+        assertEquals(ScreeningRequest(2,PathMode.LOCKED,false),ScreeningRequest.parse("2 locked plain"))
         assertEquals(ScreeningRequest(2, PathMode.BASE, true), ScreeningRequest.parse("2 base witness"))
         assertEquals(ScreeningRequest(3, PathMode.DIRECT, false), ScreeningRequest.parse("3 direct plain"))
         assertEquals(ScreeningRequest(1, PathMode.PACE, false), ScreeningRequest.parse("1 pace plain"))
@@ -22,5 +24,7 @@ class ScreeningPathTest {
         assertFalse(PathMode.BASE.useSurface(1, false))
         assertFalse(PathMode.PACE.useSurface(1, false))
         assertTrue(PathMode.DIRECT.useSurface(1, false))
+        assertTrue(PathMode.LOCKED.useSurface(1,false))
+        assertFalse(PathMode.LOCKED.useSurface(1,true))
     }
 }

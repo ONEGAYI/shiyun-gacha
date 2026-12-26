@@ -33,12 +33,14 @@ internal class Pulse(val run: Int, var base: Long, val startFrame: Int, capacity
             }
         }
     }
+    val warm=Rows(6)
     val driver=Rows(capacity)
     val render=Rows(capacity)
     val texture=Rows(capacity)
     val ack=Rows(capacity)
     fun csv(end:Long, shown:Int):String = buildString {
-        appendLine("run,$run,$base,$end,$startFrame,$shown,${driver.lost+render.lost+texture.lost+ack.lost}")
+        appendLine("run,$run,$base,$end,$startFrame,$shown,${warm.lost+driver.lost+render.lost+texture.lost+ack.lost}")
+        warm.flush(this,"warm")
         driver.flush(this,"tick")
         render.flush(this,"draw")
         texture.flush(this,"update")
