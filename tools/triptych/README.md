@@ -48,16 +48,19 @@ python -B tools/triptych/rescore.py $source "$work/guest.wav" "$work/V16.1-skygu
 
 仅在专用模拟器中安装上述审片包。沿用[取景请求与回读方式](../animatic/README.md#复拍与检查)，包名换成上文的独立包名。每条片先停止该应用，再将 `all` 写进本应用私有缓存的 `cache/board.frames`。每次冷启动通过 `--ei take 1`、`--ei take 2` 或 `--ei take 3` 向 `com.suian.shiyungacha.AnimaticActivity` 传片号。确认 `cache/proof/finished` 中的完整有序帧号后，只导出该清单对应的四位 PNG。不要把上一次较长片的尾帧一起拷出。
 
-### 重建朱砂拓印
+### 重建初照湖心与朱砂拓印
 
 从第一支取出 `0000.png` 至 `0683.png` 后，使用以下命令。把 `$work` 换成独立取景目录，输出目录应为新目录。
 
 ~~~powershell
 $work = "D:/CODE/temp/shiyun-gacha/vermilion"
-python -B tools/triptych/vermilion.py "$work/reel" "D:/CODE/Project/_Artifacts/shiyun-gacha/v16.1/animatic" "$work/film"
+python -B tools/triptych/check_dawn.py "$work/reel"
+python -B tools/triptych/vermilion.py "$work/reel" "D:/CODE/Project/_Artifacts/shiyun-gacha/v16.1/animatic" "$work/film" --version V18.1
 ~~~
 
-[朱砂合片器](vermilion.py)只编码一次画面，从 V16.1 的两条 MP4 分别复制音轨。核对 684 个视频包、时间戳和两条声音后，交付 `V18-morning.mp4` 和 `V18-skyguest.mp4`。要复拍历史原画面，请检出对应的留版代码，不能用新拍的朱砂画面覆盖旧片。
+[初照湖心](../../app/src/main/materials/models.mat)让暖色竹编从出云开始就可见。提梁和盖沿在各自的模型位置受光，约 4 秒时回到原有近景亮度。[逐帧测光](check_dawn.py)读取同一工作树生成的 `board.bin`、`lead.bin` 和 F150–240 原始回读，沿机位投影同一圈竹篾，检查 3.23–4.00 秒的亮度差和相邻帧变化。
+
+[朱砂合片器](vermilion.py)只编码一次画面，从 V16.1 的两条 MP4 分别复制音轨。核对 684 个视频包、时间戳和两条声音后，交付 `V18.1-morning.mp4` 和 `V18.1-skyguest.mp4`。不传 `--version` 沿用 V18 命名，仅供已有的 V18 底片使用。要复拍历史原画面，请切到对应的留版代码（V18 为 `17b4241`），不要覆盖历史成片。
 
 ### 历史三片的合片流程
 

@@ -38,6 +38,22 @@ test("朱砂整片只在两条有声、逐格对齐的原片之间切换配乐",
   }
 });
 
+test("初照湖心与朱砂拓印可按触梁并排，不因拍点相同或改版本号而跨版对听", () => {
+  const morning = { version: "V18.1", filename: "V18.1-morning.mp4", title: "早饭",
+    primary: true, managed: false, audio: true, duration: 11.4, fps: 60, anchor: 4.5,
+    pts: Array.from({ length: 684 }, (_, i) => i / 60) };
+  const guest = { ...morning, filename: "V18.1-skyguest.mp4" };
+  const previous = { ...guest, version: "V18", filename: "V18-skyguest.mp4" };
+  assert.equal(anchorOffset(morning, previous), 0);
+  assert.equal(canMonitor(morning, previous), false);
+  assert.equal(canMonitor(morning, { ...previous, version: "V18.1" }), false);
+  assert.equal(canMonitor({ ...morning, version: "V18" }, previous), false);
+  assert.equal(canMonitor(morning, guest), true);
+  assert.equal(canMonitor(guest, morning), true);
+  assert.equal(monitorLabel(morning), "晨光版");
+  assert.equal(monitorLabel(guest), "云上来客");
+});
+
 test("监听角标用曲名区分两版朱砂，改显示片名后仍能辨认", () => {
   const cut = { version: "V18", primary: true, managed: false, title: "我的早餐" };
   assert.equal(monitorLabel({ ...cut, filename: "V18-morning.mp4" }), "晨光版");

@@ -1,4 +1,4 @@
-import {canMonitor,starStudy} from "./player.js"
+import {canMonitor,sealTrack,starStudy} from "./player.js"
 
 // 只渲染本地维护的线稿。片名、文件名与备注始终按纯文本插入。
 const glyphs = {
@@ -68,7 +68,7 @@ export function thumb(clip, chapter=null, caption=null) {
   const clock=el("time","",time)
   tile.append(img)
   // 朱砂版的星和字占满横裁画面，时间改放在说明行；管理弹窗已有片长。
-  if(clip.primary && !clip.managed && /^V18-(morning|skyguest)\.mp4$/.test(clip.filename) &&
+  if(clip.primary && !clip.managed && sealTrack(clip) &&
       (!cue || cue.label==="推盘")){
     tile.classList.add("seal")
     if(cue)caption?.append(" · ",clock)

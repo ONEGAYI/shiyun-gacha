@@ -89,6 +89,7 @@ fragment {
         bool lid=role>2.5;
         bool board=materialParams.board>.5;
         bool back=lid && getUV0().y>2048./3840.;
+        bool handle=lid && getUV0().x>1664./2048. && getUV0().y<1248./3840.;
         bool deck=!lid && getUV0().y>832./2112.;
         // 笼壁烘焙时降低了色度；盖底和内屉在独立的图集区域。
         vec3 rgb=cane13(paint,lid?.059:.076);
@@ -136,7 +137,8 @@ fragment {
         } else {
             // 还原俯拍冷调、追星时压暗画面上部，触梁后收光。亮边只随实际光位。
             float upper=smoothstep(790.,1310.,1600.*getNormalizedViewportCoord().y);
-            float approach=smoothstep(191.,228.,clock.z);
+            // 第一支的盖面不再从剪影突变到亮场，出云后随相机行程提前、缓慢地收光。
+            float approach=smoothstep(materialParams.board==2. ? 134. : 191.,228.,clock.z);
             float touch=smoothstep(241.,251.,n);
             float cut=board ? smoothstep(246.,259.,n) : step(252.,n);
             float iris=1.-(.104+.14*upper)*approach-.071*touch;
@@ -154,7 +156,6 @@ fragment {
                     if(n>233. && n<259. && materialParams.board<1.5) {
                         // 火沿真梁顶点传到两脚，再散到足下的竹篾。前层篾片自然遮住后层。
                         vec3 local=variable_curve.xyz;
-                        bool handle=getUV0().x>1664./2048. && getUV0().y<1248./3840.;
                         if(handle) {
                             float along=abs(local.x+.00661);
                             float front=.23*smoothstep(239.,246.,n);
@@ -173,8 +174,8 @@ fragment {
                     }
                 } else {
                     float strike=smoothstep(237.,244.,n)*(1.-cut);
-                    float handle=smoothstep(1.103,1.184,p.y);
-                    rgb=mix(rgb,vec3(1.,.808,.349)+.21*(paint-.62),strike*handle*.91);
+                    float tip=smoothstep(1.103,1.184,p.y);
+                    rgb=mix(rgb,vec3(1.,.808,.349)+.21*(paint-.62),strike*tip*.91);
                 }
             }
         }
@@ -186,7 +187,36 @@ fragment {
             rgb*=mix(vec3(1.),vec3(.55,.53,.58)+.24*sun,smoothstep(379.,412.,n));
         }
         float rim=1.-clamp(abs(dot(normal,ray)),0.,1.);
-        if(board && n<199.) {
+        if(materialParams.board==2.) {
+            // 《第一筷》从云里出来就能看见原来的竹编。远景保留湖面的冷漫反射，
+            // 岛后来的斜光落在编面、梁顶和后沿，跟着世界坐标走，不随镜头转向。
+            if(n<226.) {
+                float veil=1.-smoothstep(150.,226.,n);
+                float sun=smoothstep(-.75,.94,-.47*p.x-.88*p.z);
+                float up=max(0.,normal.y);
+                float face=max(0.,dot(normal,vec3(-.368,.616,-.696)));
+                float beam=sun*(.38+.62*face);
+                vec3 shaded=rgb*vec3(.731,.766,.828)+vec3(.018,.028,.042);
+                shaded+=vec3(.173,.125,.062)*beam*(.31+.69*rgb);
+                if(lid) {
+                    // 笼盖在云下会微抬。梁脚、阴面与顶光必须固定在盖上，不能按世界高度挑梁。
+                    vec3 local=variable_curve.xyz;
+                    if(handle) {
+                        shaded*=.65+.35*smoothstep(.06,.9,up);
+                        shaded+=vec3(.223,.174,.106)*face*smoothstep(1.10,1.18,local.y);
+                    } else {
+                        vec2 foot=vec2(abs(local.x)-.16,local.z);
+                        float contact=1.-smoothstep(.0004,.0032,dot(foot,foot));
+                        float arch=(1.-smoothstep(.10,.195,abs(local.x)))*
+                                   (1.-smoothstep(.01,.099,abs(local.z-.032)));
+                        shaded*=1.-.30*contact-.15*arch;
+                        float ridge=smoothstep(.91,1.015,length(local.xz));
+                        shaded+=vec3(.156,.132,.083)*up*ridge*sun;
+                    }
+                }
+                rgb=mix(rgb,shaded,veil);
+            }
+        } else if(board && n<199.) {
             // 远处只读出受光屋脊和檐下的暗面；近了才看清同一片竹编。
             float reveal=smoothstep(186.,199.,n);
             float grey=dot(paint,vec3(.27,.60,.13));
@@ -197,7 +227,7 @@ fragment {
             dawn+=vec3(.148,.183,.213)*edge*(.25+facing+rim*rim);
             float ridge=smoothstep(.90,1.02,length(p.xz));
             dawn+=vec3(.23,.281,.306)*edge*ridge*max(0.,normal.y);
-            if(lid && getUV0().x>1664./2048. && getUV0().y<1248./3840.)
+            if(handle)
                 dawn+=vec3(.32,.298,.268)*(.27+.73*max(0.,normal.y));
             dawn+=vec3(.46,.243,.117)*bounce;
             rgb=mix(dawn,rgb,reveal);

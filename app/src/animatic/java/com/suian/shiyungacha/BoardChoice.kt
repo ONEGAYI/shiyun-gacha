@@ -7,6 +7,12 @@ internal enum class BoardChoice(val id:Int,val title:String,val dish:String) {
     SNACK(2,"神筷偷嘴","鲜肉包"),
     RING(3,"千钧一葱","水蒸蛋");
 
+    val label get()=when(this) {
+        CLASSIC -> dish
+        OFFER -> "18.1  $dish"
+        SNACK, RING -> "16.$id  $dish"
+    }
+
     val sheet get()=if(id==0) "animatic/timing.csv" else "triptych/take$id.csv"
     val sound get()=if(id==0) null else "triptych/t$id.ogg"
 

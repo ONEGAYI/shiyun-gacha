@@ -20,6 +20,19 @@ class Pair(unittest.TestCase):
             self.assertEqual(vermilion.tracks(folder),
                              [('morning', morning), ('skyguest', cloud)])
 
+    def test_first_light_can_coexist_with_the_original_and_never_overwrite_either(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder=Path(temp)
+            for f in range(684): (folder/f'{f:04}.png').touch()
+            (folder/'V18-morning.mp4').touch()
+            vermilion.check_inputs(folder,folder,'V18.1')
+            for track in ('morning','skyguest'):
+                film=folder/f'V18.1-{track}.mp4'
+                film.touch()
+                with self.assertRaises(FileExistsError):
+                    vermilion.check_inputs(folder,folder,'V18.1')
+                film.unlink()
+
     def test_refuse_stale_or_incomplete_frames_and_overwrites(self):
         with tempfile.TemporaryDirectory() as temp:
             folder=Path(temp)
