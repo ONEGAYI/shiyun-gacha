@@ -1,7 +1,7 @@
 package com.suian.shiyungacha
 
 /** 左列是实际放映帧；中列是美术曲线与材质的坐标，并非旧版播放时间。 */
-internal class BoardTiming(csv: String, val choice:BoardChoice=BoardChoice.CLASSIC) {
+internal class BoardTiming(csv: String, val scene:BoardChoice=BoardChoice.CLASSIC) {
     companion object { const val FPS = 60 }
 
     private data class Cue(val frame: Int, val n: Float, val name: String)
@@ -31,8 +31,8 @@ internal class BoardTiming(csv: String, val choice:BoardChoice=BoardChoice.CLASS
         return cues.last().n
     }
 
-    // 朱砂母版以第一支完整片的帧号制成；其他镜头的同一帧号不对应同一动作。
-    fun sealFrame(frame:Int): Int? = frame.takeIf { choice.id==1 }
+    // 晨光版的朱砂题签取放映帧，和菜名无关；V15 仍按美术时钟取样。
+    fun sealFrame(frame:Int): Int? = frame.takeUnless { scene==BoardChoice.CLASSIC }
 
     fun advance(start:Int,elapsedNs:Long):Int {
         val delta = elapsedNs.coerceIn(0L,durationMs*1_000_000L)*FPS/1_000_000_000L

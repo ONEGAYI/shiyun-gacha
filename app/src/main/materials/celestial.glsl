@@ -1,6 +1,6 @@
 // 《天外一筷》上空。像素空间从筷尖指向虎口，前端透视放大，远端退焦。
 // 先按拍点采样腕姿和活动筷的开合，再把像素反投到手部原画上。
-vec3 celestial16(vec3 rgb, highp vec2 px, highp vec4 clock, vec4 air, float visibility, float cut) {
+vec3 celestial16(vec3 rgb, highp vec2 px, highp vec4 clock, vec4 air, float visibility) {
     highp float n=clock.x;
     if(n>=92.) return rgb;
     float enter=smoothstep(19.,36.,n);
@@ -13,32 +13,16 @@ vec3 celestial16(vec3 rgb, highp vec2 px, highp vec4 clock, vec4 air, float visi
     highp float gap, angle, offset=0.;
     highp vec2 tip;
     highp float scale;
-    if(cut<1.5) {
-        // 第一筷：一根短半截，先提、后墩。筷尖碰齐的瞬间只顿一次。
-        float lift=smoothstep(34.,42.,n);
-        float bump=smoothstep(46.,50.,n);
-        tip=mix(vec2(312.,878.),vec2(246.,1168.),enter);
-        tip+=vec2(36.*lift-9.*click,-78.*lift+162.*click-59.*bump);
-        angle=.24-.14*enter-.087*lift+.09*release;
-        gap=74.+16.*openJaw-74.*click+40.*release;
-        offset=43.*(1.-click);
-        scale=.79+.053*enter;
-    } else if(cut<2.5) {
-        // 偷嘴：斜探、蓄势张开、突然试夹；松开后再压腕。
-        tip=mix(vec2(413.,863.),vec2(146.,1108.),enter);
-        tip+=vec2(64.*openJaw-76.*click+29.*release,-36.*openJaw+91.*click-85.*release);
-        angle=.12+.212*enter-.069*openJaw+.113*click-.068*release;
-        gap=82.+85.*openJaw-147.*click+109.*release;
-        scale=.83+.066*enter;
-    } else {
-        // 揭盖见鲜：空筷轻合，手腕反向纠偏；近桌后只挑笼盖。
-        float correct=smoothstep(37.,46.,n);
-        tip=mix(vec2(253.,1030.),vec2(347.,1238.),enter);
-        tip+=vec2(-58.,-59.)*correct+vec2(12.,26.)*release;
-        angle=.22-.24*enter+.138*correct-.045*release;
-        gap=76.+14.*openJaw-57.*click+29.*release;
-        scale=.86+.071*enter;
-    }
+
+    // 第一筷：一根短半截，先提、后墩。筷尖碰齐的瞬间只顿一次。
+    float lift=smoothstep(34.,42.,n);
+    float bump=smoothstep(46.,50.,n);
+    tip=mix(vec2(312.,878.),vec2(246.,1168.),enter);
+    tip+=vec2(36.*lift-9.*click,-78.*lift+162.*click-59.*bump);
+    angle=.24-.14*enter-.087*lift+.09*release;
+    gap=74.+16.*openJaw-74.*click+40.*release;
+    offset=43.*(1.-click);
+    scale=.79+.053*enter;
     // 推镜追至筷缝：杆身与握处的放大率不同，腕部先离画，筷尖再掠镜。
     tip=mix(tip,vec2(232.,1350.),fall);
     tip=mix(tip,vec2(336.3,545.),chase);
@@ -78,7 +62,7 @@ vec3 celestial16(vec3 rgb, highp vec2 px, highp vec4 clock, vec4 air, float visi
     // 晨光斜穿云顶，随推镜移过虎口，漆杆左缘有窄金色反光。
     highp vec2 gust=(px-vec2(105.,316.))/vec2(532.,993.);
     gust.x-=.57*gust.y+.115*enter;
-    float dawn=(1.-smoothstep(57.,83.,n))*(cut<1.5?1.:.53);
+    float dawn=(1.-smoothstep(57.,83.,n));
     float shafts=textureLod(materialParams_grain,vec2(.21*gust.x,.043*gust.y+.002*n),1.).r;
     float sun=dawn*exp(-1.45*dot(gust,gust))*(.39+.88*shafts);
     rgb+=vec3(.37,.18,.065)*sun*(1.-rgb);

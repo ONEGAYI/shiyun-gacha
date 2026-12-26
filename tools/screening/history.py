@@ -116,6 +116,10 @@ _SEAL = replace(
     chapters=tuple((t, label, 588 / 60, 6) if label == "推盘" else (t, label, still, y)
                    for t, label, still, y in _FOR_YOU.chapters))
 _MAIN = {
+    **{f"v18_3-animatic/V18.3-晨光-{dish}.mp4": replace(
+        _SEAL, title=f"晨光 · {dish}", order_offset=2-i, poster_y=58,
+        note=f"{dish}与其他早餐共用晨光版的运镜、配乐和音效。第 443 帧开始揭晓，筷子只推盘。")
+       for i, dish in enumerate(("茶叶蛋", "鲜肉包", "水蒸蛋"))},
     "v18_2-animatic/V18.2-morning.mp4": replace(
         _SEAL, title="早市晴光 · 晨光版",
         note="出云时，湖心岛仍是初照的竹色。片尾街巷的晨光更通透了，五颗星落进一笔朱砂。"),
@@ -198,6 +202,10 @@ _MAIN = {
 }
 
 _EXTRAS = {
+    "v18_3-animatic/V18.3-三菜同屏.mp4": replace(
+        _SEAL, title="晨光 · 三菜同屏", kind="对照", poster_y=55, order_offset=-1,
+        note="左起是茶叶蛋、鲜肉包、水蒸蛋。点「揭晓」看差异出现的第一帧，三栏只放一条晨光原声。",
+        chapters=tuple((443/60, "揭晓", 576/60, 58) if c[1] == "推盘" else c for c in _SEAL.chapters)),
     "v16-animatic/V16-triptych.mp4": _Cut(
         "天外一筷 · 三版同屏", "对照", 46 / 60,
         "从左至右是 V16.1、V16.2、V16.3。触梁、撞镜同拍；声音取中间《神筷偷嘴》。",

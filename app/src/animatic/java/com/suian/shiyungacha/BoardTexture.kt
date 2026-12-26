@@ -75,7 +75,7 @@ internal class ProofFrames private constructor(private val folder: File, val fra
 
 /** 实时放映可以跳过落后的帧；取景时必须等纹理交换成功，不能拿上一张补帧。 */
 internal class BoardTexture(
-    private val context:Context, private val timing:BoardTiming, private val plate:PrizePlate,
+    private val context:Context, private val timing:BoardTiming, private val dish:DishReveal, private val plate:PrizePlate,
     private val proof:ProofFrames?, private val meter:BoardProbe?, private val mode:PathMode,
     private val appeared:(Int)->Unit,
     private val complete:()->Unit, private val fail:()->Unit,
@@ -97,7 +97,7 @@ internal class BoardTexture(
     var updates=0
         private set
 
-    val target: View = if (mode.useSurface(timing.choice.id,proof!=null)) {
+    val target: View = if (mode.useSurface(timing.scene,proof!=null)) {
         // 片面保持原尺寸，不让每帧都经过窗口纹理的再次采样与提交。
         SurfaceView(context).apply {
             holder.setFixedSize(WIDTH,HEIGHT)
@@ -125,7 +125,7 @@ internal class BoardTexture(
         // 仅向此图层声明片源节拍，让系统有机会在布景期间就选好刷新率。
         // 不改变设备设置，不要求非无缝切换。系统仍可忽略请求，选格仍以实测时钟为准。
         if (Build.VERSION.SDK_INT>=31) {
-            mode.surfaceFps(timing.choice.id,proof!=null,Build.VERSION.SDK_INT)?.let { fps ->
+            mode.surfaceFps(timing.scene,proof!=null,Build.VERSION.SDK_INT)?.let { fps ->
                 borrowed.setFrameRate(fps.toFloat(),Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
                     Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS)
             }
@@ -139,7 +139,7 @@ internal class BoardTexture(
         val g=++generation
         queue.post {
             renderTask(g) {
-                val engine=stage ?: Stage.create(context.assets,board=true,cut=timing.choice.id).also { stage=it }
+                val engine=stage ?: Stage.create(context.assets,timing.scene.show,dish).also { stage=it }
                 chain=engine.attach(output(),budget)
                 fun prepare() {
                     renderTask(g) {

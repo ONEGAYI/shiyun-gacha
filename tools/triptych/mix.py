@@ -158,6 +158,7 @@ def main():
     parser.add_argument("--root", type=Path, default=HERE.parents[1])
     parser.add_argument("--timings", type=Path, default=HERE)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--first-only", action="store_true", help="只读 take1.csv，生成第一支 t1.ogg")
     edition = parser.add_mutually_exclusive_group()
     edition.add_argument("--morning", dest="edition", action="store_const", const="morning",
                          help="第一条使用晨光版")
@@ -172,7 +173,8 @@ def main():
     desk = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(desk)
     args.out.mkdir(parents=True, exist_ok=True)
-    for take in (1, 2, 3):
+    takes = (1,) if args.first_only else (1, 2, 3)
+    for take in takes:
         timing = args.timings / f"take{take}.csv"
         gain = "highpass=f=38,volume=3dB,alimiter=limit=0.79:attack=3:release=65:level=0:latency=1"
         tags = []

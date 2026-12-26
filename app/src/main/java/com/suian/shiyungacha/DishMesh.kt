@@ -306,21 +306,25 @@ internal class DishMesh {
     }
 }
 
+/** 食物共用晨光片里的承碟原点和腾空曲线，保持食物自身的摆盘朝向。 */
 internal class DishPose {
-    var served = false
+    var served=false
         private set
-    val lift = FloatArray(3)
-    val squash = FloatArray(3)
+    var x=0f
+        private set
+    var floor=0f
+        private set
+    var z=0f
+        private set
+    var lift=0f
+        private set
 
-    fun at(n:Float) {
-        served = n >= 378f
-        for (i in lift.indices) {
-            val t = n-(402f-3f*i)
-            val u = ((t+21f)/21f).coerceIn(0f,1f)
-            val spring = (t/8f).coerceIn(0f,1f)
-            lift[i] = .115f*(1f-u*u)+.021f*4f*spring*(1f-spring)
-            squash[i] = if (t < 0f || t > 22f) 1f else
-                1f-.142f*exp(-.18f*t)*sin(.71f*t)
-        }
+    fun at(n:Float,p:FloatArray) {
+        served=n>=378f
+        x=p[57]
+        floor=p[58]
+        z=p[59]
+        // 母版在 n=402 落盘，蛋心到盘底距离 .2362；只迁移离盘高度，不让碗翻滚。
+        lift=if (served && n<411f) max(0f,p[74]-floor-.2362f) else 0f
     }
 }

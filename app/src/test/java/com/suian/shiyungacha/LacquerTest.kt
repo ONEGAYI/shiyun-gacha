@@ -12,22 +12,20 @@ class LacquerTest {
         for (i in 29..44 step 5) this[i]=1f
     }
 
-    private fun shot(cut:Int,n:Float):Array<FloatArray> {
-        actor.at(cut,n,pose,track)
+    private fun shot(n:Float):Array<FloatArray> {
+        actor.at(n,pose,track)
         return actor.rows
     }
 
     @Test fun pinchFollowsTheMovingBambooHandleInsteadOfTheOldStar() {
-        for (cut in 1..3) {
-            pose[41]=0f
-            val tips=shot(cut,240f)
-            assertEquals(360f,(tips[0][0]+tips[1][0])*.5f,1f)
-            assertEquals(800f,(tips[0][1]+tips[1][1])*.5f,6f)
-            assertTrue(tips[0][2]>2.5f && tips[1][2]<2.5f)
-            pose[41]=.125f
-            val lifted=shot(cut,246f)
-            assertEquals(460f,(lifted[0][0]+lifted[1][0])*.5f,1f)
-        }
+        pose[41]=0f
+        val tips=shot(240f)
+        assertEquals(360f,(tips[0][0]+tips[1][0])*.5f,1f)
+        assertEquals(800f,(tips[0][1]+tips[1][1])*.5f,6f)
+        assertTrue(tips[0][2]>2.5f && tips[1][2]<2.5f)
+        pose[41]=.125f
+        val lifted=shot(246f)
+        assertEquals(460f,(lifted[0][0]+lifted[1][0])*.5f,1f)
     }
 
     @Test fun tipsClearTheEggAndRideTheRightRimFromPauseToStop() {
@@ -40,7 +38,7 @@ class LacquerTest {
         pose[58]=.894f
         fun checkRim(n:Int,x:Float,z:Float,eggRight:Float) {
             pose[57]=x; pose[59]=z
-            val rods=shot(1,n.toFloat())
+            val rods=shot(n.toFloat())
             for (i in 0..1) {
                 val tip=rods[i]
                 assertTrue(tip[0]-tip[3]>eggRight+17f)
@@ -58,32 +56,16 @@ class LacquerTest {
         checkRim(461,.024f,.29f,567f)
     }
 
-    @Test fun theLidStopsTheTheftAndTheChopsticksCloseOnAir() {
-        for (n in 5160..5410) {
-            val tips=shot(2,n/10f)
-            for (i in 0..1) assertTrue(tips[i][1]-tips[i][3]>=1100f)
-        }
-        val caught=shot(2,524f)
-        val y=caught[0][1]
-        assertTrue(y<1200f && caught[1][0]-caught[0][0]>100f)
-        assertEquals(y,shot(2,528f)[0][1],2f)
-        val snap=shot(2,531f)
-        assertTrue(snap[0][1]<y && snap[1][0]-snap[0][0]<44f)
-        assertTrue(shot(2,541f)[0][1]>1600f)
-    }
-
-    @Test fun emptyTipsOpenTheLidAndNeverReturnToGarnishTheCustard() {
+    @Test fun everyDishGetsTheSameEmptyTipsAndPlatePushWithoutAStealOrGarnish() {
         track[16]=460f; track[17]=398f
-        val hook=shot(3,240f)
-        assertEquals(360f,(hook[0][0]+hook[1][0])*.5f,1f)
-        assertEquals(800f,(hook[0][1]+hook[1][1])*.5f,6f)
-        assertTrue(hook[0][2]>2.5f && hook[1][2]<2.5f)
-        for (n in 265..561) {
-            assertTrue("水蒸蛋揭盖后不能再伸筷子 n=$n",shot(3,n.toFloat()).all { row -> row.all { it==0f } })
+        for(i in 45..60 step 5) pose[i]=1f
+        pose[58]=.894f
+        for (step in 220..5610) {
+            val n=step/10f
+            val actual=shot(n)
+            if (n in 420f..461f) assertEquals(1f,actual[3][0],0f)
+            if (n>488f || n<91f || (n>264f && n<390f))
+                assertTrue("n=$n",actual.all { row -> row.all { it==0f } })
         }
-        // 倒拖回湖心再进出菜镜头，屏幕不能残留夹料或筷子。
-        assertTrue(shot(3,185f)[3][0]>0f)
-        assertEquals(0f,shot(3,378f)[3][0],0f)
-        assertEquals(0f,shot(3,415f)[3][0],0f)
     }
 }

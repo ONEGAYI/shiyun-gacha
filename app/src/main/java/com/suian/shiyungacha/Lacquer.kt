@@ -58,23 +58,6 @@ internal class Lacquer {
         rows[4][1]=ease(n,417f,420f)-ease(n,420f,425f)
     }
 
-    // 笼盖在前，两根筷子藏在盖后。扑空前四格完全不动，回弹时才夹紧。
-    private fun steal(n:Float) {
-        val sneak=ease(n,516f,524f)
-        val open=ease(n,519f,524f)
-        val kick=ease(n,528f,530f)
-        val snap=ease(n,529f,531f)
-        val recoil=ease(n,531f,534f)
-        val flee=ease(n,534f,541f)
-        val gap=30f+56f*open-67f*snap+9f*recoil
-        pair(604f-202f*sneak+118f*kick+32f*recoil+240f*flee,
-            1670f-496f*sneak-32f*kick+52f*recoil+520f*flee,1.67f,17.5f,
-            2.74f-.10f*sneak+.23f*kick-.25f*recoil,.09f*open-.17f*snap,gap,.05f,-.29f+.63f*kick)
-        rows[3][1]=.85f*(kick-recoil)
-        rows[3][2]=8f*sneak*(1f-sneak)+16f*kick*(1f-kick)+18f*flee*(1f-flee)
-        rows[4][1]=kick-recoil
-    }
-
     // 与 Sensor 相同的投影；这里的锚点已经是世界坐标，不继承盘的矩阵。
     private fun project(p:FloatArray,x:Float,y:Float,z:Float) {
         fun dot(i:Int)=(x-p[0])*p[i]+(y-p[1])*p[i+1]+(z-p[2])*p[i+2]
@@ -84,7 +67,7 @@ internal class Lacquer {
         point[1]=800f-k*dot(6)
     }
 
-    private fun dive(cut:Int,n:Float,p:FloatArray,track:FloatArray) {
+    private fun dive(n:Float,p:FloatArray,track:FloatArray) {
         val chase=ease(n,174f,198f)
         val brake=ease(n,209f,219f)-ease(n,219f,230f)
         val tuck=ease(n,212f,230f)
@@ -94,7 +77,6 @@ internal class Lacquer {
         val out=ease(n,250f,264f)
         val emerge=1f-ease(n,92f,109f)
         val pinch=ease(n,232f,241f)
-        val steal=cut==2
 
         // 云后沿用原摄影坐标。到近岸才把末端的约束换成提梁本身，不能在换轨时回看旧帧。
         var x=0f; var y=0f; var depth=0f
@@ -102,9 +84,7 @@ internal class Lacquer {
             project(p,track[13],track[14],track[15])
             depth=point[2]
             x=track[16]+72f*emerge
-            y=track[17]-146f*emerge+brake*(if(steal) 128f else 80f)
-            if (steal) x+=65f*(chase-tuck)-46f*brake
-            if (cut==3) x-=52f*(chase-tuck)
+            y=track[17]-146f*emerge+brake*80f
             if (n in 130f..192f) {
                 project(p,track[13],0f,track[15])
                 rows[4][2]=point[0]; rows[4][3]=point[1]
@@ -116,17 +96,12 @@ internal class Lacquer {
             x+=(point[0]-x)*touch
             y+=(point[1]-y)*touch
         }
-        x+=out*(if(steal) 830f else 564f)
-        y-=out*(if(steal) 437f else 770f)
+        x+=out*564f
+        y-=out*770f
         val r=(.0205f*p[12]/depth.coerceAtLeast(.025f)).coerceIn(8.4f,34f)+3f*emerge
-        val angle=when (cut) {
-            2 -> .65f+.21f*tuck+.18f*brake-.39f*hook+.42f*slip
-            3 -> .34f-.17f*tuck+.29f*hook+.16f*slip
-            else -> .46f-.17f*tuck+.10f*brake+.38f*hook-.23f*slip
-        }
-        val trial=if (steal) ease(n,138f,159f)-ease(n,159f,170f) else 0f
-        val gap=r*(1.47f+.79f*trial+(if(steal) 1.53f else .89f)*(tuck-pinch)-.26f*pinch+1.42f*slip)
-        pair(x,y,depth,r,angle,.052f-.06f*trial-.073f*slip,gap,.032f,.77f*angle)
+        val angle=.46f-.17f*tuck+.10f*brake+.38f*hook-.23f*slip
+        val gap=r*(1.47f+.89f*(tuck-pinch)-.26f*pinch+1.42f*slip)
+        pair(x,y,depth,r,angle,.052f-.073f*slip,gap,.032f,.77f*angle)
         val load=ease(n,238f,243f)-ease(n,243f,252f)
         put(3,ease(n,93f,104f),.81f*brake-.64f*load+.58f*slip,
             4f*emerge+2f*(chase-tuck)+12f*out*(1f-out),1f-ease(n,177f,222f))
@@ -134,13 +109,11 @@ internal class Lacquer {
         rows[4][1]=ease(n,238f,241f)-ease(n,242f,248f)
     }
 
-    fun at(cut:Int,n:Float,p:FloatArray,track:FloatArray) {
+    fun at(n:Float,p:FloatArray,track:FloatArray) {
         for (row in rows) row.fill(0f)
         when {
-            cut !in 1..3 -> return
-            n in 91f..264f -> dive(cut,n,p,track)
-            cut==1 && n in 390f..488f -> serve(n,p)
-            cut==2 && n in 516f..541f -> steal(n)
+            n in 91f..264f -> dive(n,p,track)
+            n in 390f..488f -> serve(n,p)
         }
     }
 }

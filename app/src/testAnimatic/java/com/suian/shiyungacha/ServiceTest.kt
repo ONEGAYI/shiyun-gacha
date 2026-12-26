@@ -9,8 +9,9 @@ import org.junit.Test
 class ServiceTest {
     private val rail=File(Original.generated.parentFile, "animatic/assets/animatic/board.bin").readBytes()
     private val lid=StageMesh.parse(File(Original.stage,"acting/lid.glb").readBytes())
-    private val players=(1..3).map { cut ->
-        FilmSample(rail,cut) { File(Original.stage,it).readBytes() }
+    private val scene=BoardChoice.MORNING
+    private val players=scene.dishes.map {
+        FilmSample(rail,scene.show) { File(Original.stage,it).readBytes() }
     }
     private fun shot(cut:Int,n:Float):FloatArray {
         val movie=players[cut-1]
@@ -47,25 +48,33 @@ class ServiceTest {
         assertEquals(.894f,before[58],.0001f)
     }
 
-    @Test fun heroAngleAndFocusFitTheActualMeal() {
-        for (cut in 1..3) {
-            val p=shot(cut,461f)
-            val depth=players[cut-1].lens[0]
-            assertTrue(depth in 1.5f..2.95f)
-            assertTrue(p[12] in 1650f..2180f)
-            if(cut==2) {
-                assertTrue("让开褶口",p[10] in .38f.. .50f)
-                assertTrue(p[9]<-.1f)
-            }
-            if(cut==3) {
-                assertTrue("能看进碗里",p[10]>.65f)
-                assertTrue(p[9]>.06f)
+    @Test fun cameraFocusHandleCrashRescueDeliveryAndPeekAreIdenticalForEveryDish() {
+        val master=BoardTiming(File("../tools/"+scene.sheet).readText(),scene)
+        for (frame in 0..683) {
+            val n=master.source(frame.toFloat())
+            val p=shot(1,n)
+            for (dish in 2..players.size) {
+                assertArrayEquals("dish=$dish F$frame",p,shot(dish,n),0f)
+                val ref=players[0]
+                val test=players[dish-1]
+                assertArrayEquals(ref.lens,test.lens,0f)
+                assertArrayEquals(ref.track,test.track,0f)
+                assertArrayEquals(ref.actor,test.actor,0f)
+                assertArrayEquals(ref.plane,test.plane,0f)
+                for (i in 0..2) {
+                    assertArrayEquals(ref.viewMotion.rows[i],test.viewMotion.rows[i],0f)
+                    assertArrayEquals(ref.objectMotion.rows[i],test.objectMotion.rows[i],0f)
+                }
             }
         }
+        val p=shot(1,461f)
+        assertTrue(players[0].lens[0] in 1.5f..2.95f)
+        assertEquals(1780f,p[12],.001f)
+        assertEquals(.438371f,p[10],.0001f)
     }
 
-    @Test fun liftAndTwoSlipsThenTheLidIntercepts() {
-        for(cut in 1..3){
+    @Test fun liftAndTwoSlipsThenTheLidPeeks() {
+        for(cut in 1..players.size){
             val contact=shot(cut,240f)
             val crack=shot(cut,248f)
             fun handle(p:FloatArray)=p[42]+1.205f*p[34]
@@ -77,14 +86,10 @@ class ServiceTest {
             assertTrue(top(shot(cut,524f)) in 1260f..1490f)
             assertTrue(top(shot(cut,542f))>=1600f)
         }
-        val held=top(shot(2,524f))
-        assertEquals(held,top(shot(2,527f)),1f)
-        assertTrue("盖子必须顶起下筷",held-top(shot(2,530f))>78f)
-        assertTrue(top(shot(2,530f))>1190f)
     }
 
     @Test fun scrubbingUsesAllThreeExposureSamplesInTheSameWorld() {
-        for(cut in 1..3){
+        for(cut in 1..players.size){
             val film=players[cut-1]
             for(n in listOf(22f,237f,246.2f,252f,288f,380f,402f,420f,452f,515f,530f,548f)){
                 val once=shot(cut,n)

@@ -82,7 +82,8 @@ class Session:
                   'dumpsys package '+PACKAGE+" |grep -F 'versionName=' |head -n1").splitlines()
         if (len(s)!=4 or s[:2]!=['V2502DA','0'] or not s[2].isdigit()
                 or s[3].strip() not in {'versionName=0.4.0-v17-morning','versionName=0.4.0-v18-vermilion',
-                                        'versionName=0.4.0-v18.1-firstlight','versionName=0.4.0-v18.2-morninglane'}):
+                                        'versionName=0.4.0-v18.1-firstlight','versionName=0.4.0-v18.2-morninglane',
+                                        'versionName=0.4.0-v18.3-breakfast'}):
             raise ValueError("手机、当前用户或测试包与目标不符")
         state=self.sh('dumpsys power |grep -c "mWakefulness=Awake"; '
                       'dumpsys window policy | grep -cE "^ +showing=false"', required=False)

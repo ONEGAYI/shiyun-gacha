@@ -4,9 +4,11 @@ import com.google.android.filament.*
 import kotlin.math.*
 
 /** 共用一台透视摄影机。实景先写颜色和深度，再积分镜头光圈、快门、云和镜前的演员。 */
-internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false,private val cut:Int=0) {
+internal class Breakfast(private val gpu: Gpu,show:BreakfastShow,dish:DishReveal) {
+    private val board=show.board
+    private val morning=show==BreakfastShow.MORNING
     private val travel = if(board) gpu.bytes("animatic/board.bin") else null
-    private val film = FilmSample(travel,cut) { gpu.bytes("stage/$it") }
+    private val film = FilmSample(travel,show) { gpu.bytes("stage/$it") }
     private val matrix = FloatArray(16)
     private val peak = FloatArray(3)
     private val center = FloatArray(3)
@@ -19,9 +21,9 @@ internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false,pr
     private val droplets = MistDrops(gpu,screenScene)
     private val sky = gpu.instance("world")
     private val lake = gpu.instance("water")
-    private val optics = gpu.instance(if(cut==0) "flare" else "banquet")
-    private val meal=if (cut==2 || cut==3) SpecialDish(gpu,scene,cut) else null
-    private val sticks=if (cut>0) Lacquer() else null
+    private val optics = gpu.instance(if(!morning) "flare" else "banquet")
+    private val meal=if (dish==DishReveal.TEA_EGG) null else SpecialDish(gpu,scene,dish)
+    private val sticks=if (morning) Lacquer() else null
     private val rodNames=Array(sticks?.rows?.size ?: 0) { "rod$it" }
     private val down = gpu.instance("aperture")
     private val glass = gpu.instance("mist")
@@ -54,12 +56,15 @@ internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false,pr
 
     init {
         for(mat in listOf(sky,lake,optics,glass)) mat.setParameter("grain",gpu.grain,gpu.tiled)
-        // 0：正式试演，1：流星分镜，2/3/4：执筷的三支分镜。
-        val mode=if(board) 1f+cut else 0f
+        // 0：正式试演，1：流星分镜，2：晨光，所有早餐共享。
+        val mode=when(show) {
+            BreakfastShow.FAMILY -> 0f
+            BreakfastShow.METEOR -> 1f
+            BreakfastShow.MORNING -> 2f
+        }
         for (mat in listOf(optics,sky,lake,glass)+paints) mat.setParameter("board",mode)
         for (mat in paints) mat.setParameter("serving",0f,0f)
-        if (cut>0) {
-            optics.setParameter("cut",cut.toFloat())
+        if (morning) {
             optics.setParameter("witnessFrame",0f)
             optics.setParameter("hand",gpu.paint(gpu.bytes("triptych/hand.png")),gpu.mipClamp)
         }
@@ -113,7 +118,7 @@ internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false,pr
     private fun MaterialInstance.vector(key:String,a:FloatArray) = setParameter(key,a[0],a[1],a[2],a[3])
 
     private fun light(p:FloatArray) {
-        if (cut==0) {
+        if (!morning) {
             optics.setParameter("star",p[16],p[17],p[18],p[19])
             optics.setParameter("streak",p[20],p[21],p[25],p[28])
             // 分镜里提梁要先于镜头镀膜被读到，只留很浅的弧光色散。
@@ -148,8 +153,8 @@ internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false,pr
             val on=when(i) {
                 0 -> true
                 1 -> if(board) LidAct.visible(n) else n<375f
-                2 -> n>=378f && cut!=3
-                3 -> n>=378f && isEgg && cut<=1
+                2 -> n>=378f
+                3 -> n>=378f && isEgg && meal==null
                 else -> n>=378f && !isEgg
             }
             if(on) {
@@ -159,7 +164,7 @@ internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false,pr
             }
             actors[i].show(on)
         }
-        meal?.at(n,seconds,p)
+        meal?.at(n,p)
         if(n>=240f && n<280f) {
             Sensor.project(p,1,-.00661126f,1.2054789f,.00220816f,peak)
             Sensor.project(p,if(isEgg)3 else 4,0f,0f,0f,center)
@@ -180,14 +185,14 @@ internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false,pr
         optics.setParameter("clock",n,scale,travel,detail)
         optics.setParameter("eye",p[0],p[1],p[2])
         if(n<250f) light(track)
-        if(cut>0 && n>241f && n<275f) {
+        if(morning && n>241f && n<275f) {
             // 笼口的热雾以真实摄影机和锅底为界，不继承天上云场的缩放。
             optics.setParameter("airRight",p[3],p[4],p[5])
             optics.setParameter("airUp",p[6],p[7],p[8])
             optics.setParameter("airFront",-p[9],-p[10],-p[11])
         }
         if (sticks!=null) {
-            sticks.at(cut,n,p,track)
+            sticks.at(n,p,track)
             for (i in sticks.rows.indices) optics.vector(rodNames[i],sticks.rows[i])
         } else {
             val inSky=launch>=FirstLight.JOIN
@@ -212,10 +217,11 @@ internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false,pr
         }
         val subject=if(egg) 61 else 77
         for (mat in paints) {
-            if(n>=378f) mat.setParameter("dishPose",p[subject+12],p[subject+13],p[subject+14],
+            if (meal!=null && n>=378f) mat.setParameter("dishPose",p[57],meal.lift,p[59],meal.plateShadow)
+            else if(n>=378f) mat.setParameter("dishPose",p[subject+12],p[subject+13],p[subject+14],
                 if(egg) 1f else -1f)
             else mat.setParameter("dishPose",0f,0f,0f,0f)
-            if (cut==1) mat.setParameter("serving",p[57],p[59])
+            if (morning) mat.setParameter("serving",p[57],p[59])
             mat.setParameter("clock",n,scale,travel,detail)
             mat.setParameter("eye",p[0],p[1],p[2])
             mat.setParameter("meteor",track[13],track[14],track[15])
@@ -223,7 +229,7 @@ internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false,pr
     }
 
     fun witnessFrame(frame:Int) {
-        check(cut==1)
+        check(morning)
         optics.setParameter("witnessFrame",frame+1f)
     }
 
