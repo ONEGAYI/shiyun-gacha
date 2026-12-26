@@ -1,6 +1,6 @@
 # 天外一筷 · V16.1、V16.2、V16.3
 
-在[本地样片室](http://127.0.0.1:47652/)搜「云上来客」听 V16.1 的新曲，展开同组可听晨光版和原声版。搜「三版同屏」可比较三个故事。三支都是独立的竖屏动态分镜，触梁和撞镜同拍，其他段落各有自己的时长。三联片从左到右依次为下表三版，只用中间的声轨，短片在末帧停住等长片。
+在[本地样片室](http://127.0.0.1:47652/)搜「云上来客」听 V16.1 的新曲，展开同组可听晨光版和原声版。搜「三版同屏」可比较三个故事。三支都是独立的竖屏动态分镜，触梁和撞镜同拍，其他段落各有自己的时长。历史三联片从左到右依次为下表三版，只用中间的声轨，短片在末帧停住等长片。
 
 | 片目 | 片长 | 值得逐帧看的动作（60 格/秒，从 0 起） |
 | --- | --- | --- |
@@ -41,7 +41,7 @@ python -B tools/triptych/rescore.py $source "$work/guest.wav" "$work/V16.1-skygu
 
 - 表格链接的 CSV：左列为实际放映帧，中列为相机和特效使用的美术时间 `n`，最后一列为事件名。第一帧从天空 `n=22` 开始，不经过桌边。三条在 F270 触梁（4.50 秒）、F334 贴镜（约 5.57 秒）。修改表格后同步核对[样片室定位点](../screening/history.py)与[剪辑台](mix.py)。
 - [握筷原画](../../art/celestial/hand.png)是本次制作的透明原画，不是视频。手部用[实时透视形变](../../app/src/main/materials/celestial.glsl)驱动；筷子入云后，在[模拟镜头](../../app/src/main/materials/banquet.mat)中按[手势投影](../../app/src/main/java/com/suian/shiyungacha/Lacquer.kt)续接，使用[竹漆、遮挡和反光](../../app/src/main/materials/lacquer.glsl)。笼口的低汽按场景深度截断，不挡住前方的提梁。
-- [挑盖、推盘与机位](../../app/src/main/java/com/suian/shiyungacha/TableAct.kt)和[盖底表演](../../app/src/main/java/com/suian/shiyungacha/LidAct.kt)都按绝对时刻采样。三只包子、青花碗、水蒸蛋及落下后的葱圈由[程序网格](../../app/src/main/java/com/suian/shiyungacha/DishMesh.kt)和[表面材质](../../app/src/main/materials/special.mat)绘制。烟雾、蒸笼、街巷、茶叶蛋沿用已有三维场景。
+- [挑盖、推盘与机位](../../app/src/main/java/com/suian/shiyungacha/TableAct.kt)和[盖底表演](../../app/src/main/java/com/suian/shiyungacha/LidAct.kt)都按绝对时刻采样。三只包子、青花碗、水蒸蛋和上面的酱香肉末由[程序网格](../../app/src/main/java/com/suian/shiyungacha/DishMesh.kt)和[表面材质](../../app/src/main/materials/special.mat)绘制。烟雾、蒸笼、街巷、茶叶蛋沿用已有三维场景。
 - 原版音乐、空气和木质拟音取自[声音母带目录](../../art/audio/)，另有一份 V16.1 专属配乐。两枚新菜名由[题字制版](titles.py)生成。工作声轨、题字印和运行时的握筷图均在 `app/build/generated/three/assets/triptych/`，不是制作输入。
 
 ## 逐格取景与合片
@@ -64,6 +64,20 @@ python -B tools/triptych/vermilion.py "$work/reel" "D:/CODE/Project/_Artifacts/s
 早市晴光在滑盖之后让桥洞、粉墙和湿石板分别受光。用[片尾检查](check_market.py)看 F439–683 的关键帧：路面亮度、远处的暖光和题字与背景的对比。[天空材质](../../app/src/main/materials/world.mat)处理屋檐和桥洞间的光，街巷着色与笼屉同在 `models.mat`。
 
 [朱砂合片器](vermilion.py)只编码一次画面，从 V16.1 的两条 MP4 分别复制音轨。核对 684 个视频包、时间戳和两条声音后，交付 `V18.2-morning.mp4` 和 `V18.2-skyguest.mp4`。已留存的底片可按对应版本使用 `--version V18.1` 或 `--version V18`（默认值）。要复拍历史原画面，请使用对应的留版代码（V18.1 为 `1c7445e`，V18 为 `17b4241`），不要覆盖历史成片。
+
+### 早餐精修分镜
+
+本分支的第二、三支沿用片号和拍点。16.2 是手捏鲜肉包，16.3 的新片名为《揭盖见鲜》。空筷只挑盖，整碗水蒸蛋在笼盖撞镜时已经就位，随后从雾中显露。肉末、酱汁和亮黄蛋面同时出现。旧时间表里的 `touch` 只保留为对齐位置，不触发落料、涟漪或落水声。原版《千钧一葱》请用标签 `v18.2` 的源码和原声复拍。
+
+将模拟器取出的文件分别放入 `reel-2`、`reel-3`，再从独立工作树根目录运行：
+
+~~~powershell
+$work = "D:/CODE/temp/shiyun-gacha/plates"
+python -B tools/triptych/finish.py "$work/reel" --out "$work/films" --breakfast --only 2
+python -B tools/triptych/finish.py "$work/reel" --out "$work/films" --breakfast --only 3
+~~~
+
+新片名为 `V16.2-手捏鲜肉包.mp4` 和 `V16.3-揭盖见鲜-肉末水蒸蛋.mp4`。核对后分别放入样片室对应版本的 animatic 目录，保留旧片。重做[离线餐单](../breakfast/README.md)无需取帧。
 
 ### 历史三片的合片流程
 
