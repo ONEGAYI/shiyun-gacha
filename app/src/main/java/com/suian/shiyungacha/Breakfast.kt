@@ -22,7 +22,7 @@ internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false,pr
     private val optics = gpu.instance(if(cut==0) "flare" else "banquet")
     private val meal=if (cut==2 || cut==3) SpecialDish(gpu,scene,cut) else null
     private val sticks=if (cut>0) Lacquer() else null
-    private val rodNames=Array(6) { "rod$it" }
+    private val rodNames=Array(sticks?.rows?.size ?: 0) { "rod$it" }
     private val down = gpu.instance("aperture")
     private val glass = gpu.instance("mist")
     private val cover: Node

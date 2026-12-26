@@ -17,9 +17,9 @@ internal class SpecialDish(gpu:Gpu,scene:Scene,cut:Int) {
         }
     }
 
+    private val steamingBowl=cut==3
     private val pose=DishPose()
     private val pieces=ArrayList<Piece>(4)
-    private val onion:Piece?
     private val shadow:Piece?
 
     init {
@@ -28,7 +28,9 @@ internal class SpecialDish(gpu:Gpu,scene:Scene,cut:Int) {
             paint.setParameter("part",part)
             paint.setParameter("grain",gpu.grain,gpu.tiled)
             val shape=gpu.shape(mesh.xyz,mesh.indices,mesh.uv)
-            return Piece(gpu.node(scene,shape,paint,if (part==0f) 5 else 6,false),paint)
+            // 碗和肉末先写深度。前排蒸汽再覆盖碗口，后排仍由深度挡在碗后。
+            val order=if (steamingBowl) 3 else if (part==0f) 5 else 6
+            return Piece(gpu.node(scene,shape,paint,order,false),paint)
                 .also { pieces.add(it) }
         }
         require(cut==2 || cut==3)
@@ -37,34 +39,33 @@ internal class SpecialDish(gpu:Gpu,scene:Scene,cut:Int) {
             shadow=piece(DishMesh.shadow(),0f)
             // 略抬离青花釉面，以免共面闪烁。
             shadow.place(0f,.8946f,0f)
-            onion=null
         } else {
             piece(DishMesh.bowl(),2f).place(0f,0f,0f)
             piece(DishMesh.egg(),3f).place(0f,0f,0f)
-            onion=piece(DishMesh.onion(),4f)
+            piece(DishMesh.mince(),4f).place(0f,1.105f,0f)
             shadow=null
         }
     }
 
     @Suppress("UNUSED_PARAMETER")
     fun at(n:Float,seconds:Float,p:FloatArray) {
-        pose.at(n)
+        // 撞镜时整碗已经摆好。笼盖离开时由真实的前景蒸汽揭开，不能在空屉上硬切。
+        val visible=if(steamingBowl) n>=288f else {
+            pose.at(n)
+            pose.served
+        }
         for(i in pieces.indices) {
             val part=pieces[i]
-            val visible=pose.served && (part!==onion || pose.landed)
             part.node.show(visible)
             if(visible) part.paint.setParameter("shot",p[0],p[1],p[2],n)
         }
-        if(!pose.served) return
-        if(shadow!=null) {
+        if(visible && shadow!=null) {
             val lift=pose.lift
             shadow.paint.setParameter("lift",lift[0],lift[1],lift[2])
             for(i in DishMesh.buns.indices) {
                 val center=DishMesh.buns[i]
                 pieces[i].place(center.x,.894f+lift[i],center.z,pose.squash[i])
             }
-        } else if(pose.landed) {
-            onion?.place(0f,pose.onionY,0f)
         }
     }
 }

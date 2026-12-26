@@ -20,7 +20,7 @@ internal class TableAct(private val cut:Int, play:Rail) {
         frame(n,p)
     }
 
-    // 筷尖勾住提梁，先有一个短撬而不是凭空起飞。葱花被夹住，只能斜挑。
+    // 筷尖勾住提梁，先有一个短撬而不是凭空起飞。第三支只在开盖时出筷。
     private fun pry(n:Float,p:FloatArray) {
         val pry=smooth(240f,247f,n)*smooth(256f,250f,n)
         val strain=smooth(240f,244f,n)*smooth(248f,245f,n)
@@ -67,7 +67,7 @@ internal class TableAct(private val cut:Int, play:Rail) {
         val arc=smooth(374f,settle-1f,n)
         val drift=smooth(411f,469f,n)
         val serve=smooth(464f,498f,n)
-        // 送餐定机待盘，偷吃绕到包子侧后看褶口，最后一筷跟到碗心俯视。
+        // 送餐定机待盘，偷吃绕到包子侧后看褶口，水蒸蛋直接从雾里推近到碗心。
         val yaw=when(cut){1->8f;2->-12f;else->8f+12f*drift}*arc*rad
         val elevation=when(cut){1->26f;2->25f;else->42f+7f*drift}
         val pitch=mix(10f,elevation,arc)*rad
@@ -92,7 +92,7 @@ internal class TableAct(private val cut:Int, play:Rail) {
         if (n<=374f) return
         val y=if(cut==2) 1.085f else 1.105f
         val z=if(cut==2) .097f else 0f
-        // 光圈随筷尖合拢。盖沿冒出时由 LidAct 接手，不在此把焦点拉回旧蛋面。
+        // 光圈随镜头推近而收小。盖沿冒出时由 LidAct 接手，不在此把焦点拉回旧蛋面。
         if (cut!=1) {
             val ahead=p[0]*p[9]+(p[1]-y)*p[10]+(p[2]-z)*p[11]
             lens[0]=mix(6.72f,ahead,smooth(374f,385f,n))

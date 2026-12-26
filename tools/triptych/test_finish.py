@@ -37,6 +37,20 @@ class Takes(unittest.TestCase):
             for only in ("2", "3"):
                 self.assertEqual(finish.select_takes(sound, films, only), finish.TAKES)
 
+    def test_breakfast_plates_are_distinct_from_the_original_edits(self):
+        original=finish.TAKES
+        with tempfile.TemporaryDirectory() as d:
+            for only in ("2","3","panels"):
+                files=finish.select_takes(Path(d),Path(d),only,breakfast=True)
+                self.assertEqual(files[0],original[0])
+                self.assertEqual([t.title for t in files[1:]],["神筷偷嘴","揭盖见鲜"])
+                for cut,name in zip((1,2),("鲜肉包","肉末水蒸蛋")):
+                    self.assertIn(name,files[cut].filename)
+                    self.assertNotEqual(files[cut].filename,original[cut].filename)
+                    self.assertEqual(files[cut].count,original[cut].count)
+                    self.assertEqual(files[cut].sound,original[cut].sound)
+        self.assertEqual(original[2].filename,"V16.3-one-ring.mp4")
+
     def test_no_missing_duplicate_or_extra_images(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)
