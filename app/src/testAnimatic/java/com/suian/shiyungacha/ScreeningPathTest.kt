@@ -18,6 +18,15 @@ class ScreeningPathTest {
         assertEquals(ScreeningRequest(1, PathMode.PACE, false), ScreeningRequest.parse("1 pace plain"))
     }
 
+    @Test fun onlyTheLiveFixedRateFilmRequestsASeamlessDisplayMatch() {
+        assertEquals(60, PathMode.LOCKED.surfaceFps(1,false,36))
+        assertNull(PathMode.LOCKED.surfaceFps(0,false,36))
+        assertNull(PathMode.LOCKED.surfaceFps(1,true,36))
+        assertNull(PathMode.LOCKED.surfaceFps(1,false,30))
+        assertNull(PathMode.DIRECT.surfaceFps(1,false,36))
+        assertNull(PathMode.PACE.surfaceFps(1,false,36))
+    }
+
     @Test fun privateProofAndLegacyStayOnTheTexturePath() {
         assertFalse(PathMode.DIRECT.useSurface(0, false))
         assertFalse(PathMode.DIRECT.useSurface(1, true))
