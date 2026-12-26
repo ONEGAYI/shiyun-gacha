@@ -18,6 +18,13 @@ export function frameTime(time, delta, { fps, duration, pts }) {
   return clamp(frame + delta, Math.ceil(duration * fps - 1e-6) - 1) / fps;
 }
 
+// 镜头点位用分数秒，浏览器会向下取到微秒。只吸附帧边界上的舍入误差，保留帧内拖动。
+export function seekTime(time, clip) {
+  if (!clip.pts?.length) return time;
+  const stamp = frameTime(time, 0, clip);
+  return Math.abs(stamp - time) <= 0.000001 ? stamp : time;
+}
+
 export function anchorOffset(a, b) {
   const valid = clip => Number.isFinite(clip?.anchor) && clip.anchor >= 0 && clip.anchor < clip.duration;
   return valid(a) && valid(b) ? b.anchor - a.anchor : null;
@@ -270,7 +277,10 @@ function mount(root, a, b, prefs, onFrame, onError) {
     if (!side || sideFailed) return;
     const target = follow(time, aligned ? offset : 0, side.duration || b.duration, moving);
     if (!target.play && !side.paused) side.pause();
-    if (!moving) lastSync = -Infinity;
+    if (!moving) {
+      lastSync = -Infinity;
+      target.time = seekTime(target.time, b);
+    }
     if (monitor && target.play) {
       const next = monitorSeek(target.time, side.currentTime, prefs.rate, lastSync);
       if (next !== null && next < b.duration && !side.seeking) {
@@ -327,7 +337,7 @@ function mount(root, a, b, prefs, onFrame, onError) {
   function seek(t) {
     if (!Number.isFinite(t)) return;
     expose();
-    render(t);
+    render(seekTime(t, a));
     main.currentTime = time;
     syncSide(false);
   }

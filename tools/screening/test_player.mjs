@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { starStudy, frameTime, anchorOffset, follow, timecode, shortcut, canMonitor, setupSound, monitorSeek, monitorLabel } from "./static/player.js";
+import { starStudy, frameTime, seekTime, anchorOffset, follow, timecode, shortcut, canMonitor, setupSound, monitorSeek, monitorLabel } from "./static/player.js";
 
 test("星字放大只作用于四个无锚点原版短片，不依赖可编辑的标题", () => {
   const study={primary:true,managed:false,filename:"V17.1-stars.mp4",fps:60,duration:2,width:720,height:1600};
@@ -127,6 +127,17 @@ test("对听倍速下按实际耗时判断漂移，校时后留出解码时间",
   assert.equal(monitorSeek(3.12, 3, 2, 3), null);
   assert.equal(monitorSeek(3.12, 3.06, 0.75, 3), null);
   assert.equal(monitorSeek(4.2, 4.08, 2, 3), 4.26);
+});
+
+test("分镜跳转对准微秒时间戳，不能在第 208 格或撞镜时多停在前一帧", () => {
+  const clip = { duration: 11.4, fps: 60, pts: Array.from({ length: 684 }, (_, i) => +(i/60).toFixed(6)) };
+  for (const f of [140, 194, 208, 214, 240, 270, 334, 464, 589, 683]) {
+    assert.equal(seekTime(f/60, clip), clip.pts[f]);
+  }
+  assert.equal(seekTime(3.466, clip), 3.466);
+  assert.equal(seekTime(11.4, clip), 11.4);
+  assert.equal(seekTime(208/60, a), 208/60);
+  assert.equal(seekTime(.032, { ...clip, pts: [0, .01, .052] }), .032);
 });
 
 test("逐帧从正在显示的那一格起算，片头片尾不越界", () => {
