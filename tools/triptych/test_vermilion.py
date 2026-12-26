@@ -26,12 +26,19 @@ class Pair(unittest.TestCase):
             for f in range(684): (folder/f'{f:04}.png').touch()
             (folder/'V18-morning.mp4').touch()
             vermilion.check_inputs(folder,folder,'V18.1')
+            vermilion.check_inputs(folder,folder,'V18.2')
             for track in ('morning','skyguest'):
                 film=folder/f'V18.1-{track}.mp4'
                 film.touch()
                 with self.assertRaises(FileExistsError):
                     vermilion.check_inputs(folder,folder,'V18.1')
+                vermilion.check_inputs(folder,folder,'V18.2')
                 film.unlink()
+                new_film=folder/f'V18.2-{track}.mp4'
+                new_film.touch()
+                with self.assertRaises(FileExistsError):
+                    vermilion.check_inputs(folder,folder,'V18.2')
+                new_film.unlink()
 
     def test_refuse_stale_or_incomplete_frames_and_overwrites(self):
         with tempfile.TemporaryDirectory() as temp:

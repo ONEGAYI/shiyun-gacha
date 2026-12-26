@@ -30,6 +30,13 @@ fragment {
             sky+=vec3(.082,.041,.027)*(1.-smoothstep(238.,250.,clock.x));
             sky+=vec3(.12,.126,.143)*open*(.58+.42*smoothstep(252.,275.,clock.x));
             sky=mix(vec3(.219,.255,.331),sky,smoothstep(-.3,.06,ray.y));
+            if(materialParams.board==2. && clock.x>306.) {
+                // 桥洞和檐隙属于同一片早天，地平线朝阳处留一层杏色薄雾。
+                float sunrise=bell13((ray.x+.072)/.213)*bell13((ray.y+.034)/.219);
+                vec3 blue=mix(vec3(.688,.812,.829),vec3(.389,.651,.812),smoothstep(.02,.41,ray.y));
+                vec3 clear=mix(blue,vec3(.945,.823,.654),sunrise)+vec3(.098,.082,.064)*cloud;
+                sky=mix(sky,clear,smoothstep(306.,357.,clock.x));
+            }
             // n184 起湖面网格远边进入画内。保留同一色温，直到风卷把远边换进街巷。
             float dawn=materialParams.board>.5 ? smoothstep(191.,201.,clock.x) : smoothstep(153.,185.,clock.z);
             rgb=mix(rgb,sky,dawn);

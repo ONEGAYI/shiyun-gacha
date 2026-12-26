@@ -22,7 +22,7 @@ class ThreeTakesTest {
 
     @Test fun theReviewedCutsShowTheirRealEditionsWithoutChangingTheTakeIds() {
         val labels=BoardChoice.entries.drop(1).map { it.label }
-        assertEquals(listOf("18.1  茶叶蛋","16.2  鲜肉包","16.3  水蒸蛋"),labels)
+        assertEquals(listOf("18.2  茶叶蛋","16.2  鲜肉包","16.3  水蒸蛋"),labels)
     }
 
     @Test fun threeDifferentReadingsFromAboveTheCloudsNotTheMarket() {

@@ -116,6 +116,12 @@ _SEAL = replace(
     chapters=tuple((t, label, 588 / 60, 6) if label == "推盘" else (t, label, still, y)
                    for t, label, still, y in _FOR_YOU.chapters))
 _MAIN = {
+    "v18_2-animatic/V18.2-morning.mp4": replace(
+        _SEAL, title="早市晴光 · 晨光版",
+        note="出云时，湖心岛仍是初照的竹色。片尾街巷的晨光更通透了，五颗星落进一笔朱砂。"),
+    "v18_2-animatic/V18.2-skyguest.mp4": replace(
+        _SEAL, title="早市晴光 · 云上来客", order_offset=0,
+        note="出云时的湖心岛保留原来的光色，片尾街巷换上通透的朝阳。点「对比放映」，听两首曲子如何衬托朱砂落印。"),
     "v18_1-animatic/V18.1-morning.mp4": replace(
         _SEAL, title="初照湖心 · 晨光版",
         note="晨光照上湖心岛。看镜头出云时的竹色，听触梁的脆响，再看五颗星落进朱砂里。"),

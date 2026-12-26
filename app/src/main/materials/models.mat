@@ -52,7 +52,42 @@ fragment {
         return max(vec3(0.),mix(vec3(mid),paint,1.10)-vec3(.026,.006,lift));
     }
 
+    // 盖子滑下，视线从屋檐转向桥下的湿石板。色带固定在巷子里，不跟题字或画框移动。
+    vec3 morningLane(vec3 paint,highp vec3 p,vec3 normal) {
+        float depth=-p.z;
+        float mist=smoothstep(16.,110.,depth);
+        float far=smoothstep(58.,116.,depth);
+        float facing=max(0.,dot(normal,vec3(.62,.66,-.42)));
+        float open=smoothstep(-18.,-6.,p.x)*(1.-smoothstep(-2.,9.,p.x));
+        float paper=smoothstep(.07,.19,paint.r-paint.b);
+        vec3 air=mix(vec3(.454,.676,.731),vec3(.973,.824,.643),open*(.29+.68*far));
+        vec3 street=paint*vec3(.666,.73,.75)+vec3(.057,.126,.123);
+        street+=vec3(.178,.116,.054)*facing*smoothstep(-5.2,6.,p.y);
+        street+=vec3(.36,.191,.062)*paper;
+        street=mix(street,air,.09+.42*mist+.25*far);
+
+        // 桥洞的亮影和屋檐投下的半影在石面上交错。水光只落在朝上的石板，不涂到墙上。
+        float stone=smoothstep(.76,.98,normal.y)*(1.-smoothstep(-6.,-4.,p.y));
+        if(stone>0.) {
+            vec2 ripple=textureLod(materialParams_grain,p.xz*vec2(.061,.123),1.5).rg-.46;
+            float lane=p.x+.119*(depth-24.)-1.46+.69*ripple.x;
+            float beam=1.-smoothstep(.28,2.52+.041*depth,abs(lane));
+            float arc=smoothstep(41.,94.,depth);
+            float gap=1.-smoothstep(.26,2.6,abs(depth-24.8-.62*p.x+1.1*ripple.y));
+            float sky=1.-smoothstep(19.,46.,depth);
+            vec3 wet=paint*vec3(.44,.53,.50)+vec3(.135,.192,.186);
+            wet+=vec3(.048,.068,.066)*sky;
+            wet=mix(wet,air,.08+.38*arc+.19*far);
+            wet+=vec3(.079,.121,.135)*(ripple.x+.36*ripple.y);
+            float streak=beam*(.10+.23*sky+.48*far);
+            wet+=vec3(.395,.196,.052)*(streak+.16*gap)*(.93+1.5*ripple.y);
+            street=mix(street,wet,stone);
+        }
+        return street;
+    }
+
     vec3 lane13(vec3 paint,highp vec3 p,vec3 normal,highp vec4 clock,float bounce) {
+        if(materialParams.board==2. && clock.x>=357.) return morningLane(paint,p,normal);
         float dist=length(p.xz);
         // 远街图集的 V 已有纵向空气透视。收暗背光面，暖光留在檐瓦和纸窗。
         float block=smoothstep(5.,9.,dist);
@@ -80,6 +115,8 @@ fragment {
         }
         // 推近后把食物留给暖窗光，巷口退回青蓝阴影。
         rgb*=mix(vec3(1.),vec3(.41,.60,.69),smoothstep(380.,419.,clock.x));
+        if(materialParams.board==2. && clock.x>306.)
+            rgb=mix(rgb,morningLane(paint,p,normal),smoothstep(306.,357.,clock.x));
         return rgb+vec3(.16,.072,.02)*bounce;
     }
 
