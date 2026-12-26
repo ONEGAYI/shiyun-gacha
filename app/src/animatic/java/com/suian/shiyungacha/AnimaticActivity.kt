@@ -6,6 +6,7 @@ import android.media.MediaPlayer
 import android.os.Bundle
 import android.util.Log
 import android.view.WindowManager
+import android.view.Choreographer
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -38,6 +39,7 @@ import kotlin.math.roundToInt
 
 class AnimaticActivity:ComponentActivity() {
     override fun onCreate(savedInstanceState:Bundle?) {
+        val entered=System.nanoTime()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -51,19 +53,23 @@ class AnimaticActivity:ComponentActivity() {
             assets.open(choice.sheet).bufferedReader().use { it.readText() },choice)
         val first=clock(initial)
         val proof=ProofFrames.take(this,first)
+        val meter=if(proof==null && initial.id==1) BoardProbe.open(window,entered) else null
         setContent {
             var choice by remember { mutableStateOf(initial) }
             key(choice) {
                 val timing=remember { if(choice==initial) first else clock(choice) }
-                BoardScreen(timing,proof,{ choice=it }) { finish() }
+                BoardScreen(timing,proof,if(choice==initial) meter else null,{ choice=it }) { finish() }
             }
         }
     }
 }
 
 private class ScreeningRoom(
-    context:Context, val clock:BoardTiming, plate:PrizePlate, proof:ProofFrames?, done:()->Unit,
-):Runnable {
+    context:Context, val clock:BoardTiming, plate:PrizePlate, proof:ProofFrames?, private val meter:BoardProbe?, done:()->Unit,
+):Runnable,Choreographer.FrameCallback {
+    private val mode=meter?.request?.mode ?: if(clock.choice.id==0) PathMode.BASE else PathMode.DIRECT
+    private val vsync=Choreographer.getInstance()
+    private val pacer=BeatPacer(clock.last)
     var playing by mutableStateOf(false)
         private set
     var ready by mutableStateOf(false)
@@ -86,7 +92,7 @@ private class ScreeningRoom(
             }
         }
     } ?: checkNotNull(MediaPlayer.create(context,R.raw.board_mix))
-    val view=BoardTexture(context,clock,plate,proof,::present,done) {
+    val view=BoardTexture(context,clock,plate,proof,meter,mode,::present,done) {
         pause()
         failed=true
     }
@@ -107,36 +113,69 @@ private class ScreeningRoom(
         firstUpdate=view.updates
         start=if(from>=clock.last) 0 else from
         cursor=start
+        meter?.arm(start,view.target)
         view.seek(start)
         audio.seekTo(start*1000L/BoardTiming.FPS,MediaPlayer.SEEK_CLOSEST)
-        audio.start()
-        origin=System.nanoTime()
         playing=true
         Log.i("ShiyunBoard","start $start")
-        view.postOnAnimation(this)
+        if(mode==PathMode.BASE) {
+            audio.start()
+            origin=System.nanoTime()
+            meter?.current?.base=origin
+            view.target.postOnAnimation(this)
+        } else {
+            pacer.reset(start)
+            origin=0L
+            vsync.postFrameCallback(this)
+        }
     }
 
     override fun run() {
         if (!playing) return
-        val elapsed=System.nanoTime()-origin
-        cursor=clock.advance(start,elapsed)
+        val now=System.nanoTime()
+        val elapsed=now-origin
+        val finished=elapsed>=clock.durationMs*1_000_000L-start*1_000_000_000L/BoardTiming.FPS
+        tick(now,clock.advance(start,elapsed),finished)
+    }
+
+    override fun doFrame(frameTimeNanos:Long) {
+        if (!playing) return
+        if (origin==0L) {
+            origin=frameTimeNanos
+            meter?.current?.base=origin
+            audio?.start()
+        }
+        val elapsed=frameTimeNanos-origin
+        tick(frameTimeNanos,pacer.advance(elapsed),pacer.finished(elapsed))
+    }
+
+    private fun tick(time:Long,frame:Int,finished:Boolean) {
+        cursor=frame
+        meter?.current?.driver?.put(time,cursor,System.nanoTime())
         view.seek(cursor)
-        if (elapsed>=clock.durationMs*1_000_000L-start*1_000_000_000L/BoardTiming.FPS) {
+        if (finished) {
             playing=false
             audio?.pause()
             cursor=clock.last
             view.seek(cursor)
+            meter?.finish(view,time,shown,view.updates-firstUpdate) {
+                if(active && !playing && cursor==clock.last && view.target.isAttachedToWindow) play()
+            }
             Log.i("ShiyunBoard","end $cursor, submitted=$shown updates=${view.updates-firstUpdate}")
-        } else view.postOnAnimation(this)
+        } else if(mode==PathMode.BASE) view.target.postOnAnimation(this)
+        else vsync.postFrameCallback(this)
     }
 
     fun pause() {
         if (!playing) return
         playing=false
-        view.removeCallbacks(this)
+        view.target.removeCallbacks(this)
+        vsync.removeFrameCallback(this)
         audio?.pause()
         cursor=shown
         view.seek(cursor)
+        meter?.cancel()
+        if(meter?.request?.witness==true) view.reprint()
         Log.i("ShiyunBoard","pause $cursor")
     }
 
@@ -149,6 +188,7 @@ private class ScreeningRoom(
 
     fun close() {
         pause()
+        meter?.cancel()
         audio?.release()
         view.release()
     }
@@ -159,7 +199,7 @@ private val DeskGold=Color(0xFFF9D58E)
 private val Pearl=Color(0xFFFFF2D3)
 
 @Composable
-private fun BoardScreen(clock:BoardTiming,proof:ProofFrames?,choose:(BoardChoice)->Unit,done:()->Unit) {
+private fun BoardScreen(clock:BoardTiming,proof:ProofFrames?,meter:BoardProbe?,choose:(BoardChoice)->Unit,done:()->Unit) {
     val context=LocalContext.current
     val ink=remember(clock) {
         if(clock.choice.id<2) null else
@@ -168,7 +208,7 @@ private fun BoardScreen(clock:BoardTiming,proof:ProofFrames?,choose:(BoardChoice
             }
     }
     val plate=rememberPrizePlate(clock.choice.dish,WIDTH,HEIGHT,ink)
-    val room=remember(clock,proof) { ScreeningRoom(context,clock,plate,proof,done) }
+    val room=remember(clock,proof) { ScreeningRoom(context,clock,plate,proof,meter,done) }
     DisposableEffect(room) { onDispose { room.close() } }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { room.suspendScreen() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { room.resume() }
@@ -183,7 +223,7 @@ private fun BoardScreen(clock:BoardTiming,proof:ProofFrames?,choose:(BoardChoice
                 translationY=-space.toPx()/2f
             },contentAlignment=Alignment.Center) {
                 Box(Modifier.aspectRatio(.45f).clipToBounds()) {
-                    AndroidView(factory={ room.view },modifier=Modifier.fillMaxSize())
+                    AndroidView(factory={ room.view.target },modifier=Modifier.fillMaxSize())
                     if (proof==null) {
                         val source=clock.source(room.shown.toFloat())
                         PrizeLettering(clock.choice.dish,source,ink)

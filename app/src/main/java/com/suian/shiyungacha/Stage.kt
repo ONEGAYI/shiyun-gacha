@@ -112,6 +112,8 @@ internal class Stage private constructor(private val gpu: Gpu,private val board:
         return paint(chain,vsync) { film.present() }
     }
 
+    fun witnessFrame(frame:Int) = checkNotNull(story).witnessFrame(frame)
+
     fun awaitFirstPicture() = gpu.engine.flushAndWait()
 
     fun detach(chain:SwapChain) {

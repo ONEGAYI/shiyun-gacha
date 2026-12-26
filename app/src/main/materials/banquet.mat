@@ -8,6 +8,7 @@ material {
     parameters : [
         { type : float, name : board },
         { type : float, name : cut },
+        { type : float, name : witnessFrame, precision : high },
         { type : sampler2d, name : hand },
         { type : float4, name : rod0, precision : high },
         { type : float4, name : rod1, precision : high },
@@ -139,6 +140,13 @@ fragment {
         float corner=dot((screen-.5)*vec2(1.03,.87),(screen-.5)*vec2(1.03,.87));
         rgb+=tint*(.34+.66*sky)*rgb*(1.-rgb);
         rgb*=1.-smoothstep(.16,.5,corner)*(.10+.06*sky);
+        // 只在独立分镜包的读回试验中打开。源序号在这里随 3D 颜色一起提交，非 UI 猜测。
+        if (materialParams.witnessFrame > 0. && px.x>=24. && px.x<120. && px.y>=12. && px.y<20.) {
+            highp int cell=int(floor((px.x-24.)*.25));
+            highp int f=int(materialParams.witnessFrame)-1;
+            highp int word=10 | (f<<4) | ((f^1023)<<14);
+            rgb=vec3(float((word>>cell)&1));
+        }
         m.baseColor=vec4(clamp(rgb,0.,1.),1.);
     }
 }

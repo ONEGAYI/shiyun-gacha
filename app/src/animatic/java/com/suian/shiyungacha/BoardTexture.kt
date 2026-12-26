@@ -8,6 +8,10 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.util.Log
 import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import java.util.concurrent.CountDownLatch
 import android.view.TextureView
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
@@ -69,10 +73,11 @@ internal class ProofFrames private constructor(private val folder: File, val fra
 
 /** 实时放映可以跳过落后的帧；取景时必须等纹理交换成功，不能拿上一张补帧。 */
 internal class BoardTexture(
-    context:Context, private val timing:BoardTiming, private val plate:PrizePlate,
-    private val proof:ProofFrames?, private val appeared:(Int)->Unit,
+    private val context:Context, private val timing:BoardTiming, private val plate:PrizePlate,
+    private val proof:ProofFrames?, private val meter:BoardProbe?, mode:PathMode,
+    private val appeared:(Int)->Unit,
     private val complete:()->Unit, private val fail:()->Unit,
-) : TextureView(context), TextureView.SurfaceTextureListener {
+) : TextureView.SurfaceTextureListener, SurfaceHolder.Callback {
     private val thread=HandlerThread("Shiyun-board").apply { start() }
     private val queue=Handler(thread.looper)
     private val ui=Handler(Looper.getMainLooper())
@@ -90,7 +95,13 @@ internal class BoardTexture(
     var updates=0
         private set
 
-    init { surfaceTextureListener=this }
+    val target: View = if (mode.useSurface(timing.choice.id,proof!=null)) {
+        // 片面保持原尺寸，不让每帧都经过窗口纹理的再次采样与提交。
+        SurfaceView(context).apply {
+            holder.setFixedSize(WIDTH,HEIGHT)
+            holder.addCallback(this@BoardTexture)
+        }
+    } else TextureView(context).apply { surfaceTextureListener=this@BoardTexture }
 
     private fun alive(g:Int) = !closed && generation==g
 
@@ -103,13 +114,23 @@ internal class BoardTexture(
     }
 
     override fun onSurfaceTextureAvailable(t:SurfaceTexture,w:Int,h:Int) {
-        val g=++generation
         t.setDefaultBufferSize(WIDTH,HEIGHT)
+        attach { Surface(t).also { surface=it } }
+    }
+
+    override fun surfaceCreated(holder:SurfaceHolder) {
+        val borrowed=holder.surface
+        attach { borrowed } // 由 holder 所有，销毁时只卸载交换链。
+    }
+
+    override fun surfaceChanged(holder:SurfaceHolder,format:Int,width:Int,height:Int) = Unit
+
+    private fun attach(output:()->Surface) {
+        val g=++generation
         queue.post {
             renderTask(g) {
                 val engine=stage ?: Stage.create(context.assets,board=true,cut=timing.choice.id).also { stage=it }
-                val output=Surface(t).also { surface=it }
-                chain=engine.attach(output,budget)
+                chain=engine.attach(output(),budget)
                 fun prepare() {
                     renderTask(g) {
                         if (!engine.warmNext()) {
@@ -134,25 +155,39 @@ internal class BoardTexture(
         pump()
     }
 
+    fun reprint() {
+        shown=-1
+        pump()
+    }
+
     private fun pump() {
         if (!ready || closed || pending!=null || requested==shown) return
         val g=generation
         val f=requested
         pending=f
+        val pulse=meter?.current
+        val mark=meter?.mark==true
+        val requestNs=if(pulse!=null) System.nanoTime() else 0L
         fun submit() {
             renderTask(g) {
+                val call=if(pulse!=null) System.nanoTime() else 0L
                 val n=timing.source(f.toFloat())
-                val sent=checkNotNull(stage).render(checkNotNull(chain),System.nanoTime(),n,
+                val engine=checkNotNull(stage)
+                if(meter?.request?.witness==true) engine.witnessFrame(if(mark) f else -1)
+                val sent=engine.render(checkNotNull(chain),System.nanoTime(),n,
                     f.toFloat()/BoardTiming.FPS,budget.detail,true,home,null)
+                val returned=if(pulse!=null) System.nanoTime() else 0L
+                pulse?.render?.put(returned,f,requestNs,call,if(sent) 1 else 0)
                 if (!sent) {
                     queue.postDelayed({ submit() },3L)
                 } else if (proof==null) {
                     // 放映走提交时钟。TextureView 可以合并通知，不能让一次未回调堵住后面的拖动。
                     ui.post {
                         if (alive(g)) {
+                            pulse?.ack?.put(System.nanoTime(),f,returned)
                             pending=null
                             shown=f
-                            postInvalidateOnAnimation()
+                            if (target is TextureView) target.postInvalidateOnAnimation()
                             appeared(f)
                             pump()
                         }
@@ -164,6 +199,11 @@ internal class BoardTexture(
     }
 
     override fun onSurfaceTextureUpdated(t:SurfaceTexture) {
+        meter?.let { obs ->
+            val now=System.nanoTime()
+            if(obs.firstUpdate==0L) obs.firstUpdate=now
+            obs.current?.texture?.put(now,updates+1)
+        }
         updates++
         if (proof==null) return
         val f=pending ?: return
@@ -172,7 +212,7 @@ internal class BoardTexture(
         shown=f
         ui.post {
             renderTask(g) {
-                proof.expose(this,plate,timing.source(f.toFloat()))
+                proof.expose(target as TextureView,plate,timing.source(f.toFloat()))
                 queue.post {
                     renderTask(g) {
                         val end=proof.save()
@@ -194,12 +234,23 @@ internal class BoardTexture(
         surface=null
     }
 
-    override fun onSurfaceTextureDestroyed(t:SurfaceTexture):Boolean {
+    private fun disconnect() {
         generation++
         pending=null
         shown=-1
         ready=false
+    }
+
+    override fun onSurfaceTextureDestroyed(t:SurfaceTexture):Boolean {
+        disconnect()
         return !queue.post { detach(); t.release() }
+    }
+
+    override fun surfaceDestroyed(holder:SurfaceHolder) {
+        disconnect()
+        // 回调返回前必须停止用借用的 Surface；渲染线程从不反向等待 UI。
+        val fence=CountDownLatch(1)
+        if (queue.post { try { detach() } finally { fence.countDown() } }) fence.await()
     }
 
     fun release() {
