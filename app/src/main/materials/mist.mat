@@ -118,6 +118,8 @@ fragment {
             light+=flash*(2.17*bell(q.x*.0059)*bell(q.y*.0087)+
                            .83*bell(q.x*.0033)*bell(q.y*.0049));
         }
+        // 借蒸汽撑开盖子，收掉原来星核撞击的火雨。
+        if(materialParams.board>1.5) light*=.12+.35*smoothstep(250.,260.,c.x);
         float opacity=1.-exp(-light);
         vec3 glow=1.-exp(-light*vec3(1.24,.926,.463));
         m.baseColor=vec4(glow,opacity);

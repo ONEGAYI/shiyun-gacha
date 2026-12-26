@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101214">
+  <title>食运降临 · 样片室</title>
+  <link rel="icon" type="image/svg+xml" href="/brand.svg">
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/player.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+<header class="mast">
+  <div class="rail">
+    <a class="brand" aria-label="食运降临样片室首页" href="/"><img src="/brand.svg" alt="" width="38" height="38">食运降临</a>
+    <nav aria-label="放映方式">
+      <button id="libraryTab" class="page-tab" data-icon="film" aria-pressed="true">样片库</button>
+      <button id="compareTab" class="page-tab" data-icon="panels" aria-pressed="false">对比放映</button>
+      <button id="arrival" aria-live="polite" hidden></button>
+    </nav>
+    <div class="mast-actions">
+      <button id="refresh" class="icon-btn" data-icon="refresh" aria-label="重新扫描本地样片" title="重新扫描本地样片"></button>
+      <button id="importBtn" class="button hot" data-icon="plus">导入样片</button>
+    </div>
+  </div>
+</header>
+<main class="workspace">
+  <section class="deck" aria-label="放映台">
+    <div id="screen"></div>
+    <div id="placeholder" class="placeholder" role="status">
+      <img src="/brand.svg" alt="" width="48" height="48"><h2>正在整理本地样片</h2>
+      <p></p><button class="button" hidden></button>
+    </div>
+    <div id="info" class="movie-heading" hidden>
+      <div class="movie-copy">
+        <div class="movie-title"><span class="version" id="version"></span><h1 id="title"></h1></div>
+        <div id="specs" class="specs"></div>
+      </div>
+      <div class="film-actions">
+        <button id="favoriteBtn" class="icon-btn" data-icon="star" title="收藏" aria-label="收藏" aria-pressed="false"></button>
+        <a id="saveBtn" class="icon-btn" data-icon="download" title="下载原片" aria-label="下载原片" download></a>
+        <button id="detailsBtn" class="button outline" data-icon="sliders">管理文件</button>
+      </div>
+    </div>
+    <div id="pairbar" class="pair-bar" aria-label="选择对照片" hidden>
+      <button class="slot" data-slot="a"><b>A</b><span></span><i data-icon="down"></i></button>
+      <button id="swap" class="icon-btn" data-icon="swap" aria-label="交换左右画面" title="交换左右画面"></button>
+      <button class="slot" data-slot="b"><b>B</b><span></span><i data-icon="down"></i></button>
+    </div>
+    <section id="locator" hidden>
+      <div class="heading">
+        <h2>镜头定位</h2>
+        <div class="kbd"><kbd>←</kbd> <kbd>→</kbd> 逐帧 <span></span><kbd>空格</kbd> 播放 / 暂停</div>
+      </div>
+      <div id="strip" aria-label="跳转到镜头"></div>
+    </section>
+  </section>
+  <aside class="inventory" aria-label="样片文件">
+    <div class="shelf-tools">
+      <div class="heading">
+        <h2 id="shelfHeading">全部样片 <span id="count"></span></h2>
+        <button class="icon-btn" id="sort" data-icon="sort" title="切换至旧版优先" aria-label="切换至旧版优先"></button>
+      </div>
+      <label class="search"><i data-icon="search"></i>
+        <input type="search" id="query" placeholder="搜索版本、片名或文件名" aria-label="搜索版本、片名或文件名" autocomplete="off">
+        <kbd>/</kbd>
+      </label>
+      <div class="filters" aria-label="样片筛选">
+        <button data-filter="all" aria-pressed="true">全部</button>
+        <button data-filter="main">主片</button>
+        <button data-filter="favorite" data-icon="star">收藏</button>
+        <button data-filter="trash" data-icon="trash">回收站</button>
+      </div>
+      <div id="issues" hidden></div>
+    </div>
+    <div id="items" class="items"></div>
+  </aside>
+</main>
+<dialog id="files" aria-labelledby="dialogtitle">
+  <div class="modal-head"><h2 id="dialogtitle"></h2>
+    <button id="dismiss" class="icon-btn" autofocus data-icon="close" title="关闭" aria-label="关闭"></button>
+  </div>
+  <div id="fields"></div>
+  <div id="alert" role="alert" hidden></div>
+  <div id="foot" class="modal-footer"></div>
+</dialog>
+<div id="toast" role="status" hidden></div>
+<div id="dropzone" hidden><span data-icon="upload">松开以导入样片</span></div>
+<noscript>请使用支持 JavaScript 的浏览器打开本地样片室。</noscript>
+</body>
+</html>

@@ -1,0 +1,58 @@
+# 天外一筷 · V16.1、V16.2、V16.3
+
+在[本地样片室](http://127.0.0.1:47652/)搜「云上来客」听 V16.1 的新曲，展开同组可听晨光版和原声版。搜「三版同屏」可比较三个故事。三支都是独立的竖屏动态分镜，触梁和撞镜同拍，其他段落各有自己的时长。三联片从左到右依次为下表三版，只用中间的声轨，短片在末帧停住等长片。
+
+| 片目 | 片长 | 值得逐帧看的动作（60 格/秒，从 0 起） |
+| --- | --- | --- |
+| [16.1 第一筷，给你](take1.csv) | 684 格 · 11.40 秒 | F500 双筷停在右后盘沿；F510 起镜头不动，盘和蛋向前走，刹住后蛋再蹭一下。 |
+| [16.2 神筷偷嘴](take2.csv) | 756 格 · 12.60 秒 | F611 盖沿藏在画底，F636 两筷才探出来。F676 张口僵住，F701 顶起，F707 夹空。 |
+| [16.3 千钧一葱](take3.csv) | 744 格 · 12.40 秒 | 筷子穿云时一直夹着一圈葱花，只能用侧面挑盖。F540 落进水蒸蛋，余波散开，笼盖又探回来看。 |
+
+## 从原片重做声音
+
+三条 V16.1 画面都是同一份 684 帧。晨光版把[原配乐](../../art/audio/score.wav)整句放慢；《云上来客》使用[新写的 11.4 秒配乐](../../art/audio/skyguest.wav)，不剪开、不变速。[新曲混音](skyguest.py)与[晨光版](morning.py)共用[四路环境及动作声](bamboo.py)和[放映表](take1.csv)。第 334 帧笼盖贴镜，木管在停顿中回应两次回抓；第 444 帧开场旋律回来，接住落碟和推盘。第 589 帧，低音与探头的笼盖同时出现。
+
+已有 V16.1 的任一版 MP4 时，只需 Python、NumPy、FFmpeg 和 ffprobe，无需安卓包或取帧。在独立工作树根目录执行，使用新的临时目录。以下从晨光版复用画面，完全丢弃它的音轨：
+
+~~~powershell
+$work = "D:/CODE/temp/shiyun-gacha/skyguest-pass"
+$source = "D:/CODE/Project/_Artifacts/shiyun-gacha/v16.1/animatic/V16.1-morning.mp4"
+python -B tools/triptych/mix.py --skyguest --out $work --first-wav "$work/guest.wav"
+python -B tools/triptych/rescore.py $source "$work/guest.wav" "$work/V16.1-skyguest.mp4"
+~~~
+
+[换声工具](rescore.py)核对 48 kHz 双声道时长，并逐包比对视频字节与时间戳。原片保持不变，WAV 和 MP4 均不覆盖已有同名文件。将核验好的 MP4 放进样片室的版本目录即可，不归档工作声轨。
+
+要复建晨光版，在新的目录中把 `--skyguest` 换成 `--morning`，成片命名为 `V16.1-morning.mp4`。只传 `--out` 可生成三支原声。三种用法都输出 `t1.ogg`、`t2.ogg`、`t3.ogg`，只有第一支不同。手机预演 `-Ptriptych` 仍默认使用晨光版，单独生成手机资源用 `.\gradlew.bat --offline -Ptriptych :app:prepareThreeTakes`。
+
+## 手机放映与重建
+
+双击项目根目录的普通构建脚本仍然制作家庭用的试演版。三支分镜共用一个单独的「食运 · 天外一筷」APK（`com.suian.shiyungacha.probe.animatic.trio`）。启动播放第一条，轻点画面暂停，选底栏里的菜名换片；可拖动、逐帧、重播。包内没有预渲染视频，也不访问家庭奖池。安装后无需代理或网络，重开仍可看三条。
+
+按[项目构建环境](../../README.md#在电脑上一键构建)准备依赖。在 Windows 使用系统楷书 `%WINDIR%/Fonts/simkai.ttf` 制作两个固定菜名字样。其他环境用 `SHIYUN_CALLIGRAPHY` 指定可用的中文楷体文件。字体本身不随包分发。
+
+~~~powershell
+.\gradlew.bat --offline -Ptriptych :app:assembleAnimatic
+~~~
+
+取 `app/build/outputs/apk/animatic/app-animatic.apk`。模拟器取景完成且核对成片后，清理临时 APK 和暂存副本。仅在明确要求真机测试时保留对应安装包。不加 `-Ptriptych` 仍是旧流星轨道，不是这三条。需要检查原版 V15 时使用其留版分支。
+
+## 哪一拍改哪里
+
+- 表格链接的 CSV：左列为实际放映帧，中列为相机和特效使用的美术时间 `n`，最后一列为事件名。第一帧从天空 `n=22` 开始，不经过桌边。三条在 F270 触梁（4.50 秒）、F334 贴镜（约 5.57 秒）。修改表格后同步核对[样片室定位点](../screening/history.py)与[剪辑台](mix.py)。
+- [握筷原画](../../art/celestial/hand.png)是本次制作的透明原画，不是视频。手部用[实时透视形变](../../app/src/main/materials/celestial.glsl)驱动；筷子入云后，在[模拟镜头](../../app/src/main/materials/banquet.mat)中按[手势投影](../../app/src/main/java/com/suian/shiyungacha/Lacquer.kt)续接，使用[竹漆、遮挡和反光](../../app/src/main/materials/lacquer.glsl)。笼口的低汽按场景深度截断，不挡住前方的提梁。
+- [挑盖、推盘与机位](../../app/src/main/java/com/suian/shiyungacha/TableAct.kt)和[盖底表演](../../app/src/main/java/com/suian/shiyungacha/LidAct.kt)都按绝对时刻采样。三只包子、青花碗、水蒸蛋及落下后的葱圈由[程序网格](../../app/src/main/java/com/suian/shiyungacha/DishMesh.kt)和[表面材质](../../app/src/main/materials/special.mat)绘制。烟雾、蒸笼、街巷、茶叶蛋沿用已有三维场景。
+- 原版音乐、空气和木质拟音取自[声音母带目录](../../art/audio/)，另有一份 V16.1 专属配乐。两枚新菜名由[题字制版](titles.py)生成。工作声轨、题字印和运行时的握筷图均在 `app/build/generated/three/assets/triptych/`，不是制作输入。
+
+## 逐格取景与合片
+
+仅在专用模拟器中安装上述审片包。沿用[取景请求与回读方式](../animatic/README.md#复拍与检查)，包名换成上文的独立包名。每条片先停止该应用，再将 `all` 写进本应用私有缓存的 `cache/board.frames`。每次冷启动通过 `--ei take 1`、`--ei take 2` 或 `--ei take 3` 向 `com.suian.shiyungacha.AnimaticActivity` 传片号。确认 `cache/proof/finished` 中的完整有序帧号后，只导出该清单对应的四位 PNG。不要把上一次较长片的尾帧一起拷出。
+
+三个文件夹分别命名为 `reel-1`、`reel-2`、`reel-3`。以下命令的前缀只写到 `reel`。使用空的临时输出目录，合片不会覆盖同名文件。
+
+~~~powershell
+python -B tools/triptych/check_frames.py D:/CODE/temp/shiyun-gacha/takes/reel
+python -B tools/triptych/finish.py D:/CODE/temp/shiyun-gacha/takes/reel --out D:/CODE/temp/shiyun-gacha/takes/films
+~~~
+
+[合片器](finish.py)检查编号、帧率、声画时长与编码。它读取第一条 Ogg 的混音标记，《云上来客》输出 `V16.1-skyguest.mp4`，晨光版输出 `V16.1-morning.mp4`，原声版输出 `V16.1-for-you.mp4`。只需一条时加 `--only 1`、`--only 2` 或 `--only 3`；三条在同目录后，`--only panels` 单独重做同屏版。单片 720 × 1600，三联 1644 × 1264，均为 H.264 与 48 kHz 立体声 AAC。逐帧回读用于审片，不能据此推算真机实时帧率。

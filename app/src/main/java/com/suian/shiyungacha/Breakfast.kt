@@ -3,10 +3,10 @@ package com.suian.shiyungacha
 import com.google.android.filament.*
 import kotlin.math.*
 
-/** 共用一台透视摄影机。实景先写颜色和深度，再积分镜头光圈、快门、云与流星。 */
-internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false) {
+/** 共用一台透视摄影机。实景先写颜色和深度，再积分镜头光圈、快门、云和镜前的演员。 */
+internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false,private val cut:Int=0) {
     private val travel = if(board) gpu.bytes("animatic/board.bin") else null
-    private val film = FilmSample(travel) { gpu.bytes("stage/$it") }
+    private val film = FilmSample(travel,cut) { gpu.bytes("stage/$it") }
     private val matrix = FloatArray(16)
     private val peak = FloatArray(3)
     private val center = FloatArray(3)
@@ -19,7 +19,10 @@ internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false) {
     private val droplets = MistDrops(gpu,screenScene)
     private val sky = gpu.instance("world")
     private val lake = gpu.instance("water")
-    private val optics = gpu.instance("flare")
+    private val optics = gpu.instance(if(cut==0) "flare" else "banquet")
+    private val meal=if (cut==2 || cut==3) SpecialDish(gpu,scene,cut) else null
+    private val sticks=if (cut>0) Lacquer() else null
+    private val rodNames=Array(6) { "rod$it" }
     private val down = gpu.instance("aperture")
     private val glass = gpu.instance("mist")
     private val cover: Node
@@ -51,7 +54,14 @@ internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false) {
 
     init {
         for(mat in listOf(sky,lake,optics,glass)) mat.setParameter("grain",gpu.grain,gpu.tiled)
-        for(mat in listOf(optics,sky,lake,glass)+paints) mat.setParameter("board",if(board) 1f else 0f)
+        // 0：正式试演，1：流星分镜，2/3/4：执筷的三支分镜。
+        val mode=if(board) 1f+cut else 0f
+        for (mat in listOf(optics,sky,lake,glass)+paints) mat.setParameter("board",mode)
+        for (mat in paints) mat.setParameter("serving",0f,0f)
+        if (cut>0) {
+            optics.setParameter("cut",cut.toFloat())
+            optics.setParameter("hand",gpu.paint(gpu.bytes("triptych/hand.png")),gpu.mipClamp)
+        }
         optics.setParameter("cloud",gpu.field("cloud",1536,1344),gpu.linear)
         optics.setParameter("bankField",gpu.field("bankField",1536,896),gpu.linear)
         gpu.node(scene,gpu.screen,sky,0)
@@ -101,12 +111,14 @@ internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false) {
     private fun MaterialInstance.vector(key:String,a:FloatArray) = setParameter(key,a[0],a[1],a[2],a[3])
 
     private fun light(p:FloatArray) {
-        optics.setParameter("star",p[16],p[17],p[18],p[19])
-        optics.setParameter("streak",p[20],p[21],p[25],p[28])
-        // 分镜里提梁要先于镜头镀膜被读到，只留很浅的弧光色散。
-        optics.setParameter("optics",p[24],if(board) p[26]*.18f else p[26],p[27],0f)
-        optics.setParameter("birth",p[22],p[23],p[29],p[30])
-        optics.vector("shutterStar",film.shutterStar)
+        if (cut==0) {
+            optics.setParameter("star",p[16],p[17],p[18],p[19])
+            optics.setParameter("streak",p[20],p[21],p[25],p[28])
+            // 分镜里提梁要先于镜头镀膜被读到，只留很浅的弧光色散。
+            optics.setParameter("optics",p[24],if(board) p[26]*.18f else p[26],p[27],0f)
+            optics.setParameter("birth",p[22],p[23],p[29],p[30])
+            optics.vector("shutterStar",film.shutterStar)
+        }
         optics.setParameter("airEye",p[32],p[33],p[34],p[12])
         optics.setParameter("airStar",p[35],p[36],p[37],p[38])
         optics.setParameter("airRight",p[3],p[4],p[5])
@@ -134,8 +146,8 @@ internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false) {
             val on=when(i) {
                 0 -> true
                 1 -> if(board) LidAct.visible(n) else n<375f
-                2 -> n>=378f
-                3 -> n>=378f && isEgg
+                2 -> n>=378f && cut!=3
+                3 -> n>=378f && isEgg && cut<=1
                 else -> n>=378f && !isEgg
             }
             if(on) {
@@ -145,6 +157,7 @@ internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false) {
             }
             actors[i].show(on)
         }
+        meal?.at(n,seconds,p)
         if(n>=240f && n<280f) {
             Sensor.project(p,1,-.00661126f,1.2054789f,.00220816f,peak)
             Sensor.project(p,if(isEgg)3 else 4,0f,0f,0f,center)
@@ -165,10 +178,21 @@ internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false) {
         optics.setParameter("clock",n,scale,travel,detail)
         optics.setParameter("eye",p[0],p[1],p[2])
         if(n<250f) light(track)
-        val inSky=launch>=FirstLight.JOIN
-        optics.setParameter("launch",launch,FirstLight.cover(launch),
-            if(inSky) track[16]-360f else FirstLight.x(launch),
-            if(inSky) 800f-track[17] else FirstLight.y(launch))
+        if(cut>0 && n>241f && n<275f) {
+            // 笼口的热雾以真实摄影机和锅底为界，不继承天上云场的缩放。
+            optics.setParameter("airRight",p[3],p[4],p[5])
+            optics.setParameter("airUp",p[6],p[7],p[8])
+            optics.setParameter("airFront",-p[9],-p[10],-p[11])
+        }
+        if (sticks!=null) {
+            sticks.at(cut,n,p,track)
+            for (i in sticks.rows.indices) optics.vector(rodNames[i],sticks.rows[i])
+        } else {
+            val inSky=launch>=FirstLight.JOIN
+            optics.setParameter("launch",launch,FirstLight.cover(launch),
+                if(inSky) track[16]-360f else FirstLight.x(launch),
+                if(inSky) 800f-track[17] else FirstLight.y(launch))
+        }
         droplets.sample(n,scale,film)
         cover.show(n>=240f && n<280f)
         ground=n>=87f
@@ -189,6 +213,7 @@ internal class Breakfast(private val gpu: Gpu,private val board:Boolean=false) {
             if(n>=378f) mat.setParameter("dishPose",p[subject+12],p[subject+13],p[subject+14],
                 if(egg) 1f else -1f)
             else mat.setParameter("dishPose",0f,0f,0f,0f)
+            if (cut==1) mat.setParameter("serving",p[57],p[59])
             mat.setParameter("clock",n,scale,travel,detail)
             mat.setParameter("eye",p[0],p[1],p[2])
             mat.setParameter("meteor",track[13],track[14],track[15])

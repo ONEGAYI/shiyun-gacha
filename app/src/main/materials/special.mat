@@ -1,0 +1,173 @@
+material {
+    name : Breakfast,
+    shadingModel : unlit,
+    requires : [uv0],
+    variables : [ surface, local ],
+    flipUV : false,
+    blending : transparent,
+    depthWrite : true,
+    culling : back,
+    parameters : [
+        { type : float, name : part },
+        { type : float4, name : shot, precision : high },
+        { type : float3, name : lift },
+        { type : sampler2d, name : grain }
+    ]
+}
+vertex {
+    void materialVertex(inout MaterialVertexInputs m) {
+        highp vec2 uv=m.uv0;
+        highp vec2 q=(fract(uv)-.5)/.49;
+        highp vec3 g=vec3(q.x,1.-abs(q.x)-abs(q.y),q.y);
+        if(g.y<0.) g.xz=sign(g.xz)*(1.-abs(g.zx));
+        g.y/=length(getWorldFromModelMatrix()[1].xyz);
+        m.surface=vec4(normalize(g),floor(uv.x)/32.);
+        m.local=getPosition();
+    }
+}
+fragment {
+    float bell(highp float x) { return exp(-x*x); }
+
+    float contact(vec2 p,float lift) {
+        float h=lift*7.;
+        float foot=1.-smoothstep(.097,.167+h*.038,length(p));
+        float penumbra=length((p-vec2(.044,.017)*(1.+h))*vec2(4.,5.1));
+        return .57*foot*(1.-h)+.43*bell(penumbra)*(1.-.55*h);
+    }
+
+    vec4 shadow(vec2 p) {
+        vec3 lift=materialParams.lift;
+        float a=contact(p-vec2(-.043,.209),lift.x);
+        float b=contact(p-vec2(-.161,-.145),lift.y);
+        float c=contact(p-vec2(.204,-.065),lift.z);
+        float opacity=.92*(1.-(1.-a)*(1.-b)*(1.-c))*(1.-smoothstep(.38,.45,length(p)));
+        return vec4(vec3(.23,.125,.092)*opacity,opacity);
+    }
+
+    vec3 dough(vec3 p,vec3 g,vec3 v,float occlusion) {
+        // 三面投影，避免小孔在包肚转折处被拉成长条。
+        vec3 st=variable_local.xyz*1.73;
+        vec3 weight=g*g;
+        vec4 pore=weight.x*texture(materialParams_grain,st.zy)
+                 +weight.y*texture(materialParams_grain,st.xz)
+                 +weight.z*texture(materialParams_grain,st.xy);
+        vec3 flour=texture(materialParams_grain,.17*(st.xz-st.y)).rgb-.46;
+        float hole=smoothstep(.67,.9,pore.g);
+        g=normalize(g+.081*(pore.rgb-.46)+.064*flour);
+        float key=clamp(.48+.53*dot(g,vec3(-.64,.74,.2)),0.,1.);
+        float warm=smoothstep(.2,.88,dot(g,vec3(.64,.46,-.62)));
+        float rim=1.-max(0.,dot(g,v));
+        vec3 color=mix(vec3(.61,.385,.23),vec3(1.025,.947,.799),key);
+        color+=vec3(.06,.12,.17)*max(0.,-g.y);
+        color+=vec3(.24,.18,.075)*warm*(.38+rim*rim);
+        color+=vec3(.14,.12,.073)*rim*rim*max(0.,g.y);
+        color+=.055*flour.x+.084*(pore.x-.43)-.105*hole;
+        color*=1.-vec3(.61,.73,.77)*occlusion;
+        float floorLight=smoothstep(.894,1.007,p.y);
+        color*=mix(vec3(.53,.43,.38),vec3(1.),floorLight);
+        // 另外两只包子挡住窗口的漫反射，背光处保留透进面皮的金色。
+        float a=length(p.xz-vec2(-.043,.209));
+        float b=length(p.xz-vec2(-.161,-.145));
+        float c=length(p.xz-vec2(.204,-.065));
+        float nearOther=min(max(a,b),max(min(a,b),c));
+        color*=1.-.24*(1.-smoothstep(.179,.298,nearOther))*(1.-smoothstep(1.,1.127,p.y));
+        vec3 h=normalize(v+vec3(-.62,.74,-.24));
+        float gloss=pow(max(0.,dot(g,h)),39.)*(.37+.52*pore.b);
+        return mix(color,vec3(1.,.997,.958),.59*gloss);
+    }
+
+    // 釉下双弦纹和手绘缠枝。内外两侧都能透出钴蓝。
+    vec3 porcelain(highp vec3 p,vec3 g,vec3 v) {
+        highp float a=atan(p.z,p.x);
+        vec3 grain=texture(materialParams_grain,vec2(3.*a,5.*p.y)).rgb-.47;
+        highp float y=p.y+.00082*grain.x+.00031*sin(17.*a);
+        float line=bell((y-1.148)*345.)+.82*bell((y-1.128)*480.)+
+                   bell((y-1.116)*310.)+.9*bell((y-.967)*268.)+bell((y-.98)*450.);
+        float t=12.*a+.014*grain.y;
+        float b=(y-1.05)*18.;
+        float vine=bell((b-.39*sin(t))*11.);
+        vec2 q=vec2(fract((t+1.57)/3.141593)-.5,b+.29*sin(t));
+        float theta=atan(q.y,q.x*3.6);
+        float petal=length(q*vec2(3.6,1.))-.18*cos(5.*theta);
+        float flower=(1.-smoothstep(.45,.54,petal))*(.72+.28*cos(5.*theta));
+        float pigment=min(1.,line+(.7*vine+flower)*(1.-smoothstep(.93,1.1,abs(b))));
+        float light=clamp(.55+.5*dot(vec3(-.64,.74,.2),g),0.,1.);
+        vec3 china=mix(vec3(.49,.56,.65),vec3(1.,.992,.934),light);
+        vec3 cobalt=mix(vec3(.055,.117,.28),vec3(.098,.37,.609),light);
+        vec3 color=mix(china,cobalt,pigment*(.96+.13*grain.z));
+        float edge=1.-max(0.,dot(v,g));
+        vec3 reflectV=reflect(-v,g);
+        float window=bell((reflectV.x+.41)*8.)*bell((reflectV.y-.25)*2.);
+        float glint=bell((reflectV.x-.79)*19.)*bell((reflectV.y-.45)*4.);
+        color+=vec3(.69,.46,.22)*glint+vec3(.29,.32,.34)*window;
+        color+=vec3(.26,.191,.11)*edge*edge;
+        return color*mix(.45,1.,smoothstep(.86,1.,p.y));
+    }
+
+    vec3 custard(highp vec2 p,vec3 g,vec3 v,highp float n) {
+        float r=length(p);
+        highp float t=max(0.,n-420.);
+        float front=r-.06-.0105*t;
+        float wave=sin(front*99.)*bell(front*12.)*exp(-.047*t)*smoothstep(0.,2.,t);
+        float settle=sin(54.*r-.69*n)*.018*bell((n-402.)*.13);
+        vec4 freckles=texture(materialParams_grain,p*1.64);
+        vec3 cream=texture(materialParams_grain,p*.157).rgb-.45;
+        g=normalize(g+vec3(p.x,.0,p.y)*(.159*wave+settle)/max(.06,r)+.018*cream);
+        // 半透明酱油沿碗边晕开，几滴香油成小凸透镜。
+        highp float a=atan(p.y,p.x);
+        float wash=.024*cream.x+.013*sin(6.*a)+.008*sin(13.*a)+.004*sin(23.*a);
+        float soy=smoothstep(.317,.378,r+wash)*(.67+.23*sin(a*4.));
+        soy+=.35*bell((r+.85*wash-.282)*52.)*smoothstep(-.5,.78,sin(2.*a+.9));
+        vec3 color=mix(vec3(1.,.839,.381),vec3(1.,.919,.612),.48-.94*p.x+.12*cream.y);
+        color=mix(color,vec3(.62,.23,.035),soy);
+        color+=.04*cream.x+.018*(freckles.r-.44);
+        color*=1.-.22*smoothstep(.34,.396,r);
+        vec2 cell=floor(21.*p);
+        vec4 seed=textureLod(materialParams_grain,(cell+.5)/512.,0.);
+        vec2 lens=fract(21.*p)-.5+.42*(seed.rg-.5);
+        float radius=.051+.20*seed.b;
+        float ring=length(lens)/radius;
+        float oil=smoothstep(.48,.7,seed.a)*smoothstep(.075,.28,r);
+        color+=oil*(vec3(.116,.011,-.344)*(1.-smoothstep(.86,1.,ring))-.149*bell((ring-1.)*6.));
+        color+=vec3(.45,.55,.67)*oil*bell(length(lens/radius+vec2(.38,.51))*3.);
+        float landing=step(420.,n);
+        color*=1.-landing*(.31*bell((length(p-vec2(.004,.003))-.061)*61.)+.15*bell(r*11.));
+        vec3 ref=reflect(-v,g);
+        float window=bell((ref.x+.256)*5.4)*bell((ref.z+.694)*13.);
+        float glow=.16+.56*smoothstep(.49,.67,ref.y);
+        float gleam=bell((ref.x+.328)*14.)*bell((ref.z+.646)*41.);
+        float shine=window*(.45+.64*gleam)*glow+.41*abs(wave);
+        color+=vec3(.098,.081,.046)*wave;
+        return mix(color,vec3(1.,1.,.97),min(1.,shine));
+    }
+
+    vec3 scallion(vec3 p,vec3 g,vec3 v) {
+        float a=atan(p.z,p.x);
+        float r=length(p.xz);
+        float fibres=.5+.5*sin(a*62.+.51*sin(7.*a));
+        vec3 skin=mix(vec3(.75,.914,.39),vec3(.192,.612,.139),smoothstep(.048,.072,r));
+        vec3 color=mix(skin,vec3(.64,.89,.245),max(0.,g.y)*.58);
+        color*=.85+.24*dot(g,vec3(-.68,.69,.22))+.052*fibres;
+        color+=.23*bell((r-.054)*620.)+.41*pow(max(0.,dot(g,normalize(v+vec3(-.41,.82,-.41)))),47.);
+        return color;
+    }
+
+    void material(inout MaterialInputs m) {
+        prepareMaterial(m);
+        highp vec3 p=getUserWorldPosition();
+        highp vec4 shot=materialParams.shot;
+        vec3 v=normalize(shot.xyz-p);
+        vec3 g=normalize(variable_surface.xyz);
+        float part=materialParams.part;
+        if(part<.5) {
+            m.baseColor=shadow(p.xz);
+        } else {
+            vec3 color;
+            if(part<1.5) color=dough(p,g,v,variable_surface.w);
+            else if(part<2.5) color=porcelain(p,g,v);
+            else if(part<3.5) color=custard(p.xz,g,v,shot.w);
+            else color=scallion(p,g,v);
+            m.baseColor=vec4(clamp(color,0.,1.),1.);
+        }
+    }
+}

@@ -45,7 +45,7 @@ fragment {
             if(mixLake<1.) rgb=varnish13(q,ray,clock,-1.);
             if(mixLake>0.) rgb=mix(rgb,lake13(q,ray,clock,length(p-eye)),mixLake);
         }
-        if(clock.x>102. && clock.x<244.) {
+        if(clock.x>102. && clock.x<244. && materialParams.board<1.5) {
             // 反射光跟着同一颗星下坠，不是锁在屏幕上的第二颗星。漆面波纹把倒影拉碎。
             highp vec3 light=normalize(materialParams.spark-p);
             highp vec3 d=reflect(ray,vec3(0.,1.,0.))-light;

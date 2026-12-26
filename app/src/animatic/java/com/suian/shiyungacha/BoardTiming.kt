@@ -1,7 +1,7 @@
 package com.suian.shiyungacha
 
 /** 左列是实际放映帧；中列是美术曲线与材质的坐标，并非旧版播放时间。 */
-internal class BoardTiming(csv: String) {
+internal class BoardTiming(csv: String, val choice:BoardChoice=BoardChoice.CLASSIC) {
     companion object { const val FPS = 60 }
 
     private data class Cue(val frame: Int, val n: Float, val name: String)
@@ -10,7 +10,7 @@ internal class BoardTiming(csv: String) {
         Cue(f.toInt(),n.toFloat(),name)
     }
     init {
-        require(cues.size >= 2 && cues.first() == Cue(0,0f,"table"))
+        require(cues.size >= 2 && (cues.first() == Cue(0,0f,"table") || cues.first() == Cue(0,22f,"sky")))
         require(cues.all { it.n.isFinite() } && cues.distinctBy { it.name }.size == cues.size)
         require(cues.zipWithNext().all { (a,b) -> b.frame > a.frame && b.n > a.n })
     }
@@ -20,7 +20,7 @@ internal class BoardTiming(csv: String) {
     fun frame(name:String) = cues.first { it.name == name }.frame
 
     fun source(f:Float):Float {
-        if (f<=0f) return 0f
+        if (f<=0f) return cues.first().n
         for (i in 1..cues.lastIndex) {
             val end = cues[i]
             if (f<=end.frame) {

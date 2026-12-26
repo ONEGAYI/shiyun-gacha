@@ -8,15 +8,16 @@ import kotlin.math.sin
 internal object LidAct {
     fun visible(n:Float)=n in 87f..374f || n in 494f..542f
 
-    fun pose(n:Float,p:FloatArray,aspect:Float) {
+    fun pose(n:Float,p:FloatArray,aspect:Float,cut:Int=0) {
         when {
             // 保留撞镜的两格停顿和机身回震。贴玻璃后的盖心距镜头 2.674。
-            n>304f && n<374f -> slip(n,p)
+            n>304f && n<374f -> slip(n,p,cut)
+            cut>0 && n in 494f..542f -> answer(n,p,cut)
             n in 494f..542f -> peek(n,p,aspect)
         }
     }
 
-    private fun slip(n:Float,p:FloatArray) {
+    private fun slip(n:Float,p:FloatArray,cut:Int) {
         // 第一次用力斜拽，第二次换边、只够扣回半截。用压篾的转向读出着力点。
         val left=smooth(304f,317f,n)
         val pull=smooth(317f,323f,n)
@@ -28,7 +29,26 @@ internal object LidAct {
         val x=25.90f-110f*left+64f*pull+122f*right-44f*hook+25.57f*fall
         val y=-47.49f+238f*left-121f*pull+269f*right-64f*hook+1457.94f*fall
         val roll=10.8f-15f*left+11f*pull+16f*right-8f*hook-28.9f*fall
-        place(p,x,y,2.674f,1f,roll,0f)
+        val wobble=smooth(306f,317f,n)-smooth(317f,325f,n)-smooth(329f,338f,n)+smooth(338f,346f,n)
+        val tug=when(cut){1->-17f;2->34f;3->-38f;else->0f}*wobble
+        place(p,x+tug,y,2.674f,1f,roll+tug*.17f,0f)
+    }
+
+    // 送餐时从左侧探身确认。偷嘴时先给筷子打掩护，再向左弹起；
+    // 最后一道只探身、歪头，等看清那一圈葱花才撤退。
+    private fun answer(n:Float,p:FloatArray,cut:Int) {
+        val rise=smooth(494f,510f,n)
+        val lean=smooth(516f,524f,n)
+        val startle=smooth(528f,531f,n)
+        val hit=smooth(528f,530f,n)*smooth(534f,531f,n)
+        val fall=smooth(532f,542f,n)
+        val guard=if(cut==2) hit else 0f
+        val side=if(cut==1) -1 else 1
+        val x=side*(286f-79f*rise-48f*lean+94f*fall)-59f*guard
+        val y=1250f-213f*rise-107f*lean+23f*startle+366f*fall-142f*guard
+        val roll=side*(4f+7f*rise+(if(cut==3) 17f else 6f)*lean-12f*startle+24f*guard)
+        val depth=.88f
+        place(p,x,y,depth,350f*depth/p[12],roll,10f+6f*lean-8f*guard)
     }
 
     private fun peek(n:Float,p:FloatArray,aspect:Float) {

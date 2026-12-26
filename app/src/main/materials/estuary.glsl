@@ -91,6 +91,8 @@ vec3 varnish13(highp vec2 q,highp vec3 ray,highp vec4 clock,float edge) {
     float brass=bell13((edge+.046)/.022)*(.32+.68*max(0.,ray.x+.48));
     vec3 strip=vec3(.213,.106,.069)+vec3(.39,.243,.136)*brass+.18*micro;
     rgb=mix(rgb,strip,smoothstep(-.096,-.081,edge));
+    // 天上的筷子还握在手里，同一桌上不再放第二双。
+    if(ISLAND_BOARD>1.5) return rgb;
     // 先在笼边露出两枚朱漆尖，再顺着筷身辨出全长。
     for(int j=0;j<2;j++) {
         highp vec2 tip=j==0 ? vec2(-.36,1.125) : vec2(-.215,1.185);

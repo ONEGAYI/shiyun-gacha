@@ -5,9 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.platform.LocalContext
@@ -86,24 +84,11 @@ private fun TextMeasurer.typeset(name: String, layout: PrizeLayout): TextLayoutR
     return if (scale(folded) > scale(single)) folded else single
 }
 
-private fun DrawScope.colophon(line: TextLayoutResult, stamp: TextLayoutResult) {
-    val x = -(line.size.width + 56f) / 2
-    drawText(line, Light, Offset(x, -line.size.height / 2f), shadow = Shade)
-    translate(-x - 21f, 0f) {
-        rotate(-5f, Offset.Zero) {
-            drawRoundRect(Color(0xFFAD271C), Offset(-21f, -21f), Size(42f, 42f), CornerRadius(5f))
-            drawRoundRect(Color(0xFFFFCF91), Offset(-18f, -18f), Size(36f, 36f),
-                CornerRadius(3f), style = Stroke(1.4f))
-            drawText(stamp, Light, Offset(-stamp.size.width / 2f, -stamp.size.height / 2f))
-        }
-    }
-}
-
 /** 手机上的图层和逐格取景共用相同矢量字模与排版，不另外烧制一套片尾。 */
 internal class PrizePlate(val title:Int,val stars:Int,val press:DrawScope.(Float)->Unit)
 
 @Composable
-internal fun rememberPrizePlate(dish:String,w:Int,h:Int): PrizePlate {
+internal fun rememberPrizePlate(dish:String,w:Int,h:Int, ink:ImageBitmap?=null): PrizePlate {
     val context = LocalContext.current
     val dies = remember(context) {
         val data = context.assets.open("stage/lettering.bin").use { it.readBytes() }
@@ -111,22 +96,14 @@ internal fun rememberPrizePlate(dish:String,w:Int,h:Int): PrizePlate {
     }
     val word = dies.last()
     val measurer = rememberTextMeasurer()
-    val line = remember(measurer) {
-        measurer.measure("笼盖已尽力", TextStyle(fontFamily = FontFamily.Serif,
-            fontSize = 30.sp, letterSpacing = 4.sp), density = Density(1f))
-    }
-    val stamp = remember(measurer) {
-        measurer.measure("阅", TextStyle(fontWeight = FontWeight.Bold, fontSize = 27.sp),
-            density = Density(1f))
-    }
     val unit = minOf(w / 720f, h / 1280f)
     val height = h / unit
     val layout = remember(height) { PrizeLayout(height) }
-    val custom = remember(measurer, dish, layout) {
-        if (dish == "茶叶蛋") null else measurer.typeset(dish, layout)
+    val custom = remember(measurer, dish, layout, ink) {
+        if (dish == "茶叶蛋" || ink!=null) null else measurer.typeset(dish, layout)
     }
     val face = remember(custom) { custom?.let { gold(it.size.height.toFloat()) } }
-    return remember(dies,line,stamp,custom,layout,unit,face) {
+    return remember(dies,custom,layout,unit,face,ink) {
         PrizePlate(word.cue,dies[4].cue) { n ->
             val revealed = n >= word.cue
             withTransform({
@@ -144,7 +121,16 @@ internal fun rememberPrizePlate(dish:String,w:Int,h:Int): PrizePlate {
                         translate(-star.box.width / 2, -star.box.height / 2)
                     }) { strike(star, n) }
                 }
-                if (revealed) {
+                if (revealed && ink!=null) {
+                    // 固定片名与茶叶蛋采用同一字号和弹性，整幅字版含四倍采样的留边。
+                    val k=layout.fit(ink.width/4f,ink.height/4f)*impression(n,word.cue)/4f
+                    withTransform({
+                        translate(0f,layout.titleY)
+                        scale(k,k,Offset.Zero)
+                        translate(-ink.width/2f,-ink.height/2f)
+                    }) { drawImage(ink,srcOffset=androidx.compose.ui.unit.IntOffset.Zero,
+                        srcSize=androidx.compose.ui.unit.IntSize(ink.width,ink.height),filterQuality=FilterQuality.High) }
+                } else if (revealed) {
                     val w = custom?.size?.width?.toFloat() ?: word.box.width
                     val h = custom?.size?.height?.toFloat() ?: word.box.height
                     val k = layout.fit(w, h) * impression(n, word.cue)
@@ -160,10 +146,6 @@ internal fun rememberPrizePlate(dish:String,w:Int,h:Int): PrizePlate {
                             drawText(custom, face, drawStyle = Fill)
                         }
                     }
-                    val seal = impression(n, word.cue + 6)
-                    if (seal > 0f) translate(0f, layout.sealY) {
-                        scale(seal, seal, Offset.Zero) { colophon(line, stamp) }
-                    }
                 }
             }
         }
@@ -171,11 +153,11 @@ internal fun rememberPrizePlate(dish:String,w:Int,h:Int): PrizePlate {
 }
 
 @Composable
-internal fun PrizeLettering(dish: String, n: Float) {
+internal fun PrizeLettering(dish: String, n: Float, ink:ImageBitmap?=null) {
     if (n < 423f) return
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (constraints.maxWidth <= 0 || constraints.maxHeight <= 0) return@BoxWithConstraints
-        val plate = rememberPrizePlate(dish,constraints.maxWidth,constraints.maxHeight)
+        val plate = rememberPrizePlate(dish,constraints.maxWidth,constraints.maxHeight,ink)
         Canvas(Modifier.fillMaxWidth().fillMaxHeight(.33f).semantics {
             if (n >= plate.title) {
                 text = AnnotatedString(dish)

@@ -2,11 +2,23 @@
 
 给家人用的手机抽签器。左右滑到早餐、午餐或晚餐，点「今天吃什么」，让一道普通的菜享受五星登场的待遇。
 
-## 先看 V15 动态分镜《偷看一眼》
+## 在电脑上看片、管理样片
 
-在独立的「食运 · 分镜 15」里看一颗流星怎样把湖心岛变成早餐桌。打开即播放，点画面暂停，拖进度条或按「上一帧」「下一帧」细看；「湖心」「偷看」直达两处关键动作。片尾点「重播」。这是固定茶叶蛋的放映器，能离线运行，可与下方 V14 试演并装，不读写家庭奖池。
+双击交付目录的「打开样片室.cmd」，或运行 `python -B tools/screening/room_server.py --background --open`。在本机浏览器里按版本找片、逐帧看动作，或选择两版按触梁时刻同步。把成片放进项目产物的 `v版本号/` 目录，样片室会自动收录，当前放映不会被切走。原有样片只读；需改文件名时先建副本。详见[本地样片室的打开方式与备份位置](tools/screening/README.md)。
 
-用下方相同的构建环境，在根目录运行 `.\gradlew.bat :app:assembleAnimatic`，安装 `app/build/outputs/apk/animatic/app-animatic.apk`。摄影、声音、取帧和验收入口见[动态分镜拍点表](tools/animatic/README.md)。
+## 天外一筷 · 三支动态分镜
+
+在样片室搜「云上来客」听 V16.1《第一筷，给你》的新曲。[和晨光版对听](http://127.0.0.1:47652/#6e153a2731d350c3a726328a642627f5:1bc7f2c19dde52ee8e20b2c849e990a1)时，播放中点击画面上方 A 或 B 的喇叭即可切换声音。同组另有原声版，三版的 684 帧画面一致。只换声音时，[直接用原片重混](tools/triptych/README.md#从原片重做声音)，不需要安卓包。
+
+搜「三版同屏」可以同时看 V16.1、V16.2《神筷偷嘴》和 V16.3《千钧一葱》。三支都以巨手执筷开场，触梁和撞镜对齐，三联片只放中间一支的声音。原 V16 仍是流星开场的去批注试样。
+
+需要在手机上看分镜时，在下方的 Windows 构建环境运行 `.\gradlew.bat -Ptriptych :app:assembleAnimatic`，取 `app/build/outputs/apk/animatic/app-animatic.apk`。审片包名为「食运 · 天外一筷」，轻点画面暂停后选菜名换片。它可以和旧分镜、试演版并装，不读写抽取数据。模拟器取景用的 APK 验收后清理，只有明确要真机测试时才留包。见[分镜拍点、制版和合片](tools/triptych/README.md)。
+
+## V15 动态分镜《偷看一眼》
+
+在独立的「食运 · 分镜 15」里看一颗流星怎样把湖心岛变成早餐桌。打开即播放，点画面暂停，拖进度条或按「上一帧」「下一帧」细看；「湖心」「偷看」直达两处关键动作。片尾点「重播」。这是固定茶叶蛋的放映器，能离线运行，可与下方 V14 试演并装，不读写家庭奖池。V15 留版对应 `5d291b0`。样片室中的 V16《去批注试样》使用这条分镜，去掉菜名下的批注和朱印，仍是流星开场。旧样片保持原样。
+
+在 V15 留版分支中，用下方相同的构建环境运行 `.\gradlew.bat :app:assembleAnimatic`，安装 `app/build/outputs/apk/animatic/app-animatic.apk`。摄影、声音、取帧和验收入口见[动态分镜拍点表](tools/animatic/README.md)。
 
 ## 在手机上使用 · V14 一笼山河（0.4.0）
 
@@ -59,8 +71,8 @@ Windows 下在项目根目录双击 **build.cmd**，或在终端执行：
 
 ## 改源文件，不要改生成物
 
-- **制作原件**：[场景和相机校准](art/scene/)、[三张原画](art/illustrations/)、[摊位配方](art/market/stalls.json)与[三份母带](art/audio/)。这些输入保留在 Git 中。
+- **制作原件**：[场景和相机校准](art/scene/)、[街景原画](art/illustrations/)、[握筷原画](art/celestial/hand.png)、[摊位配方](art/market/stalls.json)与[配乐和拟音原件](art/audio/)。这些输入保留在 Git 中。
 - **代码**：[Android](app/src/main/java/)、[着色器](app/src/main/materials/)、[美术生成器](tools/art/ART_DIRECTION.md)。[构建任务](app/art.gradle)分组跟踪输入，改菜名或 Kotlin 不重新烘焙竹笼。
-- **生成物**：分镜轨道、时钟副本和工作混音在 `app/build/generated/animatic/`。`app/build/generated/shiyun/` 下的 `assets/stage/` 和 `res/` 是运行资源，包括从母带混出的 `res/raw/plunge.ogg`；`app/build/stage-materials/` 存放编译好的材质。它们和 APK、日志、预览、模拟器都不进 Git。
+- **生成物**：分镜轨道、时钟副本和工作混音在 `app/build/generated/animatic/`。三片审片包另用 `app/build/generated/three/` 和 `app/build/three-materials/`。`app/build/generated/shiyun/` 下的 `assets/stage/` 和 `res/` 是运行资源，包括从母带混出的 `res/raw/plunge.ogg`；`app/build/stage-materials/` 存放编译好的材质。它们和 APK、日志、预览、模拟器都不进 Git。
 
 [原轨与手机镜头取舍](docs/adr/0002-locked-optics.md) · [资产构建边界](docs/adr/0003-source-assets.md) · [领域用语](CONTEXT.md) · [协作约定](AGENTS.md)

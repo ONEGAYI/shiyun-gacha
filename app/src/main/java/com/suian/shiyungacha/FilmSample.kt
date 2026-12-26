@@ -53,7 +53,7 @@ internal class Exposure {
 }
 
 /** 正式试演保留亮场切镜；分镜的摄影轨道跨过原切点，快门也连续取样。 */
-internal class FilmSample(board:ByteArray?=null,load:(String)->ByteArray) {
+internal class FilmSample(board:ByteArray?=null,private val cut:Int=0,load:(String)->ByteArray) {
     private val travel = board?.let { Rail(it,0,284,47) }
     private val row = FloatArray(47)
     private val flight = Rail(load("rail.bin"))
@@ -62,6 +62,7 @@ internal class FilmSample(board:ByteArray?=null,load:(String)->ByteArray) {
     private val play = Rail(load("acting/acting.bin"),240,471,Rail.ACTING)
     private val glass = Rail(load("optics.bin"),0,471,3)
     private val reveal = HeroShot(play)
+    private val serving = if (cut>0) TableAct(cut,play) else null
 
     val pose = FloatArray(Rail.ACTING)
     val track = FloatArray(Rail.STRIDE)
@@ -79,7 +80,9 @@ internal class FilmSample(board:ByteArray?=null,load:(String)->ByteArray) {
 
     private fun sample(n:Float,out:FloatArray) {
         if (n>=240f) {
-            play.sample(n,out)
+            // 送餐以前先收住回滚；旧轨的第一道回摆在 n431 才经过碟心。
+            val rest=if(cut==1) 5.25f*smooth(411f,426f,n)*smooth(446f,426f,n) else 0f
+            play.sample(n+rest,out)
         } else {
             if (travel==null) flight.sample(n,out)
             lead.sample(n,leadPose)
@@ -108,7 +111,8 @@ internal class FilmSample(board:ByteArray?=null,load:(String)->ByteArray) {
 
     private fun act(n:Float,p:FloatArray,egg:Boolean,aspect:Float) {
         reveal.pose(min(n,471f),p,egg,aspect)
-        if (travel!=null) LidAct.pose(n,p,aspect)
+        serving?.pose(n,p)
+        if (travel!=null) LidAct.pose(n,p,aspect,cut)
     }
 
     private fun expose(n:Float,egg:Boolean,hero:Boolean,aspect:Float) {
@@ -120,7 +124,7 @@ internal class FilmSample(board:ByteArray?=null,load:(String)->ByteArray) {
         sample(n,pose)
         val lid=n>=159f && (if (travel!=null) LidAct.visible(n) else n<=374f)
         // 画底再探头时重新启用近景物体的速度包围；蛋和碟继续停在原位。
-        val dish=n>=378f && n<=(if(hero) 455f else 425f)
+        val dish=cut<=1 && n>=378f && n<=(if(cut==1) 470f else if(hero) 455f else 425f)
         val peek=lid && n>=494f
         val start=max(n-1f,when {
             peek -> 494f
@@ -142,6 +146,7 @@ internal class FilmSample(board:ByteArray?=null,load:(String)->ByteArray) {
             act(n,pose,egg,aspect)
             act(end,late,egg,aspect)
             reveal.focus(min(n,471f),pose,egg,lens)
+            serving?.focus(n,pose,lens)
             if (travel!=null) LidAct.focus(n,pose,lens)
         }
         rush=smooth(.22f,.58f,(early[1]-late[1])/(.232387312f*max(.001f,end-start)))
