@@ -81,7 +81,7 @@ class Session:
         s=self.sh('getprop ro.product.model; am get-current-user; '+APP+'id -u; '
                   'dumpsys package '+PACKAGE+" |grep -F 'versionName=' |head -n1").splitlines()
         if (len(s)!=4 or s[:2]!=['V2502DA','0'] or not s[2].isdigit()
-                or s[3].strip()!='versionName=0.4.0-v17-morning'):
+                or s[3].strip() not in {'versionName=0.4.0-v17-morning','versionName=0.4.0-v18-vermilion'}):
             raise ValueError("手机、当前用户或测试包与目标不符")
         state=self.sh('dumpsys power |grep -c "mWakefulness=Awake"; '
                       'dumpsys window policy | grep -cE "^ +showing=false"', required=False)

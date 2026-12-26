@@ -48,6 +48,19 @@ python -B tools/triptych/rescore.py $source "$work/guest.wav" "$work/V16.1-skygu
 
 仅在专用模拟器中安装上述审片包。沿用[取景请求与回读方式](../animatic/README.md#复拍与检查)，包名换成上文的独立包名。每条片先停止该应用，再将 `all` 写进本应用私有缓存的 `cache/board.frames`。每次冷启动通过 `--ei take 1`、`--ei take 2` 或 `--ei take 3` 向 `com.suian.shiyungacha.AnimaticActivity` 传片号。确认 `cache/proof/finished` 中的完整有序帧号后，只导出该清单对应的四位 PNG。不要把上一次较长片的尾帧一起拷出。
 
+### 重建朱砂拓印
+
+从第一支取出 `0000.png` 至 `0683.png` 后，使用以下命令。把 `$work` 换成独立取景目录，输出目录应为新目录。
+
+~~~powershell
+$work = "D:/CODE/temp/shiyun-gacha/vermilion"
+python -B tools/triptych/vermilion.py "$work/reel" "D:/CODE/Project/_Artifacts/shiyun-gacha/v16.1/animatic" "$work/film"
+~~~
+
+[朱砂合片器](vermilion.py)只编码一次画面，从 V16.1 的两条 MP4 分别复制音轨。核对 684 个视频包、时间戳和两条声音后，交付 `V18-morning.mp4` 和 `V18-skyguest.mp4`。要复拍历史原画面，请检出对应的留版代码，不能用新拍的朱砂画面覆盖旧片。
+
+### 历史三片的合片流程
+
 三个文件夹分别命名为 `reel-1`、`reel-2`、`reel-3`。以下命令的前缀只写到 `reel`。使用空的临时输出目录，合片不会覆盖同名文件。
 
 ~~~powershell

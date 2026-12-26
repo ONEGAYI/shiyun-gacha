@@ -24,7 +24,7 @@ android {
             signingConfig signingConfigs.debug
             matchingFallbacks = ['release']
             applicationIdSuffix (triple ? '.animatic.trio' : '.animatic')
-            versionNameSuffix (triple ? '-v17-morning' : '-v15-board')
+            versionNameSuffix (triple ? '-v18-vermilion' : '-v15-board')
             manifestPlaceholders = [boardName: triple ? '食运 · 天外一筷' : '食运 · 分镜 15']
             debuggable true
         }

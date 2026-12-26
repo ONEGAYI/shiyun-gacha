@@ -85,10 +85,16 @@ private fun TextMeasurer.typeset(name: String, layout: PrizeLayout): TextLayoutR
 }
 
 /** 手机上的图层和逐格取景共用相同矢量字模与排版，不另外烧制一套片尾。 */
-internal class PrizePlate(val title:Int,val stars:Int,val press:DrawScope.(Float)->Unit)
+internal class PrizePlate(val title:Int,val stars:Int,val press:DrawScope.(Float,Int?)->Unit)
 
 @Composable
 internal fun rememberPrizePlate(dish:String,w:Int,h:Int, ink:ImageBitmap?=null): PrizePlate {
+    if (SealCue.matches(dish, ink!=null)) {
+        return remember {
+            val printer=SealPrinter()
+            PrizePlate(title=456,stars=452) { source,frame -> printer.print(this,source,frame) }
+        }
+    }
     val context = LocalContext.current
     val dies = remember(context) {
         val data = context.assets.open("stage/lettering.bin").use { it.readBytes() }
@@ -104,7 +110,7 @@ internal fun rememberPrizePlate(dish:String,w:Int,h:Int, ink:ImageBitmap?=null):
     }
     val face = remember(custom) { custom?.let { gold(it.size.height.toFloat()) } }
     return remember(dies,custom,layout,unit,face,ink) {
-        PrizePlate(word.cue,dies[4].cue) { n ->
+        PrizePlate(word.cue,dies[4].cue) { n, _ ->
             val revealed = n >= word.cue
             withTransform({
                 translate(size.width / 2, 0f)
@@ -153,8 +159,8 @@ internal fun rememberPrizePlate(dish:String,w:Int,h:Int, ink:ImageBitmap?=null):
 }
 
 @Composable
-internal fun PrizeLettering(dish: String, n: Float, ink:ImageBitmap?=null) {
-    if (n < 423f) return
+internal fun PrizeLettering(dish: String, n: Float, ink:ImageBitmap?=null, firstFrame:Int?=null) {
+    if (n < 420f) return
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (constraints.maxWidth <= 0 || constraints.maxHeight <= 0) return@BoxWithConstraints
         val plate = rememberPrizePlate(dish,constraints.maxWidth,constraints.maxHeight,ink)
@@ -166,6 +172,6 @@ internal fun PrizeLettering(dish: String, n: Float, ink:ImageBitmap?=null) {
             } else if (n >= plate.stars) {
                 contentDescription = "五星"
             }
-        }) { plate.press(this,n) }
+        }) { plate.press(this,n,firstFrame) }
     }
 }

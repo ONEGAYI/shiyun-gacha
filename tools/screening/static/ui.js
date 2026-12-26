@@ -51,7 +51,7 @@ export function stamp(t) {
 }
 export const size = bytes => bytes>1048576000 ? (bytes/1073741824).toFixed(2)+" GB" :
   (bytes/1048576).toFixed(1)+" MB"
-export function thumb(clip, chapter=null) {
+export function thumb(clip, chapter=null, caption=null) {
   const tile=el("span","thumb")
   const img=el("img")
   img.loading="lazy"
@@ -65,8 +65,24 @@ export function thumb(clip, chapter=null) {
   tile.style.setProperty("--pos",(cue?.y ?? focus[cue?.label] ?? clip.posterY ?? 56)+"%")
   if (cue?.label==="偷看") tile.classList.add("peek")
   const time=cue ? cue.t.toFixed(2)+" s" : stamp(clip.duration)
-  tile.append(img,el("time","",time))
+  const clock=el("time","",time)
+  tile.append(img)
+  // 朱砂版的星和字占满横裁画面，时间改放在说明行；管理弹窗已有片长。
+  if(clip.primary && !clip.managed && /^V18-(morning|skyguest)\.mp4$/.test(clip.filename) &&
+      (!cue || cue.label==="推盘")){
+    tile.classList.add("seal")
+    if(cue)caption?.append(" · ",clock)
+    else caption?.prepend(clock," · ")
+  }else tile.append(clock)
   return tile
+}
+export function markSide(row,slot){
+  const tile=row.querySelector(".thumb")
+  const badge=el("span","side",slot)
+  if(tile.classList.contains("seal")){
+    Object.assign(badge.style,{position:"static",display:"inline-block",marginRight:"5px"})
+    row.querySelector(".sub").prepend(badge)
+  }else tile.append(badge)
 }
 export function label(node,title) {
   node.title=title

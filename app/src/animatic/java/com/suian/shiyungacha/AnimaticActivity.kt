@@ -244,6 +244,7 @@ private fun BoardScreen(clock:BoardTiming,proof:ProofFrames?,meter:BoardProbe?,c
                 checkNotNull(BitmapFactory.decodeStream(it)).asImageBitmap()
             }
     }
+    PrepareSeal(clock.choice.dish)
     val plate=rememberPrizePlate(clock.choice.dish,WIDTH,HEIGHT,ink)
     val room=remember(clock,proof) { ScreeningRoom(context,clock,plate,proof,meter,done) }
     DisposableEffect(room) {
@@ -266,7 +267,7 @@ private fun BoardScreen(clock:BoardTiming,proof:ProofFrames?,meter:BoardProbe?,c
                     AndroidView(factory={ room.view.target },modifier=Modifier.fillMaxSize())
                     if (proof==null) {
                         val source=clock.source(room.shown.toFloat())
-                        PrizeLettering(clock.choice.dish,source,ink)
+                        PrizeLettering(clock.choice.dish,source,ink,clock.sealFrame(room.shown))
                         Box(Modifier.fillMaxSize().semantics {
                             if(source>=plate.title) contentDescription=clock.choice.dish
                         }.clickable(enabled=room.ready,

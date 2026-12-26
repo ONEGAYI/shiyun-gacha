@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { starStudy, frameTime, anchorOffset, follow, timecode, shortcut, canMonitor, setupSound, monitorSeek } from "./static/player.js";
+import { starStudy, frameTime, anchorOffset, follow, timecode, shortcut, canMonitor, setupSound, monitorSeek, monitorLabel } from "./static/player.js";
 
 test("星字放大只作用于四个无锚点原版短片，不依赖可编辑的标题", () => {
   const study={primary:true,managed:false,filename:"V17.1-stars.mp4",fps:60,duration:2,width:720,height:1600};
@@ -15,7 +15,37 @@ test("星字放大只作用于四个无锚点原版短片，不依赖可编辑�
 const a = { duration: 9, fps: 60, anchor: 3.85 }; // V15 第 231 帧
 const b = { duration: 8, fps: 30, anchor: 2.25 };
 
-test("仅同时间轴、有声的两条 V16.1 可对听", () => {
+test("朱砂整片只在两条有声、逐格对齐的原片之间切换配乐", () => {
+  const morning = { version: "V18", filename: "V18-morning.mp4", title: "改过的片名",
+    primary: true, managed: false, audio: true, duration: 11.4, fps: 60, anchor: 4.5,
+    pts: Array.from({ length: 684 }, (_, i) => i / 60) };
+  const guest = { ...morning, filename: "V18-skyguest.mp4", pts: [...morning.pts] };
+  assert.equal(canMonitor(morning, guest), true);
+  assert.equal(canMonitor(guest, morning), true);
+  assert.equal(anchorOffset(morning, guest), 0);
+  assert.equal(starStudy(morning), false);
+  assert.equal(canMonitor(morning, null), false);
+  const old = { ...guest, version: "V16.1", filename: "V16.1-skyguest.mp4" };
+  assert.equal(canMonitor(old, { ...morning, version: "V16.1", primary: false }), false);
+  for (const change of [
+    { version: "V16.1" }, { filename: "V16.1-skyguest.mp4" }, { filename: morning.filename },
+    { managed: true }, { primary: false }, { audio: false }, { fps: 30 }, { duration: 11.5 },
+    { anchor: 4.6 }, { pts: null }, { pts: guest.pts.with(683, 11.39) },
+  ]) {
+    const other = { ...guest, ...change };
+    assert.equal(canMonitor(morning, other), false);
+    assert.equal(canMonitor(other, morning), false);
+  }
+});
+
+test("监听角标用曲名区分两版朱砂，改显示片名后仍能辨认", () => {
+  const cut = { version: "V18", primary: true, managed: false, title: "我的早餐" };
+  assert.equal(monitorLabel({ ...cut, filename: "V18-morning.mp4" }), "晨光版");
+  assert.equal(monitorLabel({ ...cut, filename: "V18-skyguest.mp4" }), "云上来客");
+  assert.equal(monitorLabel({ version: "V16.1", title: "第一筷，给你 · 原声版" }), "原声版");
+});
+
+test("V16.1 保留同时间轴、有声的配乐对听", () => {
   const left = { version: "V16.1", audio: true, duration: 11.4, fps: 60, anchor: 4.5,
     pts: [0, 0.016667, 0.033333] };
   const right = { ...left, pts: [...left.pts] };

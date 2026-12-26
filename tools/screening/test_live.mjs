@@ -23,6 +23,24 @@ const sound = (id,order)=>({...clip(16.1),id,order,audio:true,anchor:4.5,
   fps:60,duration:11.4,pts:[0,1/60,2/60]})
 const guest=sound("guest",16102), morning=sound("morning",16101), original=sound("old",16100)
 
+test("朱砂首屏默认晨光；直达云上来客展开 V18，对比优先同片另一曲",()=>{
+  const edition=(id,order)=>({...sound(id,order),version:"V18",managed:false,
+    filename:"V18-"+id+".mp4",pts:Array.from({length:684},(_,i)=>i/60)})
+  const dawn=edition("morning",18001), sky=edition("skyguest",18000)
+  const clips=[{...guest,pts:sky.pts},sky,clip(17.4),dawn]
+  const state={clips:[],expanded:new Set(),filter:"all"}
+  ui.mergeLibrary(state,clips,"")
+  assert.equal(state.a,dawn.id)
+  assert.equal(ui.comparisonFor(dawn,clips),sky)
+  assert.equal(ui.comparisonFor(sky,clips),dawn)
+  for(const [hash,left,right] of [["#skyguest",sky.id,null],["#morning:skyguest",dawn.id,sky.id]]){
+    state.expanded.clear()
+    ui.mergeLibrary(state,clips,hash)
+    assert.deepEqual([state.a,state.b,state.compare],[left,right,!!right])
+    assert(state.expanded.has("V18"))
+  }
+})
+
 test("新曲从对比放映进入晨光版；顺序和旧片不改变两者优先度",()=>{
   for(const clips of [[guest,morning,original,next],[next,original,morning,guest]]){
     assert.equal(ui.comparisonFor(guest,clips),morning)
@@ -207,11 +225,14 @@ test("回收站不抢放新片，空的回收站收到首条回收项后才选�
   assert.equal(state.arrival,next.id)
 })
 
-// 用实际管理弹窗的按钮触发提交，网络只记录请求，不碰磁盘。
-function editing(t){
+function mockDocument(t){
   class Node extends EventTarget{
     children=[]
     style={setProperty(){}}
+    classList={
+      add:name=>{this.className+=" "+name},
+      contains:name=>this.className.split(" ").includes(name)
+    }
     append(...nodes){this.children.push(...nodes)}
     prepend(...nodes){this.children.unshift(...nodes)}
     replaceChildren(...nodes){this.children=nodes}
@@ -234,6 +255,36 @@ function editing(t){
     getElementById:id=>elements[id]??=new Node()
   })
   t.after(()=>{delete globalThis.document})
+  return elements
+}
+
+test("朱砂海报和推盘图把时码、对比栏标放到说明行，其他镜头保留角标",t=>{
+  mockDocument(t)
+  const source={...clip(18),duration:11.4,managed:false,filename:"V18-morning.mp4",
+    chapters:[{label:"执筷",t:0},{label:"推盘",t:464/60}]}
+  for(const filename of ["V18-morning.mp4","V18-skyguest.mp4"]){
+    for(const [chapter,time] of [[null,"00:11"],[1,"7.73 s"]]){
+      const line=ui.el("span","")
+      const tile=ui.thumb({...source,filename},chapter,line)
+      assert(!tile.find(time))
+      assert(line.find(time))
+      if(chapter===null){
+        ui.markSide({querySelector:key=>key===".thumb"?tile:line},"B")
+        assert(!tile.find("B"))
+        assert(line.find("B"))
+      }
+    }
+  }
+  assert(ui.thumb(source,0).find("0.00 s"))
+  const old=ui.thumb({...source,filename:"V17.3-stars.mp4",duration:2,version:"V17.3"})
+  assert(old.find("00:02"))
+  ui.markSide({querySelector:()=>old},"A")
+  assert(old.find("A"))
+})
+
+// 用实际管理弹窗的按钮触发提交，网络只记录请求，不碰磁盘。
+function editing(t){
+  const elements=mockDocument(t)
   const state={clips:[],expanded:new Set(),filter:"all"}
   const old={...a,title:"原片",filename:"sample.mp4",duration:9,chapters:[]}
   ui.mergeLibrary(state,[old],"")
