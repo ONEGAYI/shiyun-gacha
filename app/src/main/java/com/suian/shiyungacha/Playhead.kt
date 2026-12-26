@@ -8,7 +8,7 @@ internal class Playhead {
     private val duration = Take.DURATION_MS * 1_000_000L
     val started get() = firstFrame != null
 
-    fun elapsed(now: Long): Long = now - (firstFrame ?: now)
+    fun elapsed(now: Long): Long = (now - (firstFrame ?: now)).coerceAtLeast(0L)
 
     fun frame(now: Long): Float {
         val n = stageFrame(elapsed(now))
@@ -21,10 +21,11 @@ internal class Playhead {
         }
     }
 
-    fun submitted(now: Long, success: Boolean) {
+    fun submitted(now: Long, success: Boolean, readyNs: Long = now) {
         if (firstAttempt == null) firstAttempt = now
         if (!success) return
-        if (firstFrame == null) firstFrame = now
+        // 首次申请音频和交换链可能跨过多个刷新周期。此后只用屏幕时钟，不随渲染耗时漂移。
+        if (firstFrame == null) firstFrame = maxOf(now,readyNs)
         lastSubmitted = frame(now)
     }
 

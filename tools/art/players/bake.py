@@ -1,4 +1,4 @@
-"""V12 实景提取盖底、竹屉的静态漫反射及接触阴影。"""
+"""只烘静止的盖底和空屉。盘足和主角的接触影由 models.mat 负责。"""
 import os
 from pathlib import Path
 import bpy
@@ -33,9 +33,10 @@ def expose(n, target, name, size, pixels):
             if o.name.startswith("08 · "):
                 o.hide_render = True
         elif o.type not in ("CAMERA", "EMPTY"):
-            o.visible_camera = o.name in bamboo.objects and o.name != "落点替身"
-            if o.parent and o.parent.name in ("瓷碟与早餐", "蛋的支点"):
-                o.visible_camera = False
+            # 提梁在母版里贯穿了篾面。背拍时排除梁脚及其投影，避免烙下两个黑点。
+            o.visible_camera = (o.name in bamboo.objects and o.parent == scene.objects[target])
+            if o.name.startswith("提梁") or (o.parent and o.parent.name in ("瓷碟与早餐", "蛋的支点")):
+                o.hide_render = True
     m = scene.objects[target].matrix_world
     right, _, cross = m.to_3x3().col
     up = cross if name == "underside" else -cross
@@ -49,5 +50,4 @@ def expose(n, target, name, size, pixels):
 
 
 expose(300, "笼盖", "underside", 2.10, 1792)
-expose(471, "蒸笼", "inside", 2.08, 1280)
 expose(374, "蒸笼", "empty", 2.08, 1280)

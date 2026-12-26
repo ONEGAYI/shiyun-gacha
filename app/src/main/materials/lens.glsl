@@ -29,6 +29,19 @@ vec3 exposure13(highp vec2 uv,highp vec4 clock) {
     highp float coc=disk13(z);
     highp float radius=abs(coc);
     highp vec2 sweep=drift13(q);
+    // 失手后盖沿往屏幕下方退。只按中心深度聚拢会把焦外的盖沿剪成硬边；
+    // 朝下探一次实景深度，让近景的光圈和快门足迹也覆盖到上方的后景像素。
+    float spill=0.;
+    if(clock.x>348. && clock.x<=374.) {
+        highp float probe=inverseZ13(uv-vec2(0.,32./sensor.y));
+        highp float lid=materialParams.actor.z;
+        if(abs(1.-lid*probe)<.23*probe) {
+            highp float blur=-disk13(probe);
+            spill=smoothstep(4.,15.,blur);
+            radius=mix(radius,max(radius,blur),spill);
+            sweep=mix(sweep,drift13(vec4(q.xyz,probe)),spill);
+        }
+    }
     highp float speed=length(sweep);
     vec3 rgb=textureLod(materialParams_plate,uv,0.).rgb;
     if(radius<.58 && speed<.88) return rgb;
@@ -51,7 +64,7 @@ vec3 exposure13(highp vec2 uv,highp vec4 clock) {
         // 锐利的竹梁不能被后景抹掉；遮住巷子的是实体，不能当作远处散景的光源。
         float reach=smoothstep(-.35,1.35,abs(other)-rad*radius+1.12);
         float separate=1.-smoothstep(1.5,6.0,abs(coc-other));
-        float allow=mix(reach,separate,smoothstep(0.,4.,coc));
+        float allow=mix(mix(reach,separate,smoothstep(0.,4.,coc)),1.,spill);
         float blend=mix(allow,1.,clamp((speed*.085)/(1.+radius),0.,.68));
         vec3 c;
         if(broad) c=textureLod(materialParams_bokeh,locator,0.).rgb;

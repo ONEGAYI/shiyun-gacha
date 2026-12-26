@@ -14,7 +14,7 @@
 | Python | `assets/atlas.py` | 中间目录 `assets/atlas.jpg` |
 | Blender | `assets/export.py` | `assets.glb` |
 | Blender | `players/sample.py -- --geometry` | `acting/{lead,acting}.bin` 和中间目录 `players/local.npz` |
-| Blender | `players/bake.py` | 中间目录 `players/{underside,inside,empty}.png` |
+| Blender | `players/bake.py` | 中间目录 `players/{underside,empty}.png` |
 | Python | `players/export.py` | 结合本次合盖模型导出 `acting/{egg,lid,plate,shell,token}.glb` |
 | Blender | `lane/bake.py` | 按原始飞行轨道裁切的 `lane.glb`，内含 PNG 色阶图集 |
 | Blender | `optics/aperture.py` | `optics.bin`，472 帧对焦距离、弥散圆直径和曝光时长 |

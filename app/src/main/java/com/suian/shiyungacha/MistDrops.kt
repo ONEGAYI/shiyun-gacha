@@ -39,7 +39,7 @@ internal class MistDrops(gpu:Gpu,scene:Scene) {
         paint.setParameter("right",p[3],p[4],p[5])
         paint.setParameter("up",p[6],p[7],p[8])
         paint.setParameter("front",-p[9],-p[10],-p[11])
-        val weight=smooth(109f,134f,n)*smooth(230f,204f,n)*(.18f+.48f*film.rush)
+        val weight=weatherWeight(n,film.rush)
         paint.setParameter("strength",weight)
         for (i in 0..2) {
             val row=film.viewMotion.rows[i]
@@ -47,6 +47,12 @@ internal class MistDrops(gpu:Gpu,scene:Scene) {
             paint.setParameter(name,row[0],row[1],row[2],row[3])
         }
     }
+}
+
+/** 只让近处的水滴在追过流星时抓住逆光，不改变它们的世界坐标。 */
+internal fun weatherWeight(n:Float,rush:Float):Float {
+    val overtake=smooth(171f,187f,n)*smooth(209f,194f,n)
+    return smooth(109f,134f,n)*smooth(230f,204f,n)*(.18f+.48f*rush+.32f*overtake)
 }
 
 internal fun smooth(a:Float,b:Float,value:Float):Float {

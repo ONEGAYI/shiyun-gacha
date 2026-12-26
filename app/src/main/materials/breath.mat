@@ -7,12 +7,14 @@ material {
         { type : float4, name : time, precision : high },
         { type : float4, name : plumeA },
         { type : float4, name : plumeB },
-        { type : float4, name : lamp }
+        { type : float4, name : lamp },
+        { type : float4, name : launch, precision : high }
     ]
 }
 fragment {
     #include "portal.glsl"
     #include "steam.glsl"
+    #include "first_light.glsl"
     float vapour14(highp vec2 uv,vec4 source,float t,float d) {
         if(source.z<.01) return 0.;
         vec2 p=(uv-source.xy)/source.z;
@@ -42,6 +44,11 @@ fragment {
             (.41+.59*sin(t.x*(.88+seed.y)+seed.x*14.))*smoothstep(.34,.63,uv.y);
         float alpha=clamp(fog+.08*warm+.097*nearLamp+.4*max(.0,dust),0.,.85);
         vec3 color=light*fog+vec3(1.,.421,.096)*(.15*warm+.24*nearLamp+.89*max(.0,dust));
-        m.baseColor=vec4(color,alpha);
+        vec4 air=vec4(color,alpha);
+        if(materialParams.launch.x>=0.) {
+            vec4 cloud=firstLight(uv,t.y,materialParams.launch);
+            air=cloud+air*(1.-cloud.a);
+        }
+        m.baseColor=air;
     }
 }

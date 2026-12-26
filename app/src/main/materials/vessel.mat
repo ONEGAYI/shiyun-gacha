@@ -10,8 +10,18 @@ material {
         { type : float3, name : light },
         { type : float3, name : amber },
         { type : float, name : side },
-        { type : float, name : pulse }
+        { type : float, name : pulse },
+        { type : float, name : lift, precision : high }
     ]
+}
+vertex {
+    void materialVertex(inout MaterialVertexInputs m) {
+        // 盖箍下缘和笼身之间有一排极窄的连接顶点；只有它们拉伸，篾面整体上移。
+        if(materialParams.lift>0.) {
+            highp float y=getPosition().y;
+            m.worldPosition.y+=materialParams.lift*getWorldFromModelMatrix()[1].y*step(.928,y);
+        }
+    }
 }
 fragment {
     #include "portal.glsl"
@@ -33,6 +43,17 @@ fragment {
             (.97+.1*materialParams.pulse);
         col*=.88+.12*smoothstep(.0,.22,abs(p.y));
         col-=max(vec3(0.),col-.81)*.31;
+        if(materialParams.lift>0.) {
+            highp float h=abs(p.y)-.925;
+            float gap=materialParams.lift;
+            float d=max(-h,h-gap);
+            float edge=smoothstep(.002,.035,gap);
+            float hot=(.49+.51*smoothstep(.02,.94,p.z))*edge;
+            col*=1.-edge*.20;
+            col+=vec3(1.,.395,.085)*hot*exp(-max(0.,d)*18.)*.68;
+            col=mix(col,vec3(1.,.86,.56)+.21*hot,
+                hot*(1.-smoothstep(-.002,.004,d)));
+        }
         m.baseColor=vec4(col,1.);
     }
 }

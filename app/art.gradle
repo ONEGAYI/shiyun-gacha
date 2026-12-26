@@ -17,6 +17,7 @@ def python = tool('SHIYUN_PYTHON', System.getProperty('os.name').startsWith('Win
 def blender = tool('BLENDER', 'blender')
 def compiler = tool('CXX', 'g++')
 def magick = tool('MAGICK', 'magick')
+def ffmpeg = tool('FFMPEG', 'ffmpeg')
 
 // Android Studio、gradlew 和一键脚本共用此图；文档或 Kotlin 变化不触发 Blender。
 def scripts = { String dir ->
@@ -103,9 +104,14 @@ part('bakeIllustrations', [scripts('illustrations'), new File(sources, 'illustra
     run(python, '-B', 'tools/art/illustrations/bake.py')
 }
 
+part('bakeSound', [new File(sources, 'audio'), new File(tools, 'sound/mix.py')],
+     [python:python, ffmpeg:ffmpeg]) { run, stage, work ->
+    run(python, '-B', 'tools/art/sound/mix.py')
+}
+
 def generate = tasks.register('generateStage', Sync) {
     group = 'art'
-    description = '从原始场景、原画和脚本生成舞台模型、纹理、镜头与界面图。'
+    description = '从原始场景、原画和脚本生成舞台模型、纹理、镜头、声音与界面图。'
     from(parts)
     from(new File(sources, 'market/stalls.json')) { into 'assets/stage/market' }
     into generated

@@ -83,13 +83,14 @@ def bamboo(stage, local):
     assert body.sum() == 9432 and plug.sum() == 120
     cover = ~(body | plug)
     for shell in (True, False):
-        name, key = ("shell", "inside") if shell else ("lid", "underside")
+        name, key = ("shell", "empty") if shell else ("lid", "underside")
         side = Image.open(CACHE / (key + ".png")).convert("RGBA")
-        if shell:
-            # 保留屉深和接触暗角，避免空笼时出现一块剪黑的碟影。
-            bare = Image.open(CACHE / "empty.png").convert("RGBA")
-            side = Image.blend(bare, side, .38)
         patch = Image.new("RGB", side.size, (152, 93, 55))
+        if not shell:
+            # 梁脚原孔及交织缝在正交烘焙里是透明的；薄衬取周围竹篾的平均色。
+            coarse = side.resize((32, 32), Image.Resampling.BOX)
+            backing = coarse.resize(side.size, Image.Resampling.BILINEAR)
+            patch.paste(backing, mask=backing.getchannel("A"))
         patch.paste(side, mask=side.getchannel("A"))
         patch = rgb(np.asarray(patch, float) * (.986, 1.027, 1.025) + (1, 4, 16))
         k = body if shell else cover
@@ -105,8 +106,15 @@ def bamboo(stage, local):
             profile = [(.993,.924), (.988,.929), (.976,.931), (.962,.930), (.949,.923),
                        (.944,.913), (.94,.899), (.94,.805), (.922,.79)]
         else:
-            profile = [(.993,.924), (.986,.932), (.977,.939), (.93,.945), (.916,.946),
-                       (.906,.951), (.9,.958), (.892,.953), (.882,.959), (.882,.977)]
+            # 提梁插入篾面而不穿出盖背。只改动作模型，保留合盖图集及原提梁顶点。
+            p, st = original
+            feet = (st[:, :, 0] > 1664) & (st[:, :, 1] < 1248)
+            p[:, :, 1][feet] = np.maximum(p[:, :, 1][feet], 1.089)
+            # 止口插入内径 .94 的笼口。弧形薄衬位于两层竹篾之间，堵住交织处的针孔。
+            profile = [(.993,.924), (.986,.932), (.977,.939), (.93,.945), (.911,.945),
+                       (.910,.851), (.907,.848), (.901,.848), (.898,.851), (.898,.954),
+                       (.892,.953), (.882,.959), (.882,.977)]
+            profile += [(r, 1.085-.105*r*r) for r in np.linspace(.882, 0, 13)]
         # 共用 120 段和 -π/6 相位，以免开口接缝漏光。
         rim = quads(spin(profile, start=-PI/6))
         width = 2.08 if shell else 2.10
@@ -137,17 +145,15 @@ def plate():
     x, z = u-.5, v-.5
     r, a = np.hypot(x, z), np.arctan2(z, x)
     shade = 1 - .1*bell(r-.37, .09) - .11*x + .09*z
-    shade -= .46*np.exp(-((x+.008)/.155)**2 - ((z-.037)/.106)**2)
-    shade -= .14*np.exp(-((x+.004)/.116)**2 - ((z-.053)/.054)**2)
     shade += .12*bell(r-.401, .016) * np.sin(a*2)**8
-    shade += .12*bell(r-.445, .012) + .08*bell(r-.461, .006)
+    shade += .06*bell(r-.445, .012) + .05*bell(r-.461, .006)
     cobalt = np.maximum.reduce([bell(r-k, w) for k, w in
                                   ((.314,.0016),(.329,.0016),(.404,.0017),(.427,.002),(.441,.005))])
     petal = np.hypot(1.1*(r-.366), .059*np.sin(12*a))
     cobalt += .86*bell(petal,.009) + .63*bell(petal-.014,.0018)
     cobalt += .91*bell(r-.365-.008*np.sin(24*a),.0014)
     cobalt += .83*bell(r-.378-.004*np.sin(48*a),.004)*np.cos(12*a+PI/2)**10
-    base = ink(shade[...,None]*(252, 253, 243), cobalt, (34, 82, 124))
+    base = ink(shade[...,None]*(239, 243, 237), cobalt, (26, 73, 121))
     base = ink(base, bell(r-.457,.0023), (186, 132, 65))
     base = ink(base, bell(r-.464,.003), (255, 254, 228))
     tex = Image.new("RGB", (896, 1152))
@@ -192,30 +198,27 @@ def egg(profile):
         return w
 
     a, b, c = (veins(k) for k in (.38, 2., 4.7))
-    vx, vy, vz = x+.10*a, y+.096*b, z+.103*c
+    vx, vy, vz = x+.057*a, y+.048*b, z+.06*c
 
     def network(n):
         sites = rng.normal(size=(n, 3)).astype("f")
         sites /= np.linalg.norm(sites, axis=1, keepdims=True)
         return fracture(vx, vy, vz, sites)
 
-    main, small = network(27), network(68)
-    stain = .68*bell(main,.084) + .48*bell(main,.015) + .33*bell(main,.23)
-    stain += (.16 + .28*bell(main,.14))*bell(small,.026)
-    stain += .075*np.sin(23*a+14*b+5*c)*bell(main,.19)
-    stain += .069*rng.standard_normal(x.shape)
-    custard = (237,183,115) + (6*a+7*b)[...,None]
-    tea = ink(custard, stain*.77, (129, 43, 22))
-    tea = ink(tea, .62*bell(main,.009), (87, 30, 26))
-    # 定格方向的一盏软窗，留余地给实时追光。
-    norm = np.stack((x, np.broadcast_to(.83*y, x.shape), z), axis=-1)
-    norm /= np.linalg.norm(norm, axis=-1, keepdims=True)
-    light = norm @ (-.68,.49,.54)
-    fill = norm @ (-.3,-.59,.73)
-    col = tea * (.80+.24*np.maximum(light,0)+.13*np.maximum(fill,0))[...,None]
-    glint = 64*np.maximum(light, 0)**68+20*np.maximum(fill, 0)**34
-    glint += 24*bell(z-.45,.13)*np.maximum(y, 0)
-    col += glint[...,None] * (1,.94,.82)
+    main, small, hair = network(23), network(83), network(154)
+    # 浸润的卤晕宽而浅，细线断续；亮部不烘窗影，交给实时的湿亮层。
+    soak = .76 + .19*np.sin(3*x-4*y+z) + .11*a
+    stain = soak*(.28*bell(main,.19) + .39*bell(main,.047) + .44*bell(main,.011))
+    # 顺着主缝分出断续的细线；更浅一层只在卤水积聚处染色，不铺满蛋白。
+    spread = np.clip(.62+.31*np.sin(8*x+6*z+1.8*b)+.23*c, 0, 1)
+    stain += (.08+.23*spread+.16*bell(main,.12))*bell(small,.012)
+    stain += .19*spread*bell(hair,.009)*bell(small,.075)
+    stain += .083*spread*bell(small,.041)
+    stain += .023*np.sin(21*a+11*b+7*c)*bell(main,.16)
+    stain += .017*rng.standard_normal(x.shape)
+    custard = (247,212,162) + (5*a+5*b)[...,None]
+    tea = ink(custard, stain, (146, 60, 23))
+    col = ink(tea, .41*soak*bell(main,.007), (102, 38, 20))
     grid = spin(profile[:, ::-1], 80)
     uv = np.stack(np.meshgrid(np.arange(81)*1024/80, np.linspace(0,512,len(profile)), indexing="ij"), -1)
     save("egg", rgb(col), (quads(grid), quads(uv)))
@@ -227,9 +230,13 @@ def emblem():
     y, x = np.mgrid[0:h, 0:w].astype("f")
     rng = np.random.default_rng(512)
     light = 1.00 + .15*np.sin(.012*y+.021*x) + .09*np.sin(.024*y-.004*x)
-    light += rng.normal(0,.028,y.shape) + .027*np.sin(.56*x+.005*y)
+    light += rng.normal(0,.017,y.shape) + .013*np.sin(.56*x+.005*y)
     light += .28*bell(x+.41*y-440,63) - .24*bell(x+.41*y-612,89)
-    plate = (184,93,23) + (55,86,48) * light[...,None]**2
+    # 朱漆签身，斜切的金地与金边。保留金属渐变给轮廓、米粒与錾纹。
+    gold = (184,93,23) + (55,86,48) * light[...,None]**2
+    lacquer = (107,14,12) + (59,20,9) * light[...,None]**2
+    inset = np.minimum.reduce((x, w-x, y, h-y, (np.minimum(x,w-x)+np.minimum(y,h-y)-100)*.707))
+    plate = ink(lacquer, (22-inset)*.4, gold)
     stroke = Image.new("L", (w,h))
     draw = ImageDraw.Draw(stroke)
     for pad in (27, 48):
@@ -257,8 +264,8 @@ def emblem():
         draw.polygon([(256,cy-46),(269,cy-10),(305,cy),(269,cy+10),
                       (256,cy+46),(243,cy+10),(207,cy),(243,cy-10)],fill=255)
     mask = np.asarray(stroke.filter(ImageFilter.GaussianBlur(3)), float)/255
-    plate = ink(plate, mask, (140,53,14))
-    plate += np.clip(np.gradient(mask, axis=0)+.42*np.gradient(mask,axis=1),-.15,.15)[...,None]*840
+    plate = ink(plate, mask, gold+(8,12,14))
+    plate += np.clip(np.gradient(mask, axis=0)+.42*np.gradient(mask,axis=1),-.15,.15)[...,None]*570
     tex = Image.new("RGB", (1024,h))
     tex.paste(rgb(plate))
     for i, (base, hot) in enumerate([((133,60,14),(255,219,112)),

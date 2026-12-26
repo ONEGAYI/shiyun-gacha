@@ -32,6 +32,15 @@ class AssetContractTest {
         }
     }
 
+    @Test fun soundIsMixedFromMastersBeforePackaging() {
+        val path = "res/raw/plunge.ogg"
+        assertFalse("不能从源集读取上次混好的声轨",File("src/main",path).exists())
+        val sound = File(Original.generated,path)
+        val header = ByteArray(4)
+        sound.inputStream().use { assertEquals(4,it.read(header)) }
+        assertEquals("OggS",header.decodeToString())
+    }
+
     @Test fun realBakedMeshesDecode() {
         for ((name, vertices, tris) in listOf(Triple("assets",35416,59760), Triple("lane",82565,47035))) {
             val data = StageMesh.parse(File(dir, "$name.glb").readBytes())

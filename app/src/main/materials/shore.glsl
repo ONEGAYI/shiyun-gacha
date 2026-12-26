@@ -9,17 +9,22 @@ highp float bankOffset13(highp float h) {
 highp float bankDrift13(highp float travel) {
     highp float phase=travel-159.;
     highp float left=min(0.,phase);
-    return phase*(.111+.000225*left*left);
+    // 机位在 F180 后已经加速。横风继续用同一速度会让相邻两帧跨过整条雾脊。
+    highp float wake=max(0.,phase-10.);
+    return phase*(.034+.00017*left*left)+.0022*wake*wake;
 }
 highp vec3 bankCenter13(highp vec3 eye,highp vec3 ray,highp vec4 clock,out highp float mid) {
     highp vec3 origin=bankSpace13(eye)-vec3(0.,0.,2.25);
     highp vec3 dir=bankSpace13(ray);
     mid=min(.91*eye.y/max(.013,-ray.y),origin.z/max(.15,-dir.z));
-    return origin+mid*dir+vec3(bankDrift13(clock.z),-.011*(clock.x-184.),0.);
+    highp vec3 cut=origin+mid*dir+vec3(bankDrift13(clock.z),-.011*(clock.x-184.),0.);
+    // 瓷碗先从笼侧露出，随后穿过较高处的回卷。选景和密度同时沿弧面偏移。
+    cut.x-=.57*smoothstep(1.5,4.85,cut.y);
+    return cut;
 }
 bool street13(highp vec3 eye,highp vec3 ray,highp vec4 clock) {
-    if(clock.z<=141.) return false;
-    if(clock.z>=178.) return true;
+    if(clock.z<=136.) return false;
+    if(clock.z>=192.) return true;
     highp float mid;
     highp vec3 p=bankCenter13(eye,ray,clock,mid);
     return p.x>=bankOffset13(p.y);

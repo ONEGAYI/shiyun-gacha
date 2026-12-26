@@ -13,6 +13,7 @@ material {
         { type : sampler2d, name : cloud },
         { type : sampler2d, name : bankField },
         { type : float4, name : clock, precision : high },
+        { type : float4, name : launch, precision : high },
         { type : float4, name : airEye, precision : high },
         { type : float4, name : airStar, precision : high },
         { type : float4, name : star, precision : high },
@@ -40,6 +41,8 @@ fragment {
     #include "lens.glsl"
     #include "heaven.glsl"
     #include "meteor.glsl"
+    #include "first_light.glsl"
+    #include "condensation.glsl"
 
     void material(inout MaterialInputs m) {
         prepareMaterial(m);
@@ -52,6 +55,11 @@ fragment {
             float visible;
             vec4 air=heaven(screen,clock,visible);
             rgb=burn13(screen,clock,rgb,air,visible);
+        }
+        if(clock.x>=288. && clock.x<397.) rgb=condensation(rgb,uv,clock);
+        if(materialParams.launch.x>=0.) {
+            vec4 cloud=firstLight(uv,.45*clock.y,materialParams.launch);
+            rgb=cloud.rgb+rgb*(1.-cloud.a);
         }
         m.baseColor=vec4(rgb,1.);
     }

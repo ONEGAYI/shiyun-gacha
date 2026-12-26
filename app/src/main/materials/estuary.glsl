@@ -62,7 +62,13 @@ vec3 varnish13(highp vec2 q,highp vec3 ray,highp vec4 clock,float edge) {
     float dr=abs(r-1.19+.004*sin(angle*17.)+.004*micro);
     float ring=(1.-smoothstep(.003,.014,dr))*smoothstep(.26,.74,n.r+.06*sin(angle*32.));
     float spec=ring*(.086+1.12*bell13((angle-.41)/.56)*(.47+.83*line));
-    rgb+=vec3(.81,.378,.185)*(amber+spec);
+    // 老漆上的压痕：湖心时只读到掠射的细波，俯冲后能辨出一道道手擦的木纹。
+    vec3 wear=texture(materialParams_grain,vec2(.061,.865)*st+vec2(.11,.49)).rgb;
+    float grain=.41*(wear.g-.5)+.39*(wear.b-.5);
+    float scratched=clamp(.68+1.41*grain,.27,1.24);
+    rgb*=1.+.18*grain;
+    rgb+=vec3(.91,.493,.215)*(amber*scratched+spec);
+    rgb+=vec3(.57,.412,.23)*arch*smoothstep(.76,.963,wet.x+.48)*(.29+.55*sheen);
     if(clock.w>.25) {
         float dew=smoothstep(.808,.965,n.a)*smoothstep(.42,.63,n.r);
         rgb+=vec3(.65,.61,.447)*dew*(.21+line)*clock.w;
