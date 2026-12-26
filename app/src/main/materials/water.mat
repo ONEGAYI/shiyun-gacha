@@ -3,6 +3,7 @@ material {
     shadingModel : unlit,
     culling : none,
     parameters : [
+        { type : float, name : board },
         { type : sampler2d, name : grain },
         { type : float4, name : clock, precision : high },
         { type : float3, name : eye, precision : high },
@@ -10,6 +11,7 @@ material {
     ]
 }
 fragment {
+    #define ISLAND_BOARD materialParams.board
     #include "shore.glsl"
     #include "estuary.glsl"
     void material(inout MaterialInputs m) {
@@ -20,6 +22,7 @@ fragment {
         highp vec3 ray=normalize(p-eye);
         highp vec2 q=p.xz;
         bool street=street13(eye,ray,clock);
+        bool board=materialParams.board>.5;
         highp vec2 corner=abs(q-vec2(-.74,.14))-vec2(3.26,3.53)+.53;
         highp float edge=length(max(corner,vec2(0.)))+min(max(corner.x,corner.y),0.)-.53;
         if(street && edge>0.) discard;
@@ -30,6 +33,14 @@ fragment {
             // 水面延展不染桌沿。岛附近仍保留实景的水痕和筷尖。
             float mixLake=smoothstep(1.18,2.64,length(q))*smoothstep(.4,3.,-q.y);
             mixLake=max(mixLake,smoothstep(3.56,5.2,length(q)));
+            if(board) {
+                // 贴岛时才辨出漆面。水与漆的分界从竹笼下往外退，不掠过整幅画面。
+                float delay=2.1*clamp(length(q)-1.,0.,3.);
+                float wet=1.-smoothstep(167.+delay,178.+delay,clock.x);
+                mixLake=mix(mixLake,1.,wet);
+                // 风卷绕开碗口时，碗下的倒影已落在桌漆上；换岸只剩桌沿之外。
+                mixLake*=1.-smoothstep(179.,184.,clock.x)*(1.-smoothstep(-.50,-.12,edge));
+            }
             rgb=vec3(0.);
             if(mixLake<1.) rgb=varnish13(q,ray,clock,-1.);
             if(mixLake>0.) rgb=mix(rgb,lake13(q,ray,clock,length(p-eye)),mixLake);
@@ -44,6 +55,14 @@ fragment {
             float shards=exp(-dot(slope*slope,vec2(205.,69.)));
             float high=exp(-dot(slope,slope)*866.);
             float glow=smoothstep(102.,132.,clock.x)*(1.-smoothstep(232.,244.,clock.x));
+            if(board) {
+                // 镜面反射的入射线碰到笼壁时，止于壁面，不把星光印在背阴处。
+                highp vec3 source=materialParams.spark;
+                highp vec2 atLid=mix(q,source.xz,min(1.,1.1/max(.01,source.y)));
+                highp vec2 span=atLid-q;
+                highp float k=clamp(-dot(q,span)/max(.0001,dot(span,span)),0.,1.);
+                glow*=smoothstep(.94,1.08,length(q+k*span));
+            }
             float wet=smoothstep(.42,.78,field.b);
             rgb+=vec3(1.,.61,.215)*glow*(.19*shards+.78*high)*(.19+wet);
         }

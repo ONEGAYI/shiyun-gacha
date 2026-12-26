@@ -2,6 +2,7 @@ material {
     name : RiverBreath, vertexDomain : device, shadingModel : unlit, culling : none,
     blending : transparent, depthCulling : false, depthWrite : false,
     parameters : [
+        { type : float, name : board },
         { type : float4, name : portal, precision : high },
         { type : sampler2d, name : grain },
         { type : float4, name : time, precision : high },

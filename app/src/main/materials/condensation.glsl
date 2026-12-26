@@ -19,6 +19,14 @@ vec3 condensation(vec3 scene,highp vec2 uv,highp vec4 clock) {
     float fog=.073+.22*edge+.17*damp.r;
     fog*=1.-wiped*(.87-.31*smoothstep(.54,.62,line));
     float front=exp(-abs(trail)*.027)*(.5+.48*damp.r);
+    if(materialParams.board>.5) {
+        // 水膜先聚成一道湿边，刮过处只剩断续细线。珠光不能把两次回抓糊成一坨。
+        float threads=smoothstep(.52,.675,line)*smoothstep(.22,.59,damp.g);
+        float wake=smoothstep(2.,27.,trail)*(1.-smoothstep(94.,325.,trail));
+        fog*=.67;
+        fog+=wake*threads*.33;
+        front+=exp(-abs(trail-5.-5.*damp.g)*.19)*(.37+.81*threads);
+    }
     vec3 pearl=vec3(.995,.904,.738);
     vec3 result=mix(scene,vec3(.83,.84,.793),steam*fog*.81);
     result+=pearl*((.047+.077*damp.r)*first+steam*.13*front);

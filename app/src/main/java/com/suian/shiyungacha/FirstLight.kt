@@ -35,6 +35,9 @@ internal object FirstLight {
     }
 
     // 向下蓄一点力，再猛然推入。揭开一条缝，正式开盖留到触梁时。
+    fun aim(n:Float) = Portico.AIM - .093f*smooth(0f,5f,n) +
+        .37f*smooth(5f,13f,n) + 2.13f*smooth(10f,22f,n)
+
     fun zoom(n: Float) = 1f - .021f*smooth(0f,5f,n) + .65f*smooth(5f,24f,n)
     fun lift(n: Float) = .043f*smooth(3f,11f,n) + .025f*smooth(13f,22f,n)
 

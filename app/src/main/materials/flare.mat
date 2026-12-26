@@ -6,6 +6,7 @@ material {
     depthWrite : false,
     culling : none,
     parameters : [
+        { type : float, name : board },
         { type : sampler2d, name : plate },
         { type : sampler2d, name : zMap, precision : high },
         { type : sampler2d, name : bokeh },
@@ -37,6 +38,7 @@ material {
     ]
 }
 fragment {
+    #define ISLAND_BOARD materialParams.board
     #include "shore.glsl"
     #include "lens.glsl"
     #include "heaven.glsl"

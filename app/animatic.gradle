@@ -1,0 +1,47 @@
+// 只在预演变体中生成新摄影机、时钟和工作声轨；正式试演不依赖这些文件。
+def repo = rootProject.projectDir
+def tools = new File(repo, 'tools/animatic')
+def python = providers.environmentVariable('SHIYUN_PYTHON').getOrElse(
+    System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3')
+def assets = layout.buildDirectory.dir('generated/animatic/assets')
+def resources = layout.buildDirectory.dir('generated/animatic/res')
+def stage = layout.buildDirectory.dir('generated/shiyun/assets/stage')
+def table = new File(tools,'timing.csv')
+def shoot = tasks.register('shootAnimatic', Exec) {
+    group = 'art'
+    dependsOn tasks.named('generateStage')
+    inputs.files(new File(tools,'dive.py'), table)
+    inputs.files(stage.map { it.asFileTree.matching { include '**/*.bin' } })
+    inputs.property('python',python)
+    def dest = assets.get().dir('animatic').asFile
+    outputs.dir(dest)
+    workingDir repo
+    environment 'PYTHONUTF8', '1'
+    commandLine python, '-B', 'tools/animatic/dive.py', '--stage', stage.get().asFile,
+        '--out', new File(dest,'board.bin')
+    doFirst { dest.mkdirs() }
+    doLast { new File(dest,'timing.csv').bytes = table.bytes }
+}
+def mix = tasks.register('mixAnimatic', Exec) {
+    group = 'art'
+    inputs.files(new File(tools,'sound.py'), table, new File(repo,'tools/art/sound/mix.py'))
+    inputs.dir(new File(repo,'art/audio'))
+    inputs.properties(python:python, ffmpeg:providers.environmentVariable('FFMPEG').getOrElse('ffmpeg'))
+    def dest = resources.get().dir('raw').asFile
+    outputs.dir(dest)
+    workingDir repo
+    environment 'PYTHONUTF8', '1'
+    environment 'TMP', temporaryDir.absolutePath
+    environment 'TEMP', temporaryDir.absolutePath
+    commandLine python, '-B', 'tools/animatic/sound.py', '--out', new File(dest,'board_mix.ogg')
+    doFirst { dest.mkdirs() }
+}
+android.sourceSets.animatic.assets.srcDir(assets)
+android.sourceSets.animatic.res.srcDir(resources)
+tasks.matching { it.name == 'preAnimaticBuild' }.configureEach { dependsOn shoot, mix }
+tasks.withType(Test).configureEach {
+    if (name == 'testAnimaticUnitTest') {
+        dependsOn shoot
+        inputs.dir(assets).withPathSensitivity(PathSensitivity.RELATIVE)
+    }
+}

@@ -2,6 +2,7 @@ package com.suian.shiyungacha
 
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /** 每一行是归一化视线 (x,y,1) 与逆深度的线性式。片元依自身深度求位移，不在全屏统一拉丝。 */
 internal class Exposure {
@@ -51,8 +52,10 @@ internal class Exposure {
     }
 }
 
-/** 一条绝对时间轴。两机位在亮场中硬切，景深和动模绝不跨切点取样。 */
-internal class FilmSample(load:(String)->ByteArray) {
+/** 正式试演保留亮场切镜；分镜的摄影轨道跨过原切点，快门也连续取样。 */
+internal class FilmSample(board:ByteArray?=null,load:(String)->ByteArray) {
+    private val travel = board?.let { Rail(it,0,284,47) }
+    private val row = FloatArray(47)
     private val flight = Rail(load("rail.bin"))
     private val beams = Rail(load("shutter.bin"),0,249,4)
     private val lead = Rail(load("acting/lead.bin"),87,239,32)
@@ -78,43 +81,68 @@ internal class FilmSample(load:(String)->ByteArray) {
         if (n>=240f) {
             play.sample(n,out)
         } else {
-            flight.sample(n,out)
+            if (travel==null) flight.sample(n,out)
             lead.sample(n,leadPose)
             leadPose.copyInto(out,13)
+        }
+        // 星的位置、相机三轴、曝光两端与光圈来自同一行。演员仍取自实景的表演表。
+        if (travel!=null && n<=284f) {
+            travel.sample(n,row)
+            row.copyInto(out,0,0,13)
+            if (out===pose) {
+                row.copyInto(track,0,0,40)
+                row.copyInto(shutterStar,0,40,44)
+                row.copyInto(lens,0,44,47)
+            }
         }
     }
 
     fun at(n:Float,egg:Boolean,hero:Boolean=false,aspect:Float=.45f) {
         val frame=when {
-            !hero || n<=251f || n>=252f -> n
+            travel!=null || !hero || n<=251f || n>=252f -> n
             n<251.5f -> 251f
             else -> 252f
         }
         expose(frame,egg,hero,aspect)
     }
 
+    private fun act(n:Float,p:FloatArray,egg:Boolean,aspect:Float) {
+        reveal.pose(min(n,471f),p,egg,aspect)
+        if (travel!=null) LidAct.pose(n,p,aspect)
+    }
+
     private fun expose(n:Float,egg:Boolean,hero:Boolean,aspect:Float) {
-        flight.sample(n,track)
-        glass.sample(n,lens)
+        if (travel==null || n>284f) {
+            flight.sample(n,track)
+            glass.sample(n,lens)
+            if (n<250f) beams.sample(n,shutterStar)
+        }
         sample(n,pose)
-        if(n<250f) beams.sample(n,shutterStar)
-        val lid=n>=159f && n<=374f
-        // 原片的速度包围只到 F425；特写下能看清蛋一直滚到 F455。
+        val lid=n>=159f && (if (travel!=null) LidAct.visible(n) else n<=374f)
+        // 画底再探头时重新启用近景物体的速度包围；蛋和碟继续停在原位。
         val dish=n>=378f && n<=(if(hero) 455f else 425f)
+        val peek=lid && n>=494f
         val start=max(n-1f,when {
+            peek -> 494f
             dish -> 378f
             hero && n>=288f -> 288f
-            n>=252f -> 252f
+            travel==null && n>=252f -> 252f
             else -> 0f
         })
-        val end=min(n+1f,when { n<252f -> 251f; lid -> 374f; else -> 471f })
+        val end=when {
+            peek -> min(n+1f,542f)
+            travel!=null && lid -> min(n+1f,374f)
+            travel!=null -> n+1f
+            else -> min(n+1f,when { n<252f -> 251f; lid -> 374f; else -> 471f })
+        }
         sample(start,early)
         sample(end,late)
         if (hero) {
-            reveal.pose(start,early,egg,aspect)
-            reveal.pose(n,pose,egg,aspect)
-            reveal.pose(end,late,egg,aspect)
-            reveal.focus(n,pose,egg,lens)
+            act(start,early,egg,aspect)
+            act(n,pose,egg,aspect)
+            act(end,late,egg,aspect)
+            reveal.focus(min(n,471f),pose,egg,lens)
+            if (travel!=null) LidAct.focus(n,pose,lens)
         }
         rush=smooth(.22f,.58f,(early[1]-late[1])/(.232387312f*max(.001f,end-start)))
         val strength = lens[2]/max(.001f,end-start)
@@ -127,6 +155,7 @@ internal class FilmSample(load:(String)->ByteArray) {
         objectMotion.set(early,pose,late,strength,obj)
         // 在相机空间限定物体包围柱，避免把远处茶楼或近处桌面拖成笼盖的速度。
         val p=pose
+        val scale=if(peek) sqrt(p[33]*p[33]+p[34]*p[34]+p[35]*p[35]) else 1f
         val h=when { !lid -> 0f; hero -> 1.045f; else -> 1.084f }
         val x=p[obj+12]+h*p[obj+4]-p[0]
         val y=p[obj+13]+h*p[obj+5]-p[1]
@@ -135,11 +164,11 @@ internal class FilmSample(load:(String)->ByteArray) {
             val j=3+3*i
             val sign=if (i==2) -1f else 1f
             actor[i]=(x*p[j]+y*p[j+1]+z*p[j+2])*sign
-            plane[i]=(p[obj+4]*p[j]+p[obj+5]*p[j+1]+p[obj+6]*p[j+2])*sign
+            plane[i]=(p[obj+4]*p[j]+p[obj+5]*p[j+1]+p[obj+6]*p[j+2])*sign/scale
         }
-        actor[3]=when { lid -> 1.08f; hero -> .28f; else -> .24f }
+        actor[3]=when { lid -> 1.08f*scale; hero -> .28f; else -> .24f }
         plane[3]=when {
-            lid && hero -> .212f
+            lid && hero -> .212f*scale
             lid -> .178f
             hero -> .28f
             else -> .25f
