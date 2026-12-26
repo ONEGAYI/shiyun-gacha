@@ -1,0 +1,81 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+android {
+    namespace 'com.suian.shiyungacha'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.suian.shiyungacha.probe'
+        minSdk 28
+        targetSdk 36
+        versionCode 4
+        versionName '0.3.0'
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
+    }
+    buildTypes {
+        // 独立性能包，无调试器；不使用正式版身份与签名。
+        probe {
+            initWith release
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
+            debuggable false
+        }
+    }
+    buildFeatures { compose true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    androidResources { noCompress += ['glb','filamat','rg8','rgba','bin'] }
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('stage-materials'))
+}
+
+apply from: 'art.gradle'
+
+def filament = '1.74.1'
+def os = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+def classifier = os.startsWith('windows') ? 'windows-x86_64' : (os.contains('mac') ? 'osx-aarch_64' : 'linux-x86_64')
+configurations { materialCompiler { canBeConsumed = false } }
+dependencies {
+    implementation platform('androidx.compose:compose-bom:2025.06.01')
+    implementation 'androidx.activity:activity-compose:1.10.1'
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.9.1'
+    implementation "com.google.android.filament:filament-android:$filament"
+    materialCompiler "com.google.android.filament:matc:$filament:$classifier@exe"
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}
+
+def compiled = layout.buildDirectory.dir('stage-materials/materials')
+def stageSources = fileTree('src/main/materials') { include '**/*.mat' }
+def compileStage = tasks.register('compileStage') {
+    inputs.files(stageSources)
+    inputs.files(fileTree('src/main/materials') { include '**/*.glsl' })
+    inputs.files(configurations.materialCompiler)
+    outputs.dir(compiled)
+    doLast {
+        def folder = compiled.get().asFile
+        folder.mkdirs()
+        def binary = configurations.materialCompiler.singleFile
+        if (!os.startsWith('windows')) {
+            def execFile = new File(temporaryDir, 'matc')
+            execFile.bytes = binary.bytes
+            execFile.setExecutable(true)
+            binary = execFile
+        }
+        stageSources.each { material ->
+            project.exec {
+                executable binary
+                args '-p','mobile','-a','opengl','-o',new File(folder,material.name.replace('.mat','.filamat')),material
+            }
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn compileStage }

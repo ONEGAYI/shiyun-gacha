@@ -1,0 +1,119 @@
+material {
+    name : WaterArcade,
+    shadingModel : unlit,
+    vertexDomain : device,
+    depthWrite : false,
+    depthCulling : false,
+    culling : none,
+    parameters : [
+        { type : float4, name : portal, precision : high },
+        { type : sampler2d, name : leftBank },
+        { type : sampler2d, name : rightBank },
+        { type : sampler2d, name : grain },
+        { type : sampler2d, name : mirror },
+        { type : float4, name : lens, precision : high },
+        { type : float4, name : eye, precision : high },
+        { type : float4, name : pace, precision : high },
+        { type : float4, name : stationA },
+        { type : float4, name : stationB },
+        { type : float3, name : shadowA },
+        { type : float3, name : shadowB },
+        { type : float3, name : pigmentA },
+        { type : float3, name : pigmentB },
+        { type : float3, name : sunA },
+        { type : float3, name : sunB }
+    ]
+}
+fragment {
+    #include "portal.glsl"
+    float soft14(float a) { return exp(-a*a); }
+    vec3 horizon14(bool second,highp vec2 uv) {
+        highp vec2 t=clamp(uv,.002,.998);
+        float level=1.42+1.86*materialParams.pace.z;
+        if (second) return textureLod(materialParams_rightBank,t,level).rgb;
+        return textureLod(materialParams_leftBank,t,level).rgb;
+    }
+    float ao14(highp vec2 p,vec3 center) {
+        float x=length((p-center.xy)*vec2(1.,.963))/center.z;
+        return .47*soft14(x*.85)+.46*soft14((x-.96)*6.1);
+    }
+
+    void material(inout MaterialInputs m) {
+        prepareMaterial(m);
+        highp vec2 uv=getNormalizedViewportCoord().xy;
+        highp vec4 lens=materialParams.lens;
+        highp vec4 eye=materialParams.eye;
+        highp vec4 flow=materialParams.pace;
+        highp vec2 film=(uv-.5)/lens.xy;
+        highp vec3 ray=vec3(film.x,film.y*lens.z-lens.w,-lens.z-film.y*lens.w);
+        // 与前景实体柱心平面求交。同一条射线只取一个世界，反向拖动无剪辑状态。
+        highp float gateX=portalDistance(uv);
+        bool second=gateX>0.;
+        vec4 station=second?materialParams.stationB:materialParams.stationA;
+        vec3 pigment=second?materialParams.pigmentB:materialParams.pigmentA;
+        vec3 sun=second?materialParams.sunB:materialParams.sunA;
+        highp float time=flow.y;
+        highp float slide=station.w;
+        // 远山、岸、近水有不同的光流；从镜头最上沿到桌边取一扇向河的窗。
+        highp vec2 raw=vec2(.5+film.x*1.49, (1.-uv.y)*1.79+.02);
+        float wave=smoothstep(.65,.89,raw.y);
+        highp vec2 bg=raw;
+        bg.x-=slide*(.048+.117*smoothstep(.24,.79,raw.y));
+        bg.y+=.012*abs(slide);
+        vec4 sheet=texture(materialParams_grain,vec2(.12*bg.x+.8, .21*bg.y-time*.0026));
+        bg.xy+=wave*vec2(sheet.g-.5,sheet.b-.5)*vec2(.033,.013);
+        bg.x+=.0017*sin(.7*time+bg.y*4.)*(1.-wave);
+        vec3 rgb=horizon14(second,bg);
+        float sky=smoothstep(.32,.92,uv.y);
+        rgb=mix(rgb,vec3(.11,.184,.237),.09+.11*sky);
+        rgb*=1.-.41*sky;
+        rgb+=sun*wave*smoothstep(.645,.94,sheet.g)*.16;
+        // 真实相机射线与桌板相交。倒影来自同一台相机和实时镜面几何。
+        highp float distance=eye.x/max(.001,-ray.y);
+        highp vec2 p=vec2(distance*ray.x, eye.y+distance*ray.z);
+        highp vec2 table=vec2(p.x-flow.w,p.y);
+        if(ray.y<0. && p.y>-1.86){
+            vec4 ripple=texture(materialParams_grain,table*vec2(.26,.37));
+            vec4 wood=texture(materialParams_grain,vec2(.035,.92)*table);
+            float vein=(ripple.r-.5)*.64+(wood.b-.5)*.123+(wood.g-.5)*.24;
+            vec2 facing=table*vec2(.089,.168)+vec2(.1,.4);
+            float rough=texture(materialParams_grain,facing).b;
+            float patina=smoothstep(.32,.85,wood.r)*.104;
+            // 反光有深浅和压光纹理，离接触面越远越模糊。
+            float dist=length(p-station.xy);
+            float feather=smoothstep(.46,2.,dist);
+            highp vec2 shadeUv=uv+vec2(ripple.r-.5,wood.b-.5)*vec2(.016,.013)*(.3+feather);
+            float spread=.0022+.009*feather;
+            vec2 dir=vec2(spread,.44*spread);
+            vec3 ghost=texture(materialParams_mirror,shadeUv).rgb;
+            if (flow.z<.83) {
+                vec3 blur=.25*(texture(materialParams_mirror,shadeUv+dir).rgb+
+                            texture(materialParams_mirror,shadeUv-dir).rgb+
+                            texture(materialParams_mirror,shadeUv+vec2(-dir.x,dir.y)).rgb+
+                            texture(materialParams_mirror,shadeUv+vec2(dir.x,-dir.y)).rgb);
+                ghost=mix(ghost,blur,.64*(1.-smoothstep(.2,.83,flow.z)));
+            }
+            vec2 waterUV=vec2(.5+film.x*1.66-slide*.22+.039*vein,.86-(p.y+1.86)*.081+.063*vein);
+            vec3 env=horizon14(second,waterUV);
+            float reflection=.22+.29*soft14((p.y+1.55)*.65);
+            float flash=soft14((p.x-station.x-.91-.10*p.y+.19*vein)*7.)*
+                        (.31+1.33*smoothstep(.32,.91,rough));
+            vec3 lacquer=pigment*(.76+vein*.36+patina)+vec3(.036,.035,.036);
+            lacquer+=env*env*reflection;
+            lacquer+=sun*(flash*.42+.145*soft14((p.x-station.x+1.01)*10.)*(.2+.8*rough));
+            float rr=dist-station.z-.16-.01*vein;
+            lacquer+=sun*(.1+flash)*(.27+ripple.r*.62)*soft14(rr*90.);
+            lacquer=mix(lacquer,.23*lacquer+ghost,.23*smoothstep(.0,.5,ghost.r));
+            lacquer+=sun*smoothstep(.77,.98,ripple.a)*(.13+flash*1.37);
+            if (p.y < -1.71) {
+                float y=(p.y+1.79)*15.;
+                lacquer=vec3(.255,.125,.067)*(.95+vein*.4)+sun*(.08+.43*soft14(y*3.7))*(.77+rough);
+            }
+            float shade=ao14(p,station.xyz)+ao14(p,second?materialParams.shadowB:materialParams.shadowA);
+            rgb=lacquer*(1.-min(.87,shade))*(1.-.22*soft14(gateX*3.5));
+        }
+        float corner=dot((uv-.5)*vec2(1.05,1.14),(uv-.5)*vec2(1.05,1.14));
+        rgb*=1.-.31*corner;
+        m.baseColor=vec4(rgb,1.);
+    }
+}

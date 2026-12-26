@@ -1,0 +1,58 @@
+material {
+    name : OriginalFlight,
+    shadingModel : unlit,
+    vertexDomain : device,
+    depthCulling : false,
+    depthWrite : false,
+    culling : none,
+    parameters : [
+        { type : sampler2d, name : plate },
+        { type : sampler2d, name : zMap, precision : high },
+        { type : sampler2d, name : bokeh },
+        { type : sampler2d, name : grain },
+        { type : sampler2d, name : cloud },
+        { type : sampler2d, name : bankField },
+        { type : float4, name : clock, precision : high },
+        { type : float4, name : airEye, precision : high },
+        { type : float4, name : airStar, precision : high },
+        { type : float4, name : star, precision : high },
+        { type : float4, name : streak, precision : high },
+        { type : float4, name : optics, precision : high },
+        { type : float4, name : birth, precision : high },
+        { type : float4, name : shutterStar, precision : high },
+        { type : float4, name : lens, precision : high },
+        { type : float4, name : viewX, precision : high },
+        { type : float4, name : viewY, precision : high },
+        { type : float4, name : viewZ, precision : high },
+        { type : float4, name : moveX, precision : high },
+        { type : float4, name : moveY, precision : high },
+        { type : float4, name : moveZ, precision : high },
+        { type : float4, name : actor, precision : high },
+        { type : float4, name : cap, precision : high },
+        { type : float3, name : eye, precision : high },
+        { type : float3, name : airRight, precision : high },
+        { type : float3, name : airUp, precision : high },
+        { type : float3, name : airFront, precision : high }
+    ]
+}
+fragment {
+    #include "shore.glsl"
+    #include "lens.glsl"
+    #include "heaven.glsl"
+    #include "meteor.glsl"
+
+    void material(inout MaterialInputs m) {
+        prepareMaterial(m);
+        highp vec4 clock=materialParams.clock;
+        highp vec2 uv=getNormalizedViewportCoord().xy;
+        highp vec2 screen=vec2((uv.x-.5)*clock.y+.5,1.-uv.y);
+        vec3 rgb=vec3(0.);
+        if(clock.x>=87.) rgb=exposure13(uv,clock);
+        if(clock.x<250.) {
+            float visible;
+            vec4 air=heaven(screen,clock,visible);
+            rgb=burn13(screen,clock,rgb,air,visible);
+        }
+        m.baseColor=vec4(rgb,1.);
+    }
+}

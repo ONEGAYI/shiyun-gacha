@@ -1,0 +1,10 @@
+pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
+    repositories {
+        google { content { includeGroupByRegex 'androidx\\..*'; includeGroupByRegex 'com\\.android.*'; includeGroupByRegex 'com\\.google\\.android.*'; excludeGroup 'com.google.android.filament' } }
+        mavenCentral()
+    }
+}
+rootProject.name = 'Shiyun'
+include ':app'

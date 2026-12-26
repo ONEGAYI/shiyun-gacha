@@ -1,0 +1,90 @@
+#include "dawn.glsl"
+
+// V12 shore 的远湖。grain 的 G、B 两段空间频率取代逐像素 3D FBM。
+// 先按射线反光和消光，再做一次柔肩；雾脊、边缘余雾和流星都在镜头层处理。
+vec3 lake13(highp vec2 q,highp vec3 ray,highp vec4 clock,float dist) {
+    highp vec2 st=vec2(q.x-.17*q.y,q.y+.06*q.x);
+    highp vec2 drift=vec2(.00021,-.00045)*clock.x;
+    vec2 field=texture(materialParams_grain,st*vec2(.284,.18)+drift).gb-.5;
+    float rough=1.13*field.x+.4*field.y;
+    float fine=field.y;
+    if(clock.w>.25) {
+        highp vec2 sub=vec2(q.x+.11*q.y,q.y-.15*q.x)*vec2(.68,1.12);
+        fine+=.94*(texture(materialParams_grain,sub-drift).g-.5);
+    }
+    float r=length(q);
+    float side=ray.x-.237*ray.z;
+    float warm=bell13((side+.115*rough+.036*fine)/.123);
+    float sky=bell13((ray.y+.426+.197*rough+.071*fine)/.246);
+    float shine=smoothstep(-.23,.55,rough+.65*fine);
+    float crest=bell13((ray.y+.33+.1*rough)/.31);
+    float gold=warm*sky*(.032+.224*shine+.574*shine*shine*shine*shine);
+    gold*=smoothstep(94.,117.,clock.x)*(1.-smoothstep(-.22,.09,ray.y))*
+          smoothstep(1.24,4.8,-q.y)*(1.-smoothstep(38.,61.,dist));
+    vec3 light=vec3(.066,.096,.146)*(1.+.33*rough+.14*fine);
+    // 高处侧逆光只留碎金，波谷映深水，远天亮度单独保留。
+    float trough=bell13((ray.y+.59)/.215);
+    light*=1.-.29*trough;
+    light+=vec3(.043,.023,.011)*smoothstep(-.44,-.231,ray.y);
+    light+=vec3(1.,.482,.194)*gold;
+    light+=vec3(.024,.032,.053)*(smoothstep(-.32,.5,rough+.42*fine)*crest);
+    float wisps=dawnCloud13(ray,clock.x);
+    vec3 tint=mix(vec3(.059,.123,.193),vec3(.141,.151,.172),wisps*bell13((ray.y+.201)/.22)*1.08);
+    float air=.063+smoothstep(2.8,12.5,r)*.26+.11*smoothstep(14.,23.,dist);
+    light=mix(light,tint,air);
+    light=mix(light,horizon13(ray,wisps),smoothstep(-.241,-.07,ray.y));
+    vec3 grade=vec3(.85+.11*smoothstep(133.,184.,clock.z),.956,1.034)*.97;
+    return display13(light*grade);
+}
+
+// 实桌与岛沿共享同一层漆、窗影、笼底水痕。桌沿在湖景中不构成边界。
+vec3 varnish13(highp vec2 q,highp vec3 ray,highp vec4 clock,float edge) {
+    highp vec2 st=vec2(q.x-.165*q.y,q.y+.165*q.x);
+    vec4 n=texture(materialParams_grain,st*.171);
+    vec2 wet=texture(materialParams_grain,st*vec2(.84,.99)).gb-.5;
+    float micro=.39*(n.g-.5)+.68*wet.x+.32*wet.y;
+    float r=length(q);
+    float sheen=1.-clamp(-ray.y,0.,1.);
+    vec3 rgb=vec3(.041,.082,.101)+vec3(.046,.054,.067)*(n.r+.61*micro);
+    rgb+=vec3(.15,.143,.18)*sheen*sheen;
+    rgb+=vec3(-.021,.062,.164)*(1.-smoothstep(151.,182.,clock.z));
+    // 暖窗的虚像固定在桌后，掠射角下被表面细纹打散。
+    vec3 gap=normalize(vec3(1.34-q.x,5.,-3.78-q.y));
+    float line=bell13((ray.x-gap.x+.194*micro)/.072)*bell13((ray.z-gap.z+.145*micro)/.411);
+    float glint=smoothstep(-.19,.28,micro);
+    float amber=line*(.092+.84*glint*glint);
+    float arch=bell13((ray.x-gap.x+.15*micro)/.28);
+    float damp=smoothstep(194.,206.,clock.z);
+    rgb+=vec3(.103,.105,.136)*arch*(1.-.74*damp);
+    float room=smoothstep(253.,277.,clock.x)*(1.-smoothstep(380.,406.,clock.x));
+    rgb+=vec3(.114,.077,.054)*room*(.41+.59*arch);
+    float angle=atan(q.y,q.x);
+    float dr=abs(r-1.19+.004*sin(angle*17.)+.004*micro);
+    float ring=(1.-smoothstep(.003,.014,dr))*smoothstep(.26,.74,n.r+.06*sin(angle*32.));
+    float spec=ring*(.086+1.12*bell13((angle-.41)/.56)*(.47+.83*line));
+    rgb+=vec3(.81,.378,.185)*(amber+spec);
+    if(clock.w>.25) {
+        float dew=smoothstep(.808,.965,n.a)*smoothstep(.42,.63,n.r);
+        rgb+=vec3(.65,.61,.447)*dew*(.21+line)*clock.w;
+    }
+    rgb*=1.-.54*bell13((r-.92)/.24)-.36*bell13(length(q-vec2(-1.55,-1.07))*1.85);
+    float brass=bell13((edge+.046)/.022)*(.32+.68*max(0.,ray.x+.48));
+    vec3 strip=vec3(.213,.106,.069)+vec3(.39,.243,.136)*brass+.18*micro;
+    rgb=mix(rgb,strip,smoothstep(-.096,-.081,edge));
+    // 远景仍可见红漆筷，宽度用像素足迹抗锯齿。
+    for(int j=0;j<2;j++) {
+        highp vec2 tip=j==0 ? vec2(-.36,1.125) : vec2(-.215,1.185);
+        highp vec2 ab=q-tip;
+        vec2 dir=normalize(vec2(-1.035,1.98));
+        float len=dot(ab,dir);
+        float side=dot(ab,vec2(dir.y,-dir.x));
+        float width=.024+.014*clamp(len*.44,0.,1.);
+        float d=length(vec2(side,len-clamp(len,0.,2.21)))-width;
+        float aa=max(.0008,fwidth(d));
+        rgb*=1.-.57*bell13(d/.031);
+        vec3 red=vec3(.28,.019,.017)+vec3(.29,.089,.043)*(.41+.26*n.g+micro*.6);
+        red+=vec3(.31,.121,.067)*bell13((side-.24*width)/(.37*width));
+        rgb=mix(rgb,.84*red,1.-smoothstep(-aa,aa,d));
+    }
+    return rgb;
+}

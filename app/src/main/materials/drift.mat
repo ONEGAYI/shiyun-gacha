@@ -1,0 +1,59 @@
+material {
+    name : RainInFlight, shadingModel : unlit, vertexDomain : device,
+    depthCulling : false, depthWrite : false, culling : none,
+    blending : add, requires : [uv0], flipUV : false,
+    variables : [ mote ],
+    parameters : [
+        { type : float, name : strength },
+        { type : float4, name : lens, precision : high },
+        { type : float3, name : eye, precision : high },
+        { type : float3, name : right, precision : high },
+        { type : float3, name : up, precision : high },
+        { type : float3, name : front, precision : high },
+        { type : float4, name : viewX, precision : high },
+        { type : float4, name : viewY, precision : high },
+        { type : float4, name : viewZ, precision : high }
+    ]
+}
+vertex {
+    void materialVertex(inout MaterialVertexInputs m) {
+        // V12 的 305 个水滴静止在场景中。由相机曝光位移给每一粒算拖尾方向和近大远小。
+        highp vec4 a=materialParams.lens;
+        highp vec3 d=getPosition().xyz-materialParams.eye;
+        highp float z=dot(d,materialParams.front);
+        highp float distance=z/.232387312;
+        highp vec2 wing=m.uv0;
+        highp float size=abs(wing.y)-1.;
+        highp vec2 xy=vec2(dot(d,materialParams.right),dot(d,materialParams.up))/max(.01,z);
+        highp vec2 p=xy*a.x;
+        highp vec2 sensor=vec2(720.*a.y,1600.);
+        m.mote=vec4(0.);
+        m.worldPosition=vec4(2.,2.,0.,1.);
+        if(distance>1.2 && distance<14. && all(lessThan(abs(p),.5*sensor+50.))) {
+            highp vec4 q=vec4(xy,1.,1./z);
+            highp vec2 velocity=(vec2(dot(materialParams.viewX,q),dot(materialParams.viewY,q))-
+                           xy*dot(materialParams.viewZ,q))*a.z;
+            highp float mag=max(.0001,length(velocity));
+            highp vec2 dir=velocity/mag;
+            highp float extent=1.4+min(250.,mag)*(.6+.29*a.w);
+            highp vec2 corner=vec2(wing.x,sign(wing.y));
+            highp float width=3.05+size*size*1.32;
+            highp vec2 projected=p+dir*(extent*wing.x)+vec2(-dir.y,dir.x)*(width*corner.y);
+            float fade=smoothstep(1.2,2.8,distance)*(1.-smoothstep(8.,14.,distance));
+            float side=smoothstep(56.,300.,abs(p.x));
+            float bright=fade*(.066+.24*size*size*size)*(.47+.64*side+.95*a.w);
+            m.worldPosition=vec4(projected*2./sensor,0.,1.);
+            m.mote=vec4(corner,bright*materialParams.strength,size);
+        }
+    }
+}
+fragment {
+    void material(inout MaterialInputs m) {
+        prepareMaterial(m);
+        vec4 v=variable_mote;
+        float along=exp(-2.34*(v.x-.065)*(v.x-.065));
+        float pulse=exp(-5.2*v.y*v.y)*along*(1.-smoothstep(.73,1.,abs(v.x)));
+        vec3 tint=v.w>.52 ? vec3(1.,.82,.6) : vec3(.57,.79,1.);
+        m.baseColor=vec4(tint*(v.z*pulse),0.);
+    }
+}

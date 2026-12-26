@@ -1,0 +1,10 @@
+material {
+    name : MirrorVoid, shadingModel : unlit, vertexDomain : device,
+    depthWrite : false, depthCulling : false, culling : none
+}
+fragment {
+    void material(inout MaterialInputs m) {
+        prepareMaterial(m);
+        m.baseColor=vec4(0.,0.,0.,1.);
+    }
+}

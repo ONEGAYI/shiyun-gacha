@@ -1,0 +1,38 @@
+material {
+    name : IslandLake,
+    shadingModel : unlit,
+    culling : none,
+    parameters : [
+        { type : sampler2d, name : grain },
+        { type : float4, name : clock, precision : high },
+        { type : float3, name : eye, precision : high }
+    ]
+}
+fragment {
+    #include "shore.glsl"
+    #include "estuary.glsl"
+    void material(inout MaterialInputs m) {
+        prepareMaterial(m);
+        highp vec4 clock=materialParams.clock;
+        highp vec3 p=getUserWorldPosition();
+        highp vec3 eye=materialParams.eye;
+        highp vec3 ray=normalize(p-eye);
+        highp vec2 q=p.xz;
+        bool street=street13(eye,ray,clock);
+        highp vec2 corner=abs(q-vec2(-.74,.14))-vec2(3.26,3.53)+.53;
+        highp float edge=length(max(corner,vec2(0.)))+min(max(corner.x,corner.y),0.)-.53;
+        if(street && edge>0.) discard;
+        vec3 rgb;
+        if(street) {
+            rgb=varnish13(q,ray,clock,edge);
+        } else {
+            // 水面延展不染桌沿。岛附近仍保留实景的水痕和筷尖。
+            float mixLake=smoothstep(1.18,2.64,length(q))*smoothstep(.4,3.,-q.y);
+            mixLake=max(mixLake,smoothstep(3.56,5.2,length(q)));
+            rgb=vec3(0.);
+            if(mixLake<1.) rgb=varnish13(q,ray,clock,-1.);
+            if(mixLake>0.) rgb=mix(rgb,lake13(q,ray,clock,length(p-eye)),mixLake);
+        }
+        m.baseColor=vec4(clamp(rgb,0.,1.),1.);
+    }
+}

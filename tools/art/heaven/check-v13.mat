@@ -1,0 +1,30 @@
+material {
+    name : CloudProbe,
+    shadingModel : unlit,
+    vertexDomain : device,
+    blending : transparent,
+    parameters : [
+        { type : sampler2d, name : bankField },
+        { type : float3, name : eye, precision : high },
+        { type : sampler2d, name : cloud },
+        { type : sampler2d, name : grain },
+        { type : float4, name : clock, precision : high },
+        { type : float4, name : airStar, precision : high },
+        { type : float4, name : airEye, precision : high },
+        { type : float3, name : airFront, precision : high },
+        { type : float3, name : airRight, precision : high },
+        { type : float3, name : airUp, precision : high }
+    ]
+}
+fragment {
+    #include "../../../app/src/main/materials/shore.glsl"
+    #include "../../../app/src/main/materials/heaven.glsl"
+    void material(inout MaterialInputs m) {
+        prepareMaterial(m);
+        float visibility;
+        highp vec2 uv=getNormalizedViewportCoord().xy;
+        highp vec2 screen=vec2((uv.x-.5)*materialParams.clock.y+.5,1.-uv.y);
+        vec4 base=heaven(screen,materialParams.clock,visibility);
+        m.baseColor=base*visibility;
+    }
+}

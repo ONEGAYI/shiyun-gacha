@@ -1,0 +1,123 @@
+import org.gradle.api.file.FileSystemOperations
+import org.gradle.process.ExecOperations
+
+// 每组只写自己的目录。全部成功后才把运行时文件同步到 Android 的两个生成源集。
+interface ArtServices {
+    @Inject ExecOperations getExec()
+    @Inject FileSystemOperations getFiles()
+}
+def ops = objects.newInstance(ArtServices)
+def repo = rootProject.projectDir
+def tools = new File(repo, 'tools/art')
+def sources = new File(repo, 'art')
+def generated = layout.buildDirectory.dir('generated/shiyun')
+def parts = []
+def tool = { key, fallback -> providers.environmentVariable(key).getOrElse(fallback) }
+def python = tool('SHIYUN_PYTHON', System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3')
+def blender = tool('BLENDER', 'blender')
+def compiler = tool('CXX', 'g++')
+def magick = tool('MAGICK', 'magick')
+
+// Android Studio、gradlew 和一键脚本共用此图；文档或 Kotlin 变化不触发 Blender。
+def scripts = { String dir ->
+    fileTree(new File(tools, dir)) {
+        include '**/*.py', '**/*.cpp', '**/*.hpp', '**/*.cuh', '**/*.json'
+    }
+}
+def part = { String name, List sourceFiles, Map commands, Closure recipe ->
+    def product = layout.buildDirectory.dir("art-parts/${name}")
+    def registration = tasks.register(name) {
+        group = 'art'
+        inputs.files(sourceFiles).withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.properties(commands)
+        outputs.dir(product)
+        doLast {
+            def dst = product.get().asFile
+            def work = temporaryDir
+            ops.files.delete { delete(dst, work) }
+            def stage = new File(dst, 'assets/stage')
+            def res = new File(dst, 'res')
+            [work, stage, res].each { it.mkdirs() }
+            def run = { Object... command ->
+                logger.lifecycle("  · " + command.findAll { it.toString().endsWith('.py') || it.toString().endsWith('.cpp') }
+                        .collect { new File(it.toString()).name }.join(' ') + "  [${new File(command[0].toString()).name}]")
+                ops.exec.exec {
+                    workingDir repo
+                    environment 'SHIYUN_STAGE', stage.absolutePath
+                    environment 'SHIYUN_RES', res.absolutePath
+                    environment 'SHIYUN_WORK', work.absolutePath
+                    environment 'PYTHONDONTWRITEBYTECODE', '1'
+                    environment 'PYTHONUTF8', '1'
+                    environment 'PYTHONIOENCODING', 'utf-8'
+                    environment 'OPENBLAS_NUM_THREADS', '1'
+                    environment 'TMP', work.absolutePath
+                    environment 'TEMP', work.absolutePath
+                    environment 'TMPDIR', work.absolutePath
+                    commandLine command.toList()
+                }
+            }
+            recipe(run, stage, work)
+            ops.files.delete { delete(work) }
+        }
+    }
+    parts << registration
+}
+
+def scene = new File(sources, 'scene/scene.blend')
+def flight = new File(sources, 'scene/flight.json')
+part('bakeScene', [scene, flight, scripts('assets'), scripts('players'), scripts('lane'),
+                   scripts('optics')], [python:python, blender:blender]) { run, stage, work ->
+    def shoot = { String path, List extra = [] ->
+        run(blender, '-b', '--factory-startup', '-noaudio', '--disable-autoexec', scene,
+            '--python-exit-code', '1', '-t', '4', '-P', new File(tools, path), *extra)
+    }
+    shoot('assets/bake.py')
+    run(python, '-B', 'tools/art/assets/atlas.py')
+    shoot('assets/export.py')
+    shoot('players/sample.py', ['--', '--geometry'])
+    shoot('players/bake.py')
+    run(python, '-B', 'tools/art/players/export.py')
+    shoot('lane/bake.py')
+    shoot('optics/aperture.py')
+    shoot('optics/lettering.py')
+}
+
+part('bakeMotion', [flight, new File(repo, 'tools/bake_stage.py'), scripts('motion')],
+     [python:python]) { run, stage, work ->
+    run(python, '-B', 'tools/bake_stage.py')
+}
+
+part('bakeClouds', [scripts('heaven')], [python:python, cxx:compiler]) { run, stage, work ->
+    def exe = new File(work, 'cloud.exe')
+    run(compiler, '-O3', '-std=c++17', '-fopenmp', 'tools/art/heaven/cloud.cpp', '-o', exe)
+    run(exe, new File(stage, 'cloud.rgba'))
+    run(python, '-B', 'tools/art/heaven/bank.py')
+}
+
+part('bakePorcelain', [scripts('porcelain')], [python:python]) { run, stage, work ->
+    run(python, '-B', 'tools/art/porcelain/market.py')
+}
+
+part('bakeIllustrations', [scripts('illustrations'), new File(sources, 'illustrations')],
+     [python:python, magick:magick]) { run, stage, work ->
+    run(python, '-B', 'tools/art/illustrations/bake.py')
+}
+
+def generate = tasks.register('generateStage', Sync) {
+    group = 'art'
+    description = '从原始场景、原画和脚本生成舞台模型、纹理、镜头与界面图。'
+    from(parts)
+    from(new File(sources, 'market/stalls.json')) { into 'assets/stage/market' }
+    into generated
+    includeEmptyDirs = false
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+}
+
+android.sourceSets.main.assets.srcDir(generated.map { it.dir('assets') })
+android.sourceSets.main.res.srcDir(generated.map { it.dir('res') })
+tasks.named('preBuild').configure { dependsOn generate }
+tasks.withType(Test).configureEach {
+    dependsOn generate
+    inputs.dir(generated).withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty 'shiyun.generated', generated.get().asFile.absolutePath
+}

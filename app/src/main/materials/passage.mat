@@ -1,0 +1,61 @@
+material {
+    name : Passage,
+    shadingModel : unlit,
+    culling : none,
+    requires : [uv0],
+    flipUV : false,
+    parameters : [
+        { type : sampler2d, name : grain },
+        { type : float, name : time }
+    ]
+}
+fragment {
+    float line14(float x) { return exp(-x*x); }
+
+    void material(inout MaterialInputs m) {
+        prepareMaterial(m);
+        highp vec2 coord=getUV0();
+        highp vec3 p=getUserWorldPosition();
+        float u=coord.x;
+        float v=(fract(coord.y)-.05)/.90;
+        vec3 n=normalize(cross(dFdx(p),dFdy(p)));
+        vec4 g=texture(materialParams_grain,vec2(u*3.8,v*.71));
+        float L=.12+.88*clamp(.78*n.z+.46*n.x+.32*n.y,0.,1.);
+        float highlight=line14((n.x-.36)*4.);
+        float dent=.8+.2*g.g;
+        vec3 gold=vec3(1.,.69,.31)*(.31+L*.53+highlight*.46)*dent;
+        vec3 color;
+        if(coord.y<1.0){
+            float fibre=sin(u*245.+g.r*11.+v*3.)*.043;
+            color=vec3(.41,.14,.07)*(.23+.66*L+fibre+g.r*.126);
+            color+=highlight*vec3(.22,.122,.05)*(.32+.68*g.g)+vec3(.09,.037,.03);
+            color=mix(color,gold,.42*line14((abs(u-.5)-.128)*280.));
+        } else if (coord.y<2.) {
+            color=gold*(.65+.32*cos((v-.5)*11.))+.19*line14((v-.74)*18.);
+        } else if(coord.y<3.) {
+            float lit=.56+.38*max(0.,n.z)+.08*sin(materialParams.time*1.7);
+            float span=sin(v*3.14159);
+            float slat=pow(abs(cos(u*62.83185)),26.);
+            float line=pow(abs(cos(v*56.55)),14.);
+            color=mix(vec3(.67,.052,.026),vec3(1.19,.533,.115),
+                pow(max(0.,span)*lit,1.47));
+            color*=vec3(.98,.94,.93)*(.96+.13*g.g-.23*slat-.067*line);
+            // 描金团花：灯身无文字，换到任何一个摊位都能复用。
+            vec2 q=vec2((u-.5)*8.2,(v-.5)*3.55);
+            float r=length(q);
+            float petal=cos(5.*atan(q.y,q.x)+1.57);
+            float paint=line14((r-.58)*24.)+.86*line14((r-.52)*34.);
+            paint+=line14((r-.291-.103*petal)*20.)+line14((r-.127)*29.);
+            color=mix(color,vec3(1.,.86,.42),min(1.,paint)*.79);
+        } else if(coord.y<4.) {
+            color=vec3(.86,.116,.036)*(.32+.64*L+.14*sin(111.*u)+.08*g.b);
+        } else {
+            vec2 d=vec2((u-.5)*3.9,(v-.5)*1.57);
+            float t=abs(d.x)+abs(d.y);
+            float seal=line14((t-.416)*80.)+.65*line14((t-.472)*70.);
+            float motif=length(d*vec2(1.,.94))-.2-.045*cos(6.*atan(d.y,d.x));
+            color=mix(vec3(.145,.068,.043),gold,clamp(seal+line14(motif*78.),0.,1.));
+        }
+        m.baseColor=vec4(color,1.);
+    }
+}

@@ -7,3 +7,37 @@ Desktop.ini
 .env
 .env.*
 !.env.example
+
+# Android 本地配置与构建输出
+.gradle/
+.kotlin/
+**/build/
+local.properties
+.idea/
+*.iml
+*.jks
+*.keystore
+__pycache__/
+*.pyc
+
+# 本地试演复建日志
+/probe-build.log
+/bake-stage.log
+/lane.log
+
+# 从 art/ 和 tools/art/ 生成的内容只能出现在 build/ 下
+*.apk
+*.aab
+*.apks
+*.filamat
+*.blend[0-9]*
+*.npz
+*.glb
+*.rgba
+*.bin
+/app/src/main/assets/stage/
+/app/src/main/res/drawable-nodpi/*.webp
+*.log
+*.pftrace
+*.webm
+*.mp4

@@ -1,0 +1,73 @@
+material {
+    name : SteamerBreath, shadingModel : unlit,
+    culling : none, blending : transparent, depthWrite : false,
+    parameters : [
+        { type : sampler2d, name : grain },
+        { type : float4, name : clock, precision : high },
+        { type : float, name : row }
+    ]
+}
+fragment {
+    // 在四个实景深度上积分汽团。粗层控制外轮廓，卷边跟随上升气流，不跟镜头走。
+    void material(inout MaterialInputs m) {
+        prepareMaterial(m);
+        highp vec4 c=materialParams.clock;
+        highp float n=min(c.x,471.);
+        float row=materialParams.row;
+        float front=step(1.5,row);
+        float release=smoothstep(253.,272.,n);
+        float clear=smoothstep(384.,390.,n);
+        float settle=smoothstep(388.,427.,n);
+        float curtain=1.-smoothstep(388.,410.,n);
+        highp vec2 p=getUserWorldPosition().xy-vec2(0.,.88);
+        if(n<253. || p.y>1.86 || abs(p.x)>1.48 || (row>2.5 && n>410.)) {
+            m.baseColor=vec4(0.);
+            return;
+        }
+        highp float t=min(c.y,7.85);
+        highp vec2 uv=vec2(p.x,p.y-t*.29)+vec2(.71,-.38)*row;
+        vec2 low=textureLod(materialParams_grain,uv*vec2(.57,.46),.75).rg;
+        vec2 swirl=textureLod(materialParams_grain,uv*vec2(.39,.31)+vec2(.28,t*.05),1.).rg;
+        vec2 bend=(vec2(low.r,swirl.r)-.44)*.54;
+        bend+=.074*(vec2(low.g,swirl.g)-.5);
+        highp vec2 curl=uv+vec2(bend.y,-bend.x);
+        vec2 wisps=textureLod(materialParams_grain,curl*vec2(.92,.46),.72).rg;
+        if(c.w>.1) {
+            vec2 fine=textureLod(materialParams_grain,curl*vec2(1.91,1.36),.9).rg;
+            bend+=.103*c.w*(fine-.47);
+        }
+        bend+=.18*(wisps-.46);
+        float y=p.y;
+        vec2 q=p+bend*mix(.87,.43,settle);
+        q.x+=.047*sin(4.6*y-1.27*t+row);
+        // 起初是连成一片的浓汽。腾空时前帘向两边散开，后排留下题字的浅底。
+        float part=clear*(1.-smoothstep(402.,419.,n));
+        float rearWidth=.971+.20*settle-.132*part;
+        float width=mix(rearWidth,.76,front);
+        float dome=1.273-.202*front-.29*settle-.137*part-.18*q.x*q.x;
+        dome+=.075*cos(9.*q.x+2.*row+.57*t)*(1.-settle);
+        float height=(.28+.72*release)*dome;
+        float distance=max(abs(q.x)-width,q.y-height);
+        float softness=.17+.059*settle;
+        float shape=1.-smoothstep(-softness,softness,distance);
+        // 放气时汽团下沿离开竹篦；蛋跃起时前两排向外卷，露出盘沿。
+        float vent=smoothstep(264.,276.,n)*(1.-smoothstep(278.,287.,n));
+        float parting=smoothstep(377.,390.,n)*(1.-smoothstep(394.,403.,n));
+        float side=smoothstep(.07,.48,abs(q.x));
+        float lift=front*(.24*vent+.36*parting*max(side,clear));
+        float pad=smoothstep(-.03+lift,.14+lift,y+.2*bend.y);
+        shape*=1.-(.33*vent+.55*parting)*front*(1.-smoothstep(.24,.63,y));
+        shape*=1.-side*(.34*vent+.44*parting)*(1.-smoothstep(.15,.64,y));
+        float channel=smoothstep(.11,.62,y)+.08;
+        float parted=smoothstep(.39,.69,abs(q.x)+.11*wisps.r);
+        float slide=mix(1.,(1.-channel)*(1.-settle)+parted*curtain,clear);
+        float density=shape*mix(.88,.744,front)*pad;
+        density*=mix(1.,max(.0,slide),front);
+        density*=1.-.23*part;
+        density*=1.-settle*(.065+.19*step(.5,row));
+        float alpha=clamp(density*(.19+.84*release)*(.80+.48*wisps.r),0.,.96);
+        vec3 color=vec3(.807,.801,.787)+.047*(swirl.r-.45)+.026*(wisps.r-.44);
+        color+=vec3(.032,.019,.01)*(1.-release);
+        m.baseColor=vec4(color*alpha,alpha);
+    }
+}

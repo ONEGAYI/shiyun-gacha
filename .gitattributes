@@ -1,0 +1,15 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+gradlew text eol=lf
+*.py text eol=lf
+*.cpp text eol=lf
+*.hpp text eol=lf
+*.mat text eol=lf
+*.glsl text eol=lf
+*.blend binary
+*.png binary
+*.ogg binary
+*.jar binary
+# 这份手写配置直接入包，保留原有换行字节。
+art/market/stalls.json -text diff whitespace=cr-at-eol

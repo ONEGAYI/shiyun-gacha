@@ -1,0 +1,36 @@
+material {
+    name : MorningSky,
+    shadingModel : unlit,
+    vertexDomain : device,
+    depthWrite : false,
+    depthCulling : false,
+    culling : none,
+    parameters : [
+        { type : sampler2d, name : grain },
+        { type : float4, name : clock, precision : high }
+    ]
+}
+fragment {
+    #include "dawn.glsl"
+    void material(inout MaterialInputs m) {
+        prepareMaterial(m);
+        highp vec2 ndc=2.*getNormalizedViewportCoord().xy-1.;
+        highp vec3 dir=(getViewFromClipMatrix()*vec4(ndc,0.,1.)).xyz;
+        highp vec3 ray=normalize(mat3(getWorldFromViewMatrix())*dir);
+        highp vec4 clock=materialParams.clock;
+        float cloud=dawnCloud13(ray,clock.x);
+        vec3 rgb=display13(horizon13(ray,cloud)*vec3(.825,.927,1.003));
+        if(clock.z>141.) {
+            // 进入巷口后远景变暖。天际线以下是拱桥后方的远巷阴影。
+            vec3 sky=mix(vec3(.32,.326,.409),vec3(.48,.498,.588),smoothstep(.02,.26,ray.y));
+            sky+=vec3(.27,.112,.033)*cloud;
+            float open=step(252.,clock.x);
+            sky*=.9-.21*smoothstep(238.,251.,clock.x)*(1.-open);
+            sky+=vec3(.082,.041,.027)*(1.-smoothstep(238.,250.,clock.x));
+            sky+=vec3(.12,.126,.143)*open*(.58+.42*smoothstep(252.,275.,clock.x));
+            sky=mix(vec3(.219,.255,.331),sky,smoothstep(-.3,.06,ray.y));
+            rgb=mix(rgb,sky,smoothstep(153.,185.,clock.z));
+        }
+        m.baseColor=vec4(rgb,1.);
+    }
+}

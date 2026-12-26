@@ -1,0 +1,107 @@
+{
+  "BREAKFAST": {
+    "hero": "assets",
+    "sides": "market/atbreakfast",
+    "horizon": "bridge",
+    "scale": 1,
+    "offset": 0.078,
+    "yaw": -6,
+    "baseRadius": 0.97,
+    "plume": [
+      -0.07,
+      1.135,
+      0.64
+    ],
+    "pigment": [
+      0.045,
+      0.137,
+      0.151
+    ],
+    "light": [
+      1.05,
+      0.992,
+      0.915
+    ],
+    "accent": [
+      1,
+      0.651,
+      0.29
+    ],
+    "sideShadow": [
+      -1.21,
+      -0.82,
+      0.19
+    ],
+    "steamDepth": -0.37
+  },
+  "LUNCH": {
+    "hero": "market/noon",
+    "sides": "market/atlunch",
+    "horizon": "willow",
+    "scale": 1.04,
+    "offset": 0.015,
+    "yaw": 2,
+    "baseRadius": 0.45,
+    "plume": [
+      -0.115,
+      0.817,
+      0.815
+    ],
+    "pigment": [
+      0.038,
+      0.185,
+      0.174
+    ],
+    "light": [
+      1.016,
+      1.036,
+      0.97
+    ],
+    "accent": [
+      0.9,
+      1,
+      0.59
+    ],
+    "sideShadow": [
+      0.73,
+      1.03,
+      0.12
+    ],
+    "steamDepth": -0.03
+  },
+  "DINNER": {
+    "hero": "market/night",
+    "sides": "market/atdinner",
+    "horizon": "festival",
+    "scale": 1.05,
+    "offset": -0.034,
+    "yaw": -6,
+    "baseRadius": 0.565,
+    "plume": [
+      0,
+      0.815,
+      0.68
+    ],
+    "pigment": [
+      0.17,
+      0.052,
+      0.039
+    ],
+    "light": [
+      1.135,
+      0.925,
+      0.848
+    ],
+    "accent": [
+      1,
+      0.322,
+      0.11
+    ],
+    "sideShadow": [
+      -1.21,
+      -0.72,
+      0.19
+    ],
+    "steamDepth": 0.69
+  }
+}

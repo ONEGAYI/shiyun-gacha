@@ -1,0 +1,38 @@
+material {
+    name : Dinnerware,
+    shadingModel : unlit,
+    culling : none,
+    requires : [uv0],
+    flipUV : false,
+    parameters : [
+        { type : float4, name : portal, precision : high },
+        { type : sampler2d, name : atlas },
+        { type : float3, name : light },
+        { type : float3, name : amber },
+        { type : float, name : side },
+        { type : float, name : pulse }
+    ]
+}
+fragment {
+    #include "portal.glsl"
+    void material(inout MaterialInputs m) {
+        prepareMaterial(m);
+        vec3 col=texture(materialParams_atlas,getUV0()).rgb;
+        highp vec3 p=getUserWorldPosition();
+        vec3 normal=normalize(cross(dFdx(p),dFdy(p)));
+
+        if (portalDistance(getNormalizedViewportCoord().xy)*materialParams.side < 0.) discard;
+        vec3 v=normalize(vec3(0.,2.45,4.5)-p);
+        vec3 h=normalize(normalize(vec3(.65,.69,-.61))+v);
+        float glint=pow(max(dot(normal,h),0.),30.);
+        float rim=pow(clamp(1.-dot(normal,v),0.,1.),2.6);
+        float warm=.48+.26*normal.x+.17*normal.y;
+        float softness=.97+.049*normal.y+.038*normal.x;
+        col*=materialParams.light*softness;
+        col+=materialParams.amber*(glint*.172+.275*warm*rim+.065*max(.0,dot(vec3(.71,.84,0.),normal)))*
+            (.97+.1*materialParams.pulse);
+        col*=.88+.12*smoothstep(.0,.22,abs(p.y));
+        col-=max(vec3(0.),col-.81)*.31;
+        m.baseColor=vec4(col,1.);
+    }
+}

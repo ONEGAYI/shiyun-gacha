@@ -1,0 +1,47 @@
+material {
+    name : RiverBreath, vertexDomain : device, shadingModel : unlit, culling : none,
+    blending : transparent, depthCulling : false, depthWrite : false,
+    parameters : [
+        { type : float4, name : portal, precision : high },
+        { type : sampler2d, name : grain },
+        { type : float4, name : time, precision : high },
+        { type : float4, name : plumeA },
+        { type : float4, name : plumeB },
+        { type : float4, name : lamp }
+    ]
+}
+fragment {
+    #include "portal.glsl"
+    #include "steam.glsl"
+    float vapour14(highp vec2 uv,vec4 source,float t,float d) {
+        if(source.z<.01) return 0.;
+        vec2 p=(uv-source.xy)/source.z;
+        p.y/=materialParams.time.y;
+        if (abs(p.x)>1.43 || p.y>1.61 || p.y<-.16) return 0.;
+        return source.w*wisp14(p,t,d);
+    }
+    void material(inout MaterialInputs m) {
+        prepareMaterial(m);
+        highp vec2 uv=getNormalizedViewportCoord().xy;
+        highp vec4 t=materialParams.time;
+        vec4 lamp=materialParams.lamp;
+        float across=portalDistance(uv);
+        float pass=smoothstep(.092,.27,abs(across));
+        vec4 plume=across>0.?materialParams.plumeB:materialParams.plumeA;
+        float fog=.59*pass*vapour14(uv,plume,t.x,t.z);
+        float lift=vapour14(uv-vec2(.064,.011),plume,t.x*1.19+1.32,t.z);
+        fog+=.23*pass*lift;
+        vec3 light=vec3(.97,.93,.845);
+        vec2 q=(uv-lamp.xy)*vec2(1.,1./t.y);
+        float nearLamp=lamp.z*exp(-dot(q,q)*45.);
+        float warm=lamp.z*exp(-dot(q,q)*10.);
+        highp vec2 cell=vec2((uv.x+t.x*.013+.073*sin(t.x*.25+uv.y*7.))*8.,(uv.y-t.x*.027)*17.);
+        vec3 seed=textureLod(materialParams_grain,(floor(cell)+.5)/512.,0.).rgb;
+        vec2 b=(fract(cell)-.5)+(seed.xy-.5)*.76;
+        float dust=smoothstep(.665,.78,seed.b)*exp(-280.*dot(b,b))*
+            (.41+.59*sin(t.x*(.88+seed.y)+seed.x*14.))*smoothstep(.34,.63,uv.y);
+        float alpha=clamp(fog+.08*warm+.097*nearLamp+.4*max(.0,dust),0.,.85);
+        vec3 color=light*fog+vec3(1.,.421,.096)*(.15*warm+.24*nearLamp+.89*max(.0,dust));
+        m.baseColor=vec4(color,alpha);
+    }
+}
