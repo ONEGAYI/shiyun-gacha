@@ -10,7 +10,7 @@ material {
     parameters : [
         { type : float, name : part },
         { type : float4, name : shot, precision : high },
-        { type : float3, name : lift },
+        { type : float3, name : origin, precision : high },
         { type : sampler2d, name : grain }
     ]
 }
@@ -20,7 +20,7 @@ vertex {
         highp vec2 q=(fract(uv)-.5)/.49;
         highp vec3 g=vec3(q.x,1.-abs(q.x)-abs(q.y),q.y);
         if(g.y<0.) g.xz=sign(g.xz)*(1.-abs(g.zx));
-        g.y/=length(getWorldFromModelMatrix()[1].xyz);
+        g.y*=length(getWorldFromModelMatrix()[0].xyz)/length(getWorldFromModelMatrix()[1].xyz);
         m.local=getPosition();
         m.surface=vec4(normalize(g),floor(uv.x)/32.);
     }
@@ -29,18 +29,19 @@ fragment {
     float bell(highp float x) { return exp(-x*x); }
 
     float contact(vec2 p,float lift) {
-        float h=lift*7.;
+        float h=clamp(lift*7.,0.,1.);
         float foot=1.-smoothstep(.109,.169+h*.038,length(p));
         float penumbra=length((p-vec2(.053,-.014)*(1.+h))*vec2(4.,5.1));
         return .63*foot*(1.-h)+.37*bell(penumbra)*(1.-.55*h);
     }
 
     vec4 shadow(vec2 p) {
-        vec3 lift=materialParams.lift;
+        vec3 lift=vec3(materialParams.origin.y);
         float a=contact(p-vec2(-.043,.209),lift.x);
         float b=contact(p-vec2(-.161,-.145),lift.y);
         float c=contact(p-vec2(.204,-.065),lift.z);
         float opacity=.92*(1.-(1.-a)*(1.-b)*(1.-c))*(1.-smoothstep(.38,.45,length(p)));
+        opacity*=1.-smoothstep(.02,.36,lift.x);
         return vec4(vec3(.23,.125,.092)*opacity,opacity);
     }
 
@@ -188,12 +189,12 @@ fragment {
         vec3 g=normalize(variable_surface.xyz);
         float part=materialParams.part;
         if(part<.5) {
-            m.baseColor=shadow(p.xz);
+            m.baseColor=shadow(variable_local.xz);
         } else {
             vec3 color;
-            if(part<1.5) color=dough(p,g,v,variable_surface.w);
-            else if(part<2.5) color=porcelain(p,g,v);
-            else if(part<3.5) color=custard(p.xz,g,v);
+            if(part<1.5) color=dough(p-vec3(materialParams.origin.x,0.,materialParams.origin.z),g,v,variable_surface.w);
+            else if(part<2.5) color=porcelain(variable_local.xyz,g,v);
+            else if(part<3.5) color=custard(variable_local.xz,g,v);
             else color=pork(g,v);
             m.baseColor=vec4(clamp(color,0.,1.),1.);
         }

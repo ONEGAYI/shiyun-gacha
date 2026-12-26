@@ -3,68 +3,63 @@ package com.suian.shiyungacha
 import com.google.android.filament.MaterialInstance
 import com.google.android.filament.Scene
 
-/** 仅在相应分镜构造。网格一次上传，重播与拖帧只改矩阵和光照参数。 */
-internal class SpecialDish(gpu:Gpu,scene:Scene,cut:Int) {
-    private class Piece(val node:Node,val paint:MaterialInstance) {
-        private val model=FloatArray(16).apply { this[0]=1f;this[10]=1f;this[15]=1f }
+/** 不单独排戏。食物由共同的青花碟承托，组件的坐标均相对碟心。 */
+internal class SpecialDish(gpu:Gpu,scene:Scene,dish:DishReveal) {
+    private class Piece(val node:Node,val paint:MaterialInstance,
+                        val dx:Float,val dy:Float,val dz:Float,scale:Float,val onPlate:Boolean) {
+        private val model=FloatArray(16).apply { this[0]=scale;this[5]=scale;this[10]=scale;this[15]=1f }
 
-        fun place(x:Float,y:Float,z:Float,height:Float=1f) {
-            model[5]=height
-            model[12]=x
-            model[13]=y
-            model[14]=z
+        fun place(pose:DishPose) {
+            model[12]=pose.x+dx
+            model[13]=pose.floor+dy+(if(onPlate) 0f else pose.lift)
+            model[14]=pose.z+dz
             node.move(model)
+            paint.setParameter("origin",pose.x,pose.lift,pose.z)
         }
     }
 
-    private val steamingBowl=cut==3
     private val pose=DishPose()
     private val pieces=ArrayList<Piece>(4)
-    private val shadow:Piece?
+    val lift get()=pose.lift
+    // 0：已有独立包底阴影；2：在共享瓷碟上画碗底影。
+    val plateShadow=if (dish==DishReveal.BUNS) 0f else 2f
 
     init {
-        fun piece(mesh:DishMesh,part:Float):Piece {
+        fun piece(mesh:DishMesh,part:Float,x:Float=0f,y:Float=0f,z:Float=0f,scale:Float=1f) {
             val paint=gpu.instance("special")
             paint.setParameter("part",part)
             paint.setParameter("grain",gpu.grain,gpu.tiled)
             val shape=gpu.shape(mesh.xyz,mesh.indices,mesh.uv)
-            // 碗和肉末先写深度。前排蒸汽再覆盖碗口，后排仍由深度挡在碗后。
-            val order=if (steamingBowl) 3 else if (part==0f) 5 else 6
-            return Piece(gpu.node(scene,shape,paint,order,false),paint)
-                .also { pieces.add(it) }
+            val shadow=part==0f
+            val node=gpu.node(scene,shape,paint,if(shadow) 3 else 4,false)
+            pieces.add(Piece(node,paint,x,y,z,scale,shadow))
         }
-        require(cut==2 || cut==3)
-        if(cut==2) {
-            for(i in DishMesh.buns.indices) piece(DishMesh.bun(i),1f)
-            shadow=piece(DishMesh.shadow(),0f)
-            // 略抬离青花釉面，以免共面闪烁。
-            shadow.place(0f,.8946f,0f)
-        } else {
-            piece(DishMesh.bowl(),2f).place(0f,0f,0f)
-            piece(DishMesh.egg(),3f).place(0f,0f,0f)
-            piece(DishMesh.mince(),4f).place(0f,1.105f,0f)
-            shadow=null
+        when (dish) {
+            DishReveal.TEA_EGG -> error("茶叶蛋由原场景模型绘制")
+            DishReveal.BUNS -> {
+                for((i,center) in DishMesh.buns.withIndex()) {
+                    piece(DishMesh.bun(i),1f,x=center.x,z=center.z)
+                }
+                piece(DishMesh.shadow(),0f,y=.0006f)
+            }
+            DishReveal.CUSTARD -> {
+                // 碗足在原网格 y=.860，肉末以蛋面 y=1.105 为零。保留右后碟沿供筷尖接触。
+                val scale=.78f
+                piece(DishMesh.bowl(),2f,y=-.86f*scale,scale=scale)
+                piece(DishMesh.egg(),3f,y=-.86f*scale,scale=scale)
+                piece(DishMesh.mince(),4f,y=(1.105f-.86f)*scale,scale=scale)
+            }
         }
     }
 
-    @Suppress("UNUSED_PARAMETER")
-    fun at(n:Float,seconds:Float,p:FloatArray) {
-        // 撞镜时整碗已经摆好。笼盖离开时由真实的前景蒸汽揭开，不能在空屉上硬切。
-        val visible=if(steamingBowl) n>=288f else {
-            pose.at(n)
-            pose.served
-        }
+    fun at(n:Float,p:FloatArray) {
+        pose.at(n,p)
         for(i in pieces.indices) {
             val part=pieces[i]
-            part.node.show(visible)
-            if(visible) part.paint.setParameter("shot",p[0],p[1],p[2],n)
-        }
-        if(visible && shadow!=null) {
-            val lift=pose.lift
-            shadow.paint.setParameter("lift",lift[0],lift[1],lift[2])
-            for(i in DishMesh.buns.indices) {
-                val center=DishMesh.buns[i]
-                pieces[i].place(center.x,.894f+lift[i],center.z,pose.squash[i])
+            part.node.show(pose.served)
+            if(pose.served) {
+                part.place(pose)
+                part.paint.setParameter("shot",p[0],p[1],p[2],n)
             }
         }
     }

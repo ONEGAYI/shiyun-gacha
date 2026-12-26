@@ -6,29 +6,35 @@ import org.junit.Test
 
 class VermilionTest {
     @Test fun plateAndProofUseTheOriginalTakeNotTheMaterialClock() {
-        val first = BoardTiming(File("../tools/triptych/take1.csv").readText(), BoardChoice.select(true, 1))
-        for (f in 0..first.last) {
-            val source = first.source(f.toFloat())
-            assertEquals(f.toFloat(), SealCue.sample(source, first.sealFrame(f)), 0f)
-            if (f == 504) {
-                assertTrue(source < 423f)
-                assertTrue(SealCue.visible(source, first.sealFrame(f)))
+        val cues = File("../tools/triptych/take1.csv").readText()
+        val clock = BoardTiming(cues, BoardChoice.MORNING)
+        for (take in clock.scene.dishes) {
+            assertTrue(SealCue.matches(take.title, take.ink != null))
+            for (f in 0..clock.last) {
+                val source = clock.source(f.toFloat())
+                val frame = clock.sealFrame(f)
+                assertEquals("take=$take", f.toFloat(), SealCue.sample(source, frame), 0f)
+                assertEquals(f >= 504, SealCue.visible(source, frame))
             }
-            if (f <= 503) assertFalse(SealCue.visible(source, first.sealFrame(f)))
         }
-        val two = BoardTiming(File("../tools/triptych/take2.csv").readText(), BoardChoice.select(true, 2))
-        assertNull(two.sealFrame(527))
         val classic=BoardTiming(File("../tools/animatic/timing.csv").readText())
         assertNull(classic.sealFrame(510))
         assertEquals(570f, SealCue.sample(471f, null), 0f)
         assertTrue(SealCue.visible(471f, null))
     }
 
-    @Test fun onlyUseTheHandDrawnTitleWhereItBelongs() {
+    @Test fun onlyUseSharedSealsWithTheMatchingLetterBlocks() {
         assertTrue(SealCue.matches("茶叶蛋", false))
         assertFalse(SealCue.matches("茶叶蛋", true))
-        for (dish in listOf("鲜肉包","水蒸蛋","茶叶蛋配粥","小笼包"))
+        for (dish in listOf("鲜肉包", "水蒸蛋")) {
+            assertTrue(dish, SealCue.matches(dish, true))
+            // 家庭奖池里同名的自定义菜没有固定字版。
             assertFalse(SealCue.matches(dish, false))
+        }
+        for (dish in listOf("茶叶蛋配粥", "小笼包")) {
+            assertFalse(SealCue.matches(dish, false))
+            assertFalse(SealCue.matches(dish, true))
+        }
     }
 
     @Test fun brushFitsFullAndShortPortraitSizesAndMatchesTheCut() {

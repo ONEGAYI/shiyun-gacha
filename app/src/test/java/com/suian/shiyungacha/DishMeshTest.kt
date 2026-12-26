@@ -86,19 +86,30 @@ class DishMeshTest {
         assertTrue(edge in .175f.. .245f)
     }
 
-    @Test fun absolutePosesResetOnRewind() {
-        val pose = DishPose()
-        pose.at(500f)
-        assertTrue(pose.served)
-        pose.at(377.9f)
+    @Test fun extraDishesFollowTheMorningPlateAndTheSameLandingInsteadOfIndependentBounces() {
+        val pose=DishPose()
+        val track=FloatArray(93)
+        track[57]=-.074f; track[58]=.894f; track[59]=-.24f
+        track[74]=1.92f
+        pose.at(377.9f,track)
         assertFalse(pose.served)
-        pose.at(401f)
+        pose.at(388f,track)
         assertTrue(pose.served)
-        assertEquals(3, pose.lift.toSet().size)
-        pose.at(378f)
-        assertTrue(pose.served)
-        pose.at(510f)
-        assertTrue(pose.lift.all { it == 0f } && pose.squash.all { it == 1f })
+        assertEquals(-.074f,pose.x,.0001f)
+        assertEquals(.894f,pose.floor,.0001f)
+        assertEquals(-.24f,pose.z,.0001f)
+        assertTrue(pose.lift>.78f)
+        track[74]=1.1302f
+        pose.at(402f,track)
+        assertEquals(0f,pose.lift,.0001f)
+        track[57]=.024f; track[59]=.29f
+        track[74]=1.096f
+        pose.at(461f,track)
+        assertEquals(.024f,pose.x,.0001f)
+        assertEquals(.29f,pose.z,.0001f)
+        assertEquals(0f,pose.lift,0f)
+        pose.at(377f,track)
+        assertFalse(pose.served)
     }
 
     @Test fun pinchedSeamsAreOffCentreAndShadedWithoutBlackClipping() {

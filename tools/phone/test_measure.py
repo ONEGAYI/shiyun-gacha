@@ -4,6 +4,19 @@ from measure import PACKAGE, ACT, layer_names, request, complete, presentation
 
 
 class CollectionTest(unittest.TestCase):
+    def test_plate_variants_use_the_new_identifiable_build_without_authorising_other_versions(self):
+        from unittest.mock import Mock
+        from measure import Session
+        session=Session.__new__(Session)
+        for version in ('v18.2-morninglane','v18.3-breakfast','v18.3-other'):
+            session.sh=Mock(side_effect=[
+                f"V2502DA\n0\n10086\nversionName=0.4.0-{version}", "1\n1"])
+            if version=='v18.3-other':
+                with self.assertRaises(ValueError):
+                    session.check()
+            else:
+                self.assertEqual('10086',session.check())
+
     def test_only_identified_application_surface(self):
         window = f'VRI-{PACKAGE}/{ACT}#6522'
         sv = f'SurfaceView[{PACKAGE}/{ACT}](BLAST)#6531'

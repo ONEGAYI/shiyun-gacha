@@ -5,35 +5,37 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ThreeTakesTest {
-    @Test fun onlyTheThreeBundledCutsCanBeSelected() {
-        val names=listOf("茶叶蛋","鲜肉包","水蒸蛋")
-        assertEquals("揭盖见鲜",BoardChoice.select(true,3).title)
-        for(i in names.indices) {
-            val take=BoardChoice.select(true,i+1)
-            assertEquals(i+1,take.id)
-            assertEquals(names[i],take.dish)
-            assertEquals("triptych/take${i+1}.csv",take.sheet)
-            assertEquals("triptych/t${i+1}.ogg",take.sound)
+    @Test fun theSceneOwnsOneClockEvenWhenTheDishChanges() {
+        val scene=BoardChoice.MORNING
+        val clock=BoardTiming(File("../tools/"+scene.sheet).readText(),scene)
+        assertEquals("triptych/take1.csv",scene.sheet)
+        assertEquals("triptych/t1.ogg",scene.sound)
+        assertEquals("第一筷，给你",scene.title)
+        assertEquals(BreakfastShow.MORNING,scene.show)
+        val dishes=scene.dishes
+        assertEquals(DishReveal.entries,dishes)
+        assertEquals(listOf("晨光  茶叶蛋","晨光  鲜肉包","晨光  水蒸蛋"),dishes.map(scene::label))
+        assertEquals(listOf(null,"triptych/title2.png","triptych/title3.png"),dishes.map { it.ink })
+        for (dish in dishes) {
+            assertSame(dish,clock.scene.select(dish.id))
+            assertSame(scene,clock.scene)
         }
-        assertEquals(1,BoardChoice.select(true,-1).id)
-        assertEquals(1,BoardChoice.select(true,999).id)
-        assertEquals("animatic/timing.csv",BoardChoice.select(false,3).sheet)
-        assertNull(BoardChoice.select(false,3).sound)
+        assertEquals(DishReveal.TEA_EGG,scene.select(-1))
+        assertEquals(DishReveal.TEA_EGG,scene.select(999))
+        val classic=BoardChoice.CLASSIC
+        assertEquals("animatic/timing.csv",classic.sheet)
+        assertNull(classic.sound)
+        assertEquals(DishReveal.TEA_EGG,classic.select(3))
     }
 
-    @Test fun theReviewedCutsShowTheirRealEditionsWithoutChangingTheTakeIds() {
-        val labels=BoardChoice.entries.drop(1).map { it.label }
-        assertEquals(listOf("18.2  茶叶蛋","16.2  鲜肉包","16.3  水蒸蛋"),labels)
-    }
-
-    @Test fun threeDifferentReadingsFromAboveTheCloudsNotTheMarket() {
-        val durations = listOf(684,756,744)
-        val times = (1..3).map { cut ->
-            val cues = File("../tools/triptych/take$cut.csv").readText()
-            BoardTiming(cues)
-        }
-        times.forEachIndexed { i,t ->
-            assertEquals(durations[i], t.last+1)
+    @Test fun allDishesRunTheSame684Exposures() {
+        val reference=File("../tools/triptych/take1.csv").readText()
+        val master=BoardTiming(reference, BoardChoice.MORNING)
+        for (dish in master.scene.dishes) {
+            assertEquals(dish,master.scene.select(dish.id))
+            val t=BoardTiming(File("../tools/"+master.scene.sheet).readText(),master.scene)
+            assertEquals(683,t.last)
+            assertEquals(11400,t.durationMs)
             assertEquals(22f,t.source(0f),0f)
             assertEquals(22f,t.source(-1f),0f)
             assertEquals(FirstLight.Source.FILM,FirstLight.source(t.source(0f),null))
@@ -41,15 +43,14 @@ class ThreeTakesTest {
             assertEquals(270,t.frame("handle"))
             assertEquals(334,t.frame("glass"))
             assertEquals(288f,t.source(334f),0f)
+            assertEquals(443,t.frame("dish"))
             assertEquals(561f,t.source(t.last.toFloat()),0f)
-            assertEquals(durations[i]*1000,60*t.durationMs)
             assertTrue((0 until t.last).all { t.source(it+1f)>t.source(it.toFloat()) })
-            assertEquals((0..t.last).toList(),t.selection("all"))
+            assertEquals((0..683).toList(),t.selection("all"))
+            for(f in 0..683) {
+                assertEquals(master.source(f.toFloat()),t.source(f.toFloat()),0f)
+                assertEquals(f,t.sealFrame(f))
+            }
         }
-        for(beat in listOf("click","dive","touch","peek","pounce")) {
-            assertEquals("每版的 $beat 都有自己的节奏",3,times.map { it.frame(beat) }.distinct().size)
-        }
-        assertTrue(times[1].frame("pounce")-times[1].frame("lean")>=24)
-        assertTrue(times[2].frame("stars")>times[2].frame("touch"))
     }
 }

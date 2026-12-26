@@ -46,28 +46,29 @@ tasks.withType(Test).configureEach {
     }
 }
 
-// 三片共享一套演员和相机；只额外打包握筷原画、三份节拍和三条声音。
+// 所有菜品共用晨光的放映表和声音，保留握筷原画及各自的题字。
 if (providers.gradleProperty('triptych').isPresent()) {
     def cuts = new File(repo, 'tools/triptych')
     def dest = layout.buildDirectory.dir('generated/three/assets')
     def assembleTakes = tasks.register('prepareThreeTakes') {
         group = 'art'
-        inputs.files(fileTree(cuts) { include 'take*.csv', 'mix.py', 'morning.py', 'bamboo.py', 'titles.py' },
+        inputs.files(fileTree(cuts) { include 'take1.csv', 'mix.py', 'morning.py', 'bamboo.py', 'titles.py' },
                      new File(repo,'tools/art/sound/mix.py'), new File(repo,'art/celestial/hand.png'))
-        inputs.dir(new File(repo,'art/audio'))
+        inputs.files(fileTree(new File(repo,'art/audio')) { include 'air.wav', 'foley.wav', 'score.wav' })
         def font = providers.environmentVariable('SHIYUN_CALLIGRAPHY').getOrElse(
             System.getProperty('os.name').startsWith('Windows') ?
                 new File(System.getenv('WINDIR'),'Fonts/simkai.ttf').absolutePath : 'simkai.ttf')
         inputs.file(file(font))
         inputs.properties(python:python, ffmpeg:providers.environmentVariable('FFMPEG').getOrElse('ffmpeg'))
-        outputs.dir(dest)
+        def folder = dest.get().dir('triptych').asFile
+        // 旧版生成物可能在上次构建后才被放回；只清理这四个文件。
+        def obsolete = ['take2.csv', 'take3.csv', 't2.ogg', 't3.ogg'].collect { new File(folder, it) }
+        outputs.dir(folder)
+        outputs.upToDateWhen { !obsolete.any { it.isFile() } }
         doLast {
-            def folder = new File(dest.get().asFile,'triptych')
             folder.mkdirs()
-            for (number in 1..3) {
-                def file = "take${number}.csv"
-                new File(folder,file).bytes = new File(cuts,file).bytes
-            }
+            obsolete.findAll { it.isFile() }.each { java.nio.file.Files.delete(it.toPath()) }
+            new File(folder,'take1.csv').bytes = new File(cuts,'take1.csv').bytes
             new File(folder,'hand.png').bytes = new File(repo,'art/celestial/hand.png').bytes
             project.exec {
                 workingDir repo
@@ -81,7 +82,7 @@ if (providers.gradleProperty('triptych').isPresent()) {
                 environment 'PYTHONUTF8','1'
                 environment 'TMP',temporaryDir.absolutePath
                 environment 'TEMP',temporaryDir.absolutePath
-                commandLine python,'-B',new File(cuts,'mix.py'),'--morning','--out',folder
+                commandLine python,'-B',new File(cuts,'mix.py'),'--morning','--first-only','--out',folder
             }
         }
     }

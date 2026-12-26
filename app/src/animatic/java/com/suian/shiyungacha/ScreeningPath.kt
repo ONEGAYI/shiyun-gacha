@@ -5,9 +5,9 @@ internal enum class PathMode {
     BASE, PACE, DIRECT, LOCKED;
 
     val independent get() = this==DIRECT || this==LOCKED
-    fun useSurface(cut: Int, proof: Boolean) = independent && cut != 0 && !proof
-    fun surfaceFps(cut: Int, proof: Boolean, api: Int): Int? =
-        if (this==LOCKED && useSurface(cut,proof) && api>=31) BoardTiming.FPS else null
+    fun useSurface(scene: BoardChoice, proof: Boolean) = independent && scene==BoardChoice.MORNING && !proof
+    fun surfaceFps(scene: BoardChoice, proof: Boolean, api: Int): Int? =
+        if (this==LOCKED && useSurface(scene,proof) && api>=31) BoardTiming.FPS else null
 }
 
 /** 只接受本试映包私有目录中的一次性请求。数字和模式不是 Intent 参数。 */

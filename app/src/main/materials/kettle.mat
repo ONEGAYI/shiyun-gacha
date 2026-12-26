@@ -42,9 +42,7 @@ fragment {
         float height=(.18+.82*release)*(1.22-.23*front-.16*q.x*q.x);
         float ridge=max(abs(q.x)-width,q.y-height);
         float shape=1.-smoothstep(-.32,.21,ridge);
-        // 蒸蛋版内衬抬高到了 .86，汽帘从篦面以上才逐渐显形，避免露出一条直切线。
-        float foot=materialParams.board>3.5 ? smoothstep(.023,.17,p.y) : smoothstep(-.02,.05,p.y);
-        shape*=foot*(1.-smoothstep(1.28,1.55,abs(p.x)));
+        shape*=smoothstep(-.02,.05,p.y)*(1.-smoothstep(1.28,1.55,abs(p.x)));
         // 开笼瞬间近汽先漫过空篦；碟与食物出现时，从中央斜向两侧卷开。
         float side=smoothstep(.14,.54,abs(q.x-.037));
         float curtain=1.-clear*(.85+.15*smoothstep(.04,.35,p.y));
