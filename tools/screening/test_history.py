@@ -2,11 +2,33 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import history
+from vault import Vault
 
 
 class Sources(unittest.TestCase):
+    def test_star_clips_join_the_shelf_only_as_their_files_arrive(self):
+        with tempfile.TemporaryDirectory() as d, patch("vault._probe", return_value={"duration": 2}), \
+                patch("vault.monotonic", return_value=0) as now:
+            art = Path(d)
+            shelf = Vault(art, art / "research", art / "temp", art / "screening-room")
+            files = [art / f"v17.{i}/animatic/V17.{i}-stars.mp4" for i in range(1, 5)]
+            for path in files:
+                path.parent.mkdir(parents=True)
+            self.assertEqual(shelf.items(refresh=True), [])
+            for i, path in enumerate(files, 1):
+                path.write_bytes(b"sample")
+                self.assertFalse(shelf.reconcile())
+                now.return_value += 2
+                self.assertTrue(shelf.reconcile())
+                self.assertCountEqual([c["filename"] for c in shelf.items() if c["primary"]],
+                                      [p.name for p in files[:i]])
+            files[1].unlink()
+            self.assertTrue(shelf.reconcile())
+            self.assertCountEqual([c["version"] for c in shelf.items()], ["V17.1", "V17.3", "V17.4"])
+
     def test_only_screening_roots_and_no_nested_duplicates(self):
         with tempfile.TemporaryDirectory() as d:
             art, research, temp = (Path(d) / p for p in ("art", "research", "temp"))
@@ -91,6 +113,26 @@ class Sources(unittest.TestCase):
 
 
 class Catalogue(unittest.TestCase):
+    def test_star_studies_use_their_own_two_second_timeline(self):
+        for i, title in enumerate(("金错云衡", "点翠映月", "朱砂拓印", "凝露星窗"), 1):
+            with self.subTest(title=title):
+                key = history.clip_key(f"v17_{i}", f"animatic/V17.{i}-stars.mp4")
+                item = history.describe(key, 120 / 60)
+                self.assertEqual(item["title"], "星仪 · " + title)
+                self.assertIn("五星", item["note"])
+                self.assertEqual((item["version"], item["order"]), (f"V17.{i}", 17000 + 100 * i))
+                self.assertTrue(item["primary"])
+                self.assertIsNone(item["anchor"])
+                self.assertEqual(item["poster"], (588 - 492) / 60)
+                self.assertTrue(0 <= item["posterY"] <= 10)
+                cues = item["chapters"]
+                self.assertEqual([(c["t"], c["label"]) for c in cues],
+                                 [(0, "起势"), (.3, "星现"), (.9, "题字")])
+                for cue, end in zip(cues, (.3, .9, 2)):
+                    self.assertTrue(cue["t"] <= cue["still"] < end)
+                self.assertTrue(40 <= cues[0]["y"] <= 55)  # 起势看盘中茶叶蛋
+                self.assertTrue(all(0 <= c["y"] <= 20 for c in cues[1:]))
+
     def test_three_sky_performances_have_their_own_marks(self):
         for i, (file, title, count, beat) in enumerate([
             ("V16.1-for-you.mp4", "第一筷，给你 · 原声版", 684, "推盘"),

@@ -90,6 +90,16 @@
 }
 
 .projector .pj-pane video { z-index: 2; }
+
+/* 双片局部审阅：以底片 y=280 为中心，保证 y=30..530 同时可见。 */
+.projector .pj-stage.pj-detail { container-type: size; }
+.projector .pj-stage.pj-detail .pj-pane :is(video, .pj-cover) {
+  inset: calc(50% + 24px) auto auto 50%;
+  width: min(100%, calc((100cqh - 48px) * 1.44));
+  height: auto;
+  aspect-ratio: 9 / 20;
+  transform: translate(-50%, -17.5%);
+}
 .projector .pj-pane .pj-cover { z-index: 3; }
 .projector .pj-id { display: none; }
 .projector .pj-pair .pj-id, .projector .pj-sync {
@@ -245,6 +255,18 @@
   }
   .projector .pj-pair .pj-pane:last-child .pj-id { left: auto; right: 8px; }
   .projector .pj-pair button.pj-id { top: 6px; height: 36px; padding: 0 6px; }
+
+  /* 竖屏对照把星字上下排，播放键在顶栏。全片仍可一键还原左右并排。 */
+  .projector .pj-stage.pj-detail { flex-direction: column; padding-top: 48px; gap: 1px; }
+  .projector .pj-stage.pj-detail .pj-pane { min-height: 0; border: 0; }
+  .projector .pj-stage.pj-detail .pj-pane :is(video, .pj-cover) {
+    top: 50%;
+    width: min(calc(100% - 88px), calc((100cqh - 1px) * .77));
+  }
+  .projector .pj-detail .pj-pane .pj-id { top: 5px; left: 4px; padding: 0 4px; }
+  .projector .pj-detail .pj-pane:last-child .pj-id { left: auto; right: 4px; }
+  .projector .pj-detail .pj-start { top: 24px; left: 26px; width: 40px; }
+  .projector .pj-detail .pj-start svg { width: 26px; height: 26px; }
   .projector .pj-sync { top: 6px; height: 36px; white-space: nowrap; }
   .projector .pj-bar { gap: 0; padding: 6px 6px 0; }
   .projector .pj-bar button { width: clamp(27px, 9cqw, 36px); }

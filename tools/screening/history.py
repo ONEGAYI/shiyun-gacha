@@ -92,6 +92,16 @@ _ANIMATIC_CHAPTERS = (
     (_ANIMATIC_HIT, "触梁", 224 / 60, 59), (4.55, "贴镜", 4.55, 48), (472 / 60, "偷看", 502 / 60, 100),
 )
 
+
+def _star_study(title: str) -> _Cut:
+    # 只截原片 F492–611。起势看盘中的蛋，星现和题字改看上方留白。
+    return _Cut(
+        f"星仪 · {title}", "试样", 96 / 60,
+        "两秒看五星亮起、「茶叶蛋」三字落定。配乐取自《第一筷，给你》晨光版。",
+        chapters=((0, "起势", 12 / 60, 47), (.3, "星现", 50 / 60, 6), (.9, "题字", 96 / 60, 14)),
+        poster_y=5)
+
+
 # 天外一筷三版各有节拍，只在触梁与撞镜会合。时间点按 60 fps 成片计。
 _HAND_HIT = 270 / 60
 _FOR_YOU = _Cut(
@@ -100,6 +110,10 @@ _FOR_YOU = _Cut(
                 (_HAND_HIT, "触梁", 264 / 60, 57), (334 / 60, "撞镜", 326 / 60, 49),
                 (464 / 60, "推盘", 522 / 60, 59), (589 / 60, "偷看", 636 / 60, 100)), poster_y=25)
 _MAIN = {
+    "v17_1-animatic/V17.1-stars.mp4": _star_study("金错云衡"),
+    "v17_2-animatic/V17.2-stars.mp4": _star_study("点翠映月"),
+    "v17_3-animatic/V17.3-stars.mp4": _star_study("朱砂拓印"),
+    "v17_4-animatic/V17.4-stars.mp4": _star_study("凝露星窗"),
     "v16_1-animatic/V16.1-skyguest.mp4": replace(
         _FOR_YOU, title="第一筷，给你 · 云上来客", order_offset=2,
         note="同一份早餐，换一首为这 11.4 秒写的曲子。听筷子穿云、竹盖滑落和递到面前的那一刻。"),
