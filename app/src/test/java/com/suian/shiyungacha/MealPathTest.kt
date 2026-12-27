@@ -99,4 +99,25 @@ class MealPathTest {
         assertNull(MealPath(other).edit().save().lobby.active!!.selected)
         assertTrue(working.measure().removePreset("赶车").closePanel().edit().save().lobby.active!!.presets.isEmpty())
     }
+
+    @Test fun equalCountsDoNotAliasTwoNamedPresetsOrTurnAManualEditIntoOne() {
+        val a = Combination("赶车", mapOf("饮品" to 1))
+        val b = a.copy(name = "周末")
+        val start = MealPath(FamilyLobby().save(menu.copy(presets = listOf(a,b), selected = b.name)))
+        val opened = start.measure()
+        assertEquals(b, opened.panel!!.amount.combination)
+        val resumed = MealPath(MenuCodec.decode(MenuCodec.encode(
+            opened.tune(opened.panel!!.amount.copy(name = "输入中")).lobby))).measure()
+        assertEquals(b, resumed.panel!!.amount.combination)
+        val manual = resumed.panel!!.amount.adjust("饮品", 2).adjust("饮品", 1)
+        assertEquals("", manual.combination.name)
+        val saved = opened.tune(manual.copy(name = "放学")).keepPreset()
+        assertEquals("放学", saved.panel!!.amount.combination.name)
+        val clean = saved.removePreset(saved.panel!!.amount.combination.name)
+        assertEquals(listOf(a, b), clean.lobby.active!!.presets)
+        assertEquals("", clean.panel!!.amount.combination.name)
+        val useOther = start.edit().measure().tune(PortionEdit.from(a)).toEditor()
+        assertEquals(a, useOther.basket!!.plan)
+        assertEquals(a.name, useOther.save().lobby.active!!.selected)
+    }
 }

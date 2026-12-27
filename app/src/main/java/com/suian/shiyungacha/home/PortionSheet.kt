@@ -75,7 +75,7 @@ private fun ShortageBox(issue: Shortage, home: HomeControl, amount: PortionEdit,
             if (canAdd) TextButton("去加菜", tap = home::supply)
             issue.suggested?.takeIf { it.isNotEmpty() }?.let { counts ->
                 TextButton("减到 " + counts.values.sum() + " 份") {
-                    home.tune(amount.copy(single = false, counts = counts, allowRepeat = false))
+                    home.tune(amount.copy(single = false, counts = counts, allowRepeat = false, preset = null))
                 }
             }
             if (issue.mayRepeat) TextButton("这次允许重复") { home.tune(amount.copy(allowRepeat = true)) }
@@ -124,7 +124,7 @@ internal fun PortionSheet(home: HomeControl, panel: Measure) {
     }
     val valid = value.amount > 0 && route.lostGroups.isEmpty()
     val use = if (route.basket == null) "按搭配开抽" else "用这份搭配"
-    val ordinary = menu.presets.firstOrNull { it.counts == value.combination.counts && !value.single }
+    val ordinary = menu.presets.firstOrNull { it.name == value.preset && it == value.combination }
     Sheet("这餐怎么搭", home::closePanel, {
         home.notice?.let { Text(it.label, style = ink(16, Vermilion)) }
         if (issue != null) ShortageBox(issue, home, value, route.lostGroups.isEmpty())

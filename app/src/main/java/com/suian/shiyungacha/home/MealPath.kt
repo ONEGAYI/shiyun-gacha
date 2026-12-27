@@ -58,7 +58,13 @@ internal data class MealPath(
         val amount = requireNotNull(panel).amount
         val draft = requireNotNull(basket)
         val selection = amount.combination
-        return closePanel().change(draft.copy(plan = selection, allowRepeat = amount.allowRepeat))
+        val current = when {
+            amount.single -> null
+            draft.menu.presets.any { it == selection } -> selection.name
+            else -> draft.menu.selected // 临时调整不重写常用
+        }
+        return closePanel().change(draft.copy(menu = draft.menu.copy(selected = current),
+            plan = selection, allowRepeat = amount.allowRepeat))
     }
 
     fun supply(): MealPath {
@@ -82,12 +88,14 @@ internal data class MealPath(
         val named = portion.combination.copy(name = name)
         val saved = if (target.presets.any { it.name == name })
             target.presets.map { if (it.name == name) named else it } else target.presets + named
-        return replacePresets(target.copy(presets = saved, selected = name)).tune(portion.copy(name = ""))
+        return replacePresets(target.copy(presets = saved, selected = name)).tune(portion.copy(name = "", preset = name))
     }
 
     fun removePreset(name: String): MealPath {
         val target = requireNotNull(menu)
-        return replacePresets(target.copy(presets = target.presets.filterNot { it.name == name },
+        val next = replacePresets(target.copy(presets = target.presets.filterNot { it.name == name },
             selected = target.selected.takeUnless { it == name }))
+        val amount = requireNotNull(panel).amount
+        return if (amount.preset == name) next.tune(amount.copy(preset = null)) else next
     }
 }
