@@ -65,8 +65,8 @@ vec3 lacRod(vec3 rgb, highp vec2 px, highp vec4 tip, highp vec2 axis, highp vec4
     highp float f=max(materialParams.lens.x,640.);
     highp float surface=tip.z*(1.-min(s*.27/f,.26));
     highp float radiusZ=width*surface/f;
-    float contact=materialParams.rod5.x;
-    float flash=materialParams.rod5.y;
+    float contact=materialParams.rod4.x;
+    float flash=materialParams.rod4.y;
     if(h<5. && (contact>0. || flash>0.)) {
         highp vec2 shade=(offset-vec2(.47,.86)*r)/vec2(2.09*r,.99*r);
         float close=1.-smoothstep(.025,.19,abs(tip.z-depth));
@@ -89,39 +89,15 @@ vec3 lacRod(vec3 rgb, highp vec2 px, highp vec4 tip, highp vec2 axis, highp vec4
     return mix(rgb,wood,alpha);
 }
 
-// 葱白内壁比外表更透。椭圆底环接在顶环下方，保留中空和近侧切面。
-vec3 lacOnion(vec3 rgb, highp vec2 px, highp vec4 ring, float amount) {
-    highp vec2 p=(px-ring.xy)/ring.z;
-    if(max(abs(p.x),abs(p.y))>1.35) return rgb;
-    highp float aa=1.22/ring.z;
-    p.y/=ring.w;
-    highp float wave=.015*sin(9.*p.x+2.*p.y)+.011*sin(6.*p.y-2.*p.x);
-    highp float outer=length(p)+wave;
-    highp float inner=length(p+vec2(.023,-.009))+wave;
-    highp float tall=.208*sqrt(1.-ring.w*ring.w)/ring.w;
-    highp float body=length(p-vec2(0.,clamp(p.y,0.,tall)))+wave;
-    highp float hole=max(inner,length(p-vec2(0.,tall))+wave);
-    float mask=1.-smoothstep(-aa,aa,max(body-1.,.667-hole));
-    vec3 green=mix(vec3(.12,.41,.10),vec3(.29,.69,.135),.5-.44*p.x);
-    green=mix(green,vec3(.75,.90,.39),1.-smoothstep(.65-aa,.65+aa,inner));
-    vec3 leaf=vec3(.596,.851,.267)+vec3(.17,.13,.12)*p.y;
-    leaf+=.045*sin(p.x*31.+sin(p.y*20.));
-    leaf+=vec3(.22,.19,.25)*lacBell((outer-.95)/.046);
-    float cutFace=1.-smoothstep(-aa,aa,max(outer-1.,.667-inner));
-    return mix(rgb,mix(green,leaf,cutFace),mask*amount);
-}
-
-vec3 lacquer16(vec3 rgb, highp vec2 px, highp vec4 clock, vec4 air, float visibility, float cut) {
+vec3 lacquer16(vec3 rgb, highp vec2 px, highp vec4 clock, vec4 air, float visibility) {
     highp vec4 gesture=materialParams.rod3;
     if(gesture.x<=0.) return rgb;
     highp float n=clock.x;
-    if(n>130. && n<192.) rgb=lacLake(rgb,px,n,materialParams.rod5.zw);
+    if(n>130. && n<192.) rgb=lacLake(rgb,px,n,materialParams.rod4.zw);
     float veil=mix(clamp(visibility,0.,1.),1.,smoothstep(99.,116.,n));
     float transmit=gesture.x*veil*(1.-.21*air.a*gesture.w);
     highp vec4 axes=materialParams.rod2;
     rgb=lacRod(rgb,px,materialParams.rod0,axes.xy,clock,transmit,.14);
     rgb=lacRod(rgb,px,materialParams.rod1,axes.zw,clock,transmit,.59);
-    highp vec4 ring=materialParams.rod4;
-    if(cut>2.5 && ring.z>0.) rgb=lacOnion(rgb,px,ring,transmit);
     return rgb;
 }

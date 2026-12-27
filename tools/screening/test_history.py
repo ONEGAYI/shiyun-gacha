@@ -113,6 +113,81 @@ class Sources(unittest.TestCase):
 
 
 class Catalogue(unittest.TestCase):
+    def test_opening_keeps_the_earlier_take_and_has_its_own_slow_pass(self):
+        old = history.describe(history.clip_key("v19_1", "animatic/V19.1-端上桌.mp4"), 36.54)
+        take = history.describe(history.clip_key("v19_2", "animatic/V19.2-出笼跟镜.mp4"), 36)
+        pair = history.describe(history.clip_key("v19_2", "animatic/V19.2-出笼对照.mp4"), 13)
+        self.assertEqual(("V19.2", "实录", True), (take["version"], take["kind"], take["primary"]))
+        self.assertTrue(old["primary"])
+        self.assertGreater(take["order"], pair["order"])
+        self.assertGreater(pair["order"], old["order"])
+        self.assertAlmostEqual(take["chapters"][1]["t"] + 270/60, take["anchor"])
+        self.assertIn("出笼", [item["label"] for item in take["chapters"]])
+        self.assertEqual([("出笼原速", 0), ("跟镜慢放", 3.8), ("整餐重抽", 9.8)],
+                         [(item["label"], item["t"]) for item in pair["chapters"]])
+        self.assertIsNone(pair["anchor"])
+        self.assertEqual("对照", pair["kind"])
+
+    def test_trays_have_their_own_take_and_synchronous_comparison(self):
+        main = history.describe(history.clip_key("v19_1", "animatic/V19.1-端上桌.mp4"), 40)
+        pair = history.describe(history.clip_key("v19_1", "animatic/V19.1-端盘对照.mp4"), 21)
+        old = history.describe(history.clip_key("v19", "animatic/V19-开席入格.mp4"), 35)
+        self.assertEqual(("V19.1", "实录", True), (main["version"], main["kind"], main["primary"]))
+        self.assertTrue(old["primary"])
+        self.assertEqual(("V19.1", "对照"), (pair["version"], pair["kind"]))
+        self.assertGreater(main["order"], old["order"])
+        self.assertGreaterEqual(main["order"], pair["order"])
+        chapters = main["chapters"]
+        self.assertEqual(["搭配", "开席", "入格", "换一道", "整餐重抽", "食单"], [c["label"] for c in chapters])
+        self.assertAlmostEqual(main["anchor"], chapters[1]["t"]+4.5)
+        self.assertIn("云上来客", main["note"])
+        self.assertIn("烧卖", pair["note"])
+        self.assertEqual(["连抽入格", "换一道", "整餐重抽", "半速看换菜"], [c["label"] for c in pair["chapters"]])
+        self.assertIsNone(pair["anchor"])
+        for clip in (main, pair):
+            beats = clip["chapters"]
+            self.assertTrue(all(c["t"] <= c["still"] for c in beats))
+            self.assertTrue(all(a["still"] < b["t"] for a, b in zip(beats, beats[1:])))
+
+    def test_feast_is_an_interactive_recording_with_separate_replacement_and_redraw(self):
+        key = history.clip_key("v19", "animatic/V19-开席入格.mp4")
+        clip = history.describe(key, 40.0)
+        self.assertTrue(clip["primary"])
+        self.assertEqual(("V19", "实录"), (clip["version"], clip["kind"]))
+        chapters = clip["chapters"]
+        self.assertEqual(["搭配", "开席", "入格", "换一道", "整餐重抽", "食单"],
+                         [ch["label"] for ch in chapters])
+        self.assertAlmostEqual(clip["anchor"], chapters[1]["t"] + 4.5)
+        self.assertTrue(all(a["t"] < b["t"] for a, b in zip(chapters,chapters[1:])))
+        self.assertIn("云上来客", clip["note"])
+
+    def test_v18_3_preserves_existing_clip_keys_and_names_the_skyguest_soundtrack(self):
+        base=history.describe("v18_2-animatic/V18.2-skyguest.mp4",684/60)
+        for i,dish in enumerate(("茶叶蛋","鲜肉包","水蒸蛋")):
+            with self.subTest(dish=dish):
+                key=history.clip_key("v18_3",f"animatic/V18.3-晨光-{dish}.mp4")
+                item=history.describe(key,684/60)
+                self.assertTrue(item["primary"])
+                self.assertEqual(item["title"],"云上来客 · "+dish)
+                self.assertEqual(item["order"],18302-i)
+                for field in ("version","title","note"):
+                    self.assertNotEqual(base[field],item[field])
+                self.assertEqual(item["version"],"V18.3")
+                self.assertEqual(item["anchor"],base["anchor"])
+                self.assertEqual([c["t"] for c in item["chapters"]],
+                                 [c["t"] for c in base["chapters"]])
+                self.assertIn("共用",item["note"])
+                self.assertIn("《云上来客》",item["note"])
+
+    def test_three_dish_comparison_opens_on_first_distinct_frame(self):
+        item = history.describe("v18_3-animatic/V18.3-三菜同屏.mp4", 11.4)
+        self.assertEqual(item["title"], "云上来客 · 三菜同屏")
+        self.assertIn("《云上来客》",item["note"])
+        self.assertEqual(item["kind"], "对照")
+        self.assertEqual(item["anchor"], 4.5)
+        self.assertFalse(item["primary"])
+        self.assertIn((443/60, "揭晓"), [(c["t"], c["label"]) for c in item["chapters"]])
+
     def test_v18_2_market_morning_keeps_the_lake_and_seal_timeline(self):
         lake = history.describe("v18_1-animatic/V18.1-morning.mp4", 684 / 60)
         for mix, name, order in (("morning", "晨光版", 18201), ("skyguest", "云上来客", 18200)):

@@ -7,7 +7,6 @@ material {
     culling : none,
     parameters : [
         { type : float, name : board },
-        { type : float, name : cut },
         { type : float, name : witnessFrame, precision : high },
         { type : sampler2d, name : hand },
         { type : float4, name : rod0, precision : high },
@@ -15,7 +14,6 @@ material {
         { type : float4, name : rod2, precision : high },
         { type : float4, name : rod3, precision : high },
         { type : float4, name : rod4, precision : high },
-        { type : float4, name : rod5, precision : high },
         { type : sampler2d, name : plate },
         { type : sampler2d, name : zMap, precision : high },
         { type : sampler2d, name : bokeh },
@@ -97,27 +95,12 @@ fragment {
         return rgb*(1.-fog*fade)+light*fade;
     }
 
-    // 观众先看见那圈小葱，盖子仍在辨认。它终于把最后一口气轻轻放掉。
-    vec3 sigh16(vec3 rgb,highp vec2 px,highp float n) {
-        highp float t=(n-525.)/22.;
-        if(t<=0.||t>=1.) return rgb;
-        highp vec2 q=px-vec2(443.-121.*t,1380.-238.*t);
-        q.x+=17.*sin(.031*q.y+t*5.);
-        highp vec2 uv=q*vec2(.004,.0027)+vec2(t*.27,.4+.18*t);
-        float cloud=textureLod(materialParams_grain,uv,1.5).r;
-        float fall=sin(3.14159*t);
-        q/=vec2(31.+76.*t,72.+98.*t);
-        float density=exp(-dot(q,q))*(.13+.37*smoothstep(.36,.61,cloud))*fall;
-        return mix(rgb,vec3(1.,.941,.86),density);
-    }
-
     void material(inout MaterialInputs m) {
         prepareMaterial(m);
         highp vec4 clock=materialParams.clock;
         highp vec2 uv=getNormalizedViewportCoord().xy;
         highp vec2 screen=vec2((uv.x-.5)*clock.y+.5,1.-uv.y);
         highp vec2 px=screen*vec2(720.,1600.);
-        float cut=materialParams.cut;
         highp float n=clock.x;
         vec3 rgb=vec3(0.);
         if(n>=87.) rgb=exposure13(uv,clock);
@@ -127,15 +110,13 @@ fragment {
             air=heaven(screen,clock,visible);
             rgb=air.rgb+rgb*(1.-air.a);
         }
-        if(n<=97.) rgb=celestial16(rgb,px,clock,air,visible,cut);
+        if(n<=97.) rgb=celestial16(rgb,px,clock,air,visible);
         if(n>241. && n<275.) rgb=trapped16(rgb,uv,n);
-        if(n>=91.) rgb=lacquer16(rgb,px,clock,air,visible,cut);
+        if(n>=91.) rgb=lacquer16(rgb,px,clock,air,visible);
         if(n>=288. && n<397.) rgb=condensation(rgb,uv,clock);
-        if(cut>2.5 && n>525.) rgb=sigh16(rgb,px,n);
 
         // 云腹和桌面用同一次调色。只提中间调，盘子和亮云处保住高光。
-        vec3 tint=cut<1.5 ? vec3(.22,.044,-.103) :
-                  cut<2.5 ? vec3(-.093,.068,.094) : vec3(.052,.154,.216);
+        vec3 tint=vec3(.22,.044,-.103);
         float sky=1.-smoothstep(190.,240.,n);
         float corner=dot((screen-.5)*vec2(1.03,.87),(screen-.5)*vec2(1.03,.87));
         rgb+=tint*(.34+.66*sky)*rgb*(1.-rgb);

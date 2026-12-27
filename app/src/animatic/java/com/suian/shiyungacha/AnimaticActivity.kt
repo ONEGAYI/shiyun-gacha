@@ -47,27 +47,26 @@ class AnimaticActivity:ComponentActivity() {
             systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
         }
-        val trio=assets.list("triptych")?.contains("take1.csv")==true
-        val initial=BoardChoice.select(trio,intent.getIntExtra("take",1))
-        fun clock(choice:BoardChoice)=BoardTiming(
-            assets.open(choice.sheet).bufferedReader().use { it.readText() },choice)
-        val first=clock(initial)
-        val proof=ProofFrames.take(this,first)
-        val meter=if(proof==null && initial.id==1) BoardProbe.open(window,entered) else null
+        val scene=if (assets.list("triptych")?.contains("take1.csv")==true) BoardChoice.MORNING
+                  else BoardChoice.CLASSIC
+        val clock=BoardTiming(assets.open(scene.sheet).bufferedReader().use { it.readText() },scene)
+        val initial=scene.select(intent.getIntExtra("take",1))
+        val proof=ProofFrames.take(this,clock)
+        val meter=if(proof==null && scene==BoardChoice.MORNING && initial==DishReveal.TEA_EGG)
+            BoardProbe.open(window,entered) else null
         setContent {
             var choice by remember { mutableStateOf(initial) }
             key(choice) {
-                val timing=remember { if(choice==initial) first else clock(choice) }
-                BoardScreen(timing,proof,if(choice==initial) meter else null,{ choice=it }) { finish() }
+                BoardScreen(clock,choice,proof,if(choice==initial) meter else null,{ choice=it }) { finish() }
             }
         }
     }
 }
 
 private class ScreeningRoom(
-    context:Context, val clock:BoardTiming, plate:PrizePlate, proof:ProofFrames?, private val meter:BoardProbe?, done:()->Unit,
+    context:Context, val clock:BoardTiming, val dish:DishReveal, plate:PrizePlate, proof:ProofFrames?, private val meter:BoardProbe?, done:()->Unit,
 ):Runnable,Choreographer.FrameCallback {
-    private val mode=meter?.request?.mode ?: if(clock.choice.id==0) PathMode.BASE else PathMode.LOCKED
+    private val mode=meter?.request?.mode ?: if(clock.scene==BoardChoice.CLASSIC) PathMode.BASE else PathMode.LOCKED
     private val vsync=Choreographer.getInstance()
     private val pacer=LockedBeat(clock.last)
     // 用布景阶段的 vsync 估计真实拍长；重播沿用上一轮最后六拍。不为采样推迟开播。
@@ -100,7 +99,7 @@ private class ScreeningRoom(
     private var start=0
     private var active=true
     private var firstUpdate=0
-    private val audio=if (proof!=null) null else clock.choice.sound?.let { name ->
+    private val audio=if (proof!=null) null else clock.scene.sound?.let { name ->
         context.assets.openFd(name).use { fd ->
             MediaPlayer().apply {
                 setDataSource(fd.fileDescriptor,fd.startOffset,fd.length)
@@ -108,7 +107,7 @@ private class ScreeningRoom(
             }
         }
     } ?: checkNotNull(MediaPlayer.create(context,R.raw.board_mix))
-    val view=BoardTexture(context,clock,plate,proof,meter,mode,::present,done) {
+    val view=BoardTexture(context,clock,dish,plate,proof,meter,mode,::present,done) {
         pause()
         failed=true
     }
@@ -236,17 +235,16 @@ private val DeskGold=Color(0xFFF9D58E)
 private val Pearl=Color(0xFFFFF2D3)
 
 @Composable
-private fun BoardScreen(clock:BoardTiming,proof:ProofFrames?,meter:BoardProbe?,choose:(BoardChoice)->Unit,done:()->Unit) {
+private fun BoardScreen(clock:BoardTiming,dish:DishReveal,proof:ProofFrames?,meter:BoardProbe?,choose:(DishReveal)->Unit,done:()->Unit) {
     val context=LocalContext.current
-    val ink=remember(clock) {
-        if(clock.choice.id<2) null else
-            context.assets.open("triptych/title${clock.choice.id}.png").use {
-                checkNotNull(BitmapFactory.decodeStream(it)).asImageBitmap()
-            }
+    val ink=remember(dish) {
+        dish.ink?.let { path ->
+            context.assets.open(path).use { checkNotNull(BitmapFactory.decodeStream(it)).asImageBitmap() }
+        }
     }
-    PrepareSeal(clock.choice.dish)
-    val plate=rememberPrizePlate(clock.choice.dish,WIDTH,HEIGHT,ink)
-    val room=remember(clock,proof) { ScreeningRoom(context,clock,plate,proof,meter,done) }
+    PrepareSeal(dish.title)
+    val plate=rememberPrizePlate(dish.title,WIDTH,HEIGHT,ink)
+    val room=remember(clock,dish,proof) { ScreeningRoom(context,clock,dish,plate,proof,meter,done) }
     DisposableEffect(room) {
         room.prime()
         onDispose { room.close() }
@@ -256,7 +254,7 @@ private fun BoardScreen(clock:BoardTiming,proof:ProofFrames?,meter:BoardProbe?,c
     MaterialTheme(colorScheme=darkColorScheme(primary=DeskGold,onPrimary=DeskInk,surface=DeskInk,onSurface=Pearl)) {
         BoxWithConstraints(Modifier.fillMaxSize().background(DeskInk),contentAlignment=Alignment.Center) {
             val controls=proof==null && room.ready && !room.playing && !room.failed
-            val space=if(!controls) 0.dp else if (clock.choice.id==0) 152.dp else 198.dp
+            val space=if(!controls) 0.dp else if (clock.scene==BoardChoice.CLASSIC) 152.dp else 198.dp
             val scale=if(controls) ((maxHeight-space)/maxHeight).coerceIn(.1f,1f) else 1f
             // 只在停住看分镜时给控制条让位，不重建交换链，不遮盖底的最后一眼。
             Box(Modifier.fillMaxSize().graphicsLayer {
@@ -267,9 +265,9 @@ private fun BoardScreen(clock:BoardTiming,proof:ProofFrames?,meter:BoardProbe?,c
                     AndroidView(factory={ room.view.target },modifier=Modifier.fillMaxSize())
                     if (proof==null) {
                         val source=clock.source(room.shown.toFloat())
-                        PrizeLettering(clock.choice.dish,source,ink,clock.sealFrame(room.shown))
+                        PrizeLettering(dish.title,source,ink,clock.sealFrame(room.shown))
                         Box(Modifier.fillMaxSize().semantics {
-                            if(source>=plate.title) contentDescription=clock.choice.dish
+                            if(source>=plate.title) contentDescription=dish.title
                         }.clickable(enabled=room.ready,
                             onClickLabel=if(room.playing) "暂停分镜" else "放映分镜") {
                             if (room.playing) room.pause() else room.play()
@@ -289,11 +287,11 @@ private fun BoardScreen(clock:BoardTiming,proof:ProofFrames?,meter:BoardProbe?,c
 }
 
 @Composable
-private fun Desk(room:ScreeningRoom,choose:(BoardChoice)->Unit,modifier:Modifier) {
+private fun Desk(room:ScreeningRoom,choose:(DishReveal)->Unit,modifier:Modifier) {
     val clock=room.clock
     val f=room.cursor
     val name=when {
-        clock.choice.id!=0 && f<clock.frame("drop") -> "执筷"
+        clock.scene==BoardChoice.MORNING && f<clock.frame("drop") -> "执筷"
         f<clock.frame("sky") -> "起势"
         f<clock.frame("island") -> "破云"
         f<clock.frame("dive") -> "湖心岛"
@@ -305,18 +303,18 @@ private fun Desk(room:ScreeningRoom,choose:(BoardChoice)->Unit,modifier:Modifier
     }
     Column(modifier.fillMaxWidth().widthIn(max=500.dp).padding(horizontal=14.dp),
         verticalArrangement=Arrangement.Center) {
-        if (clock.choice.id!=0) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-            for (cut in BoardChoice.entries.drop(1)) {
-                val active=clock.choice==cut
-                TextButton(onClick={ if(!active) choose(cut) },modifier=Modifier.semantics { selected=active },
+        if (clock.scene.dishes.size>1) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+            for (item in clock.scene.dishes) {
+                val active=room.dish==item
+                TextButton(onClick={ if(!active) choose(item) },modifier=Modifier.semantics { selected=active },
                         contentPadding=PaddingValues(horizontal=5.dp)) {
-                    Text(cut.label,color=if(active) DeskGold else Pearl,
+                    Text(clock.scene.label(item),color=if(active) DeskGold else Pearl,
                         fontSize=13.sp,maxLines=1)
                 }
             }
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-            val title=if(clock.choice.id==0) "分镜 15" else clock.choice.title
+            val title=clock.scene.title
             Text("$title   /   $name",color=Pearl,fontSize=15.sp,maxLines=1)
             Text(String.format(Locale.ROOT,"%05.2f s    F%03d",f/60f,f),color=DeskGold,
                 fontFamily=FontFamily.Monospace,fontSize=14.sp)

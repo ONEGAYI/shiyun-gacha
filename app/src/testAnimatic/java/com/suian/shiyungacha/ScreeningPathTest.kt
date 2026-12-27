@@ -19,21 +19,21 @@ class ScreeningPathTest {
     }
 
     @Test fun onlyTheLiveFixedRateFilmRequestsASeamlessDisplayMatch() {
-        assertEquals(60, PathMode.LOCKED.surfaceFps(1,false,36))
-        assertNull(PathMode.LOCKED.surfaceFps(0,false,36))
-        assertNull(PathMode.LOCKED.surfaceFps(1,true,36))
-        assertNull(PathMode.LOCKED.surfaceFps(1,false,30))
-        assertNull(PathMode.DIRECT.surfaceFps(1,false,36))
-        assertNull(PathMode.PACE.surfaceFps(1,false,36))
+        assertEquals(60, PathMode.LOCKED.surfaceFps(BoardChoice.MORNING,false,36))
+        assertNull(PathMode.LOCKED.surfaceFps(BoardChoice.CLASSIC,false,36))
+        assertNull(PathMode.LOCKED.surfaceFps(BoardChoice.MORNING,true,36))
+        assertNull(PathMode.LOCKED.surfaceFps(BoardChoice.MORNING,false,30))
+        assertNull(PathMode.DIRECT.surfaceFps(BoardChoice.MORNING,false,36))
+        assertNull(PathMode.PACE.surfaceFps(BoardChoice.MORNING,false,36))
     }
 
     @Test fun privateProofAndLegacyStayOnTheTexturePath() {
-        assertFalse(PathMode.DIRECT.useSurface(0, false))
-        assertFalse(PathMode.DIRECT.useSurface(1, true))
-        assertFalse(PathMode.BASE.useSurface(1, false))
-        assertFalse(PathMode.PACE.useSurface(1, false))
-        assertTrue(PathMode.DIRECT.useSurface(1, false))
-        assertTrue(PathMode.LOCKED.useSurface(1,false))
-        assertFalse(PathMode.LOCKED.useSurface(1,true))
+        assertFalse(PathMode.DIRECT.useSurface(BoardChoice.CLASSIC, false))
+        assertFalse(PathMode.DIRECT.useSurface(BoardChoice.MORNING, true))
+        assertFalse(PathMode.BASE.useSurface(BoardChoice.MORNING, false))
+        assertFalse(PathMode.PACE.useSurface(BoardChoice.MORNING, false))
+        assertTrue(PathMode.DIRECT.useSurface(BoardChoice.MORNING, false))
+        assertTrue(PathMode.LOCKED.useSurface(BoardChoice.MORNING,false))
+        assertFalse(PathMode.LOCKED.useSurface(BoardChoice.MORNING,true))
     }
 }

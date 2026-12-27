@@ -1,10 +1,14 @@
 package com.suian.shiyungacha
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -12,9 +16,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-/** 朱砂试镜的时间轴是第一支的放映帧，不是材质坐标。其他菜名仍使用各自的字版。 */
+/** 晨光三道菜共用放映帧。家庭奖池里的同名自定义菜不带三字版。 */
 internal object SealCue {
-    fun matches(dish: String, hasInk: Boolean) = dish == "茶叶蛋" && !hasInk
+    fun matches(dish: String, hasInk: Boolean) = DishReveal.entries.any {
+        it.title == dish && (it.ink != null) == hasInk
+    }
     fun sample(source: Float, firstFrame: Int?) = firstFrame?.toFloat() ?: SealMotion.frame(source)
     fun visible(source: Float, firstFrame: Int?) = sample(source, firstFrame) > 503f
 
@@ -23,22 +29,31 @@ internal object SealCue {
 }
 
 @Composable
-internal fun PrepareSeal(dish: String?) {
-    if (dish == "茶叶蛋") LaunchedEffect(Unit) {
-        // 趁镜头还在云上就刻好五块版，不把制版和上传都挤到起笔那一拍。
+internal fun PrepareSeal(dish: String?, ink: ImageBitmap? = null) {
+    if (dish != null && SealCue.matches(dish, ink != null)) LaunchedEffect(dish, ink) {
+        // 趁镜头还在云上就刻好字版，不把制版和上传都挤到起笔那一拍。
         withContext(Dispatchers.Default) {
             SealBlocks.swipe.prepareToDraw()
             SealBlocks.star.prepareToDraw()
-            SealBlocks.letters.forEach { it.prepareToDraw() }
+            ink?.prepareToDraw()
+            if (dish == "茶叶蛋") SealBlocks.letters.forEach { it.prepareToDraw() }
+            if (ink != null && dish.endsWith('蛋')) SealBlocks.letters.last().prepareToDraw()
         }
     }
 }
 
 /** 同一组固定拓片用于手机和离线取景；每帧只动裁口、位姿和墨色浓淡。 */
-internal class SealPrinter {
+internal class SealPrinter(private val dish: String, private val ink: Bitmap?) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val nib = Path()
     private val left = floatArrayOf(85f, 270f, 411f)
+    // titles.py 按原稿三块印模的双倍宽度横排。只动取样框，不逐帧裁图。
+    private val cells = arrayOf(Rect(0, 0, 440, 430), Rect(440, 0, 790, 430), Rect(790, 0, 1250, 430))
+    private val dest = RectF()
+
+    init {
+        require(ink == null || (ink.width == 1250 && ink.height == 430))
+    }
 
     // 腕势沿斜线向右上方提。裁口留出长短不同的笔毫，避免像矩形擦除。
     private fun leadingEdge(front: Float): Path = nib.apply {
@@ -87,7 +102,16 @@ internal class SealPrinter {
                 if (alpha<=0f) continue
                 val p=SealMotion.letterOffset(frame,i)
                 paint.alpha=(255*alpha).roundToInt()
-                canvas.drawBitmap(SealBlocks.letters[i], 2f*(left[i]-10f*p), 490f-28f*p,paint)
+                val x = 2f*(left[i]-10f*p)
+                val y = 490f-28f*p
+                // 重字直接沿用手绘原稿，连飞白、砂眼的位置也相同。
+                if (ink == null || (i == 2 && dish[i] == '蛋')) {
+                    canvas.drawBitmap(SealBlocks.letters[i], x, y, paint)
+                } else {
+                    val src = cells[i]
+                    dest.set(x, y, x + src.width(), y + src.height())
+                    canvas.drawBitmap(ink, src, dest, paint)
+                }
             }
             canvas.restoreToCount(save)
         }
