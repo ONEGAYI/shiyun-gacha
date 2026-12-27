@@ -3,8 +3,9 @@ import numpy as np
 from numpy import cos, sin, exp
 from PIL import Image
 
+import rice_spoon
 from ink import canal
-from kiln import unit, xyz
+from kiln import turn, unit, xyz
 
 
 def noise(rng, shape, cell):
@@ -37,16 +38,16 @@ def porcelain(kind, pos, n, grain):
         body = blend(body, ink, painting*1.24+rim)
         return blend(body, gilt, band(t, .851, .004)+.6*band(t, .173, .003))
     if kind == 'spoon':
-        # 匙心的折枝梅
-        u = (x-.73)*.81+(z-1.03)*.586
-        v = (z-1.03)*.81-(x-.73)*.586
-        dye = .76*band(u-.08*sin(v*14), 0, .003)*band(v, 0, .145)
-        for xx, yy, r in ((.06, .048, .053), (-.061, -.045, .039), (-.084, .087, .024)):
+        u, _, v = np.moveaxis((pos-[.73, 0, 1.03]) @ turn(.626), -1, 0)
+        dye = rice_spoon.border(u, v, n[..., 1] > 0, grain)
+        # 匙心的折枝梅，侧枝与弦纹之间留白。
+        plum = .81*band(u-.063*sin(v*16), 0, .0027)*band(v, -.006, .133)
+        plum += .69*band(u+.071*sin(16*v), 0, .0021)*band(v, .034, .035)
+        for xx, yy, r in ((.049, .048, .043), (-.05, -.051, .037), (-.061, .066, .023)):
             a = np.arctan2(u-xx, v-yy)
             d = np.hypot(u-xx, v-yy)/r
-            dye += band(d, .63, .24+.19*cos(5*a), .12) + (d < .17)
-        body = blend(body, ink, dye*(n[..., 1] > .4))
-        return blend(body, gilt, band(y, .121, .004) * (v > -.18))
+            plum += band(d, .63, .24+.19*cos(5*a), .12) + (d < .17)
+        return blend(body, [14, 62, 132], dye+plum*(n[..., 1] > .4))
     cy = .403 if kind == 'cup' else .177
     a = np.arctan2(x+1.21, z+(.82 if kind == 'cup' else .72))
     t = y/cy

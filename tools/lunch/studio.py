@@ -71,11 +71,16 @@ def shade(vertices, faces, channels, tex, texture, out):
 
 def model(path, start=0, end=None):
     v,uv,tri,tex = unpack(path)
-    end = end or len(v)
-    keep = (tri.min(1)>=start)&(tri.max(1)<end)
     rgb = np.asarray(tex).astype(np.float32)
     rgb = np.clip((rgb-85.)*[1.075,1.02,.96]+[91,86,79],0,255).astype(np.uint8)
-    return v[start:end].astype(float), (tri[keep].astype(np.int32)-start), uv[start:end].copy(),rgb
+    return island((v.astype(float),tri.astype(np.int32),uv.copy(),rgb),start,end)
+
+
+def island(mesh,start=0,end=None):
+    v,tri,uv,rgb = mesh
+    end = end if end is not None else len(v)
+    keep = (tri.min(1)>=start)&(tri.max(1)<end)
+    return v[start:end], tri[keep]-start, uv[start:end], rgb
 
 
 def wonton():
@@ -158,13 +163,20 @@ class Placement(NamedTuple):
     roll: float
 
 
+def lunch_meshes(vertex_count):
+    # kiln 按图集岛高度排序。中间只含汤匙；柄长、圈数改变不截断，也不把花瓣带进来。
+    chopsticks = 2*8*17
+    petals = 2*8*15
+    return chopsticks, vertex_count-petals
+
+
 class Studio:
     def __init__(self):
         self.noon=model(MARKET/'noon.glb')
-        # 两根筷子各 8×17 点，瓷匙 13×105 点；留在桌面的两片花瓣不随匙移动。
-        cut = 2 * 8 * 17
-        self.scoop=model(MARKET/'atlunch.glb',cut,cut+13*105)
-        self.chop=model(MARKET/'atlunch.glb',0,cut)
+        props=model(MARKET/'atlunch.glb')
+        cut,stop=lunch_meshes(len(props[0]))
+        self.scoop=island(props,cut,stop)
+        self.chop=island(props,0,cut)
         self.food=wonton()
         self.willow=Image.open(MARKET/'willow.webp').convert('RGB')
         self.paint=Image.open(GEN/'feast-table/assets/feast/lacquer.jpg').convert('RGB')

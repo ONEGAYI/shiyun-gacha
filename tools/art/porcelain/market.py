@@ -3,6 +3,7 @@ import sys
 import numpy as np
 from numpy import cos, sin, pi
 
+import rice_spoon
 from check import NAMES, OUT
 from glaze import shade
 from kiln import Scene, TAU, ellipsoid, pipe, tilt, turn, wheel, xyz
@@ -148,17 +149,10 @@ def earthenware(scene):
 
 
 def spoon(scene):
-    profile = [(0, 0), (.068, 0), (.115, .019), (.157, .053),
-               (.18, .092), (.181, .114), (.178, .121), (.169, .124),
-               (.161, .117), (.15, .091), (.12, .061), (.067, .039), (0, .035)]
-    p = wheel(profile, 104)
-    # 匙把与匙心同一曲面。弧长拉长的地方同时抬高背脊。
-    x, y, z = np.moveaxis(p.copy(), -1, 0)
-    handle = np.clip((-z-.103)/.077, 0, 1)
-    p[..., 2] = z*1.34-.557*handle**2
-    p[..., 1] += .135*handle**1.4
-    p[..., 0] *= 1+.29*handle**4
-    scene.add(p @ turn(-.626)+[.73, 0, 1.03], 'spoon', (810, 208))
+    # Z 向上的厘米母型转至首页，保留旧匙心、轴向和投影长度。
+    p = rice_spoon.surface()[..., [0, 2, 1]] * [.08, .08, -.08]
+    # 烘焙按岛高降序排列，午市瓷匙紧跟两根 605 像素高的筷子。
+    scene.add(p @ turn(-.626)+[.73, 0, 1.03], 'spoon', (769, 456))
 
 
 def chopsticks(scene):
