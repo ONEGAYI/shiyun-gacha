@@ -235,3 +235,5 @@ tasks.matching {
     it.name in ['generateProbeLintVitalReportModel', 'lintVitalAnalyzeProbe',
                 'generateProbeLintReportModel', 'lintAnalyzeProbe']
 }.configureEach { dependsOn catalogTask }
+
+apply from: 'lunch.gradle'

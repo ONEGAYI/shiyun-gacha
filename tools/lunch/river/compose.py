@@ -220,7 +220,7 @@ def ceramic(im,t):
     return Image.fromarray(g.byte(src+(_PIGMENT[shade]-src)*k))
 
 
-def print_leaf(im,t,shot):
+def leaf_pose(t,shot):
     # 钴蓝的反光越过券石，末帧对准三维叶舟的质心和惯性方向。
     x,y,w,angle,spin=g.flight(t)
     k=ease(t,4.13,4.30)
@@ -230,6 +230,11 @@ def print_leaf(im,t,shot):
     y+=(dy-y)*k
     angle+=(tilt-angle)*k
     spin+=(roll-spin)*k
+    return x,y,w,angle,spin,k
+
+
+def print_leaf(im,t,shot):
+    x,y,w,angle,spin,k=leaf_pose(t,shot)
     if k<1.:
         if k>0:
             reflection=im.copy()
@@ -338,6 +343,11 @@ def mixdown(shot):
     fx=track(shot)
     if shot!='A':
         return fx
+    return soundtrack(fx)['mix']
+
+
+def soundtrack(fx):
+    """手机可关闭任一母线；主混保留定稿的加法、淡出顺序和精度。"""
     # 笛子从釉面延续到实桌，瓷碰、归匙、漆盘停稳和落印时给近景拟音让位。
     # 每行是时间（秒）、器乐与拟音相对于各自母带的 dB。
     marks=np.array([
@@ -350,9 +360,12 @@ def mixdown(shot):
     t=np.arange(len(fx))/RATE
     def gain(db):
         return np.power(10.,np.interp(t,marks[:,0],db)/20).astype('f')[:,None]
-    mix=score()*gain(marks[:,1])+fx*gain(marks[:,2])
-    mix[-1440:]*=np.linspace(1,0,1440)[:,None]**2
-    return mix
+    music=score()*gain(marks[:,1])
+    effects=fx*gain(marks[:,2])
+    stems={'music':music,'effects':effects,'mix':music+effects}
+    for stem in stems.values():
+        stem[-1440:]*=np.linspace(1,0,1440)[:,None]**2
+    return stems
 
 
 def finish(work,shot):

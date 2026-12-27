@@ -2,6 +2,22 @@
 
 [播放定稿](http://127.0.0.1:47652/#b21e2b19b9b1555f98afbd6519087153)。画面从主菜单的青花碗进入水乡，4.30 秒收成匙心的釉画，4.73 秒沿匙颈后撤看见小馄饨。6.85 秒漆盘停稳。全长 9.6 秒，540 × 1200，60 fps。
 
+## 家庭版 · 把这一餐端上桌
+
+在午餐菜单选好菜，点「今天吃什么」。桥洞和金叶跟着同一条摄影轨迹，漆盘上端出的是这次抽到的第一道菜或自写食签。6.85 秒停盘，7.26 秒进入上菜段，第一盘在 9.16 秒入格，9.60 秒原曲收束；多份接着入格。「跳过动画」直接到同一桌，「整餐重抽」不重放水乡前奏。
+
+家庭包由根目录的 [build.cmd](../../build.cmd) 生成。只重建午餐素材，可在安装好仓库美术依赖、已缓存 Gradle 依赖的环境执行：
+
+~~~powershell
+.\gradlew.bat --offline --max-workers=2 :app:prepareLunch
+~~~
+
+[构建任务](../../app/lunch.gradle)调用[手机导出器](river/mobile.py)，不依赖外部影片或旧版渲染目录。输出位于 `app/build/generated/lunch-*/assets/noon/`：
+
+- `camera`：从 [A 版摄影机](river/motion.py)导出盘底位置、焦距和姿态；[首盘跟镜](../../app/src/feast/java/com/suian/shiyungacha/NoonLens.kt)按绝对时间把真实网格交给入格轨迹。独立食器审片的单测也只需这张数表。
+- `canal`、`room`：[水乡](../../app/src/feast/java/com/suian/shiyungacha/RiverScene.kt)分别移动岸、柳、桥、倒影与金叶；[水榭](../../app/src/feast/java/com/suian/shiyungacha/NoonStage.kt)由 13 个空景机位及其射线采样网格重投影。画幅以原片为准，不把食物、题字烘进漆盘。
+- `sound`：从本仓库原件输出整段混音、单独音乐、单独拟音三条 Ogg。两个开关都关时不启动播放器。
+
 ## 只换声音，不重画镜头
 
 把 A 的原画面放在工作目录的 `delivery/A.video.mp4`。在独立工作树根目录运行：

@@ -1,0 +1,64 @@
+// 一匙载舟只在家庭包提供。相机可单独校验，单测和旧版审片不渲染水榭。
+def repo = rootProject.projectDir
+def python = providers.environmentVariable('SHIYUN_PYTHON').getOrElse(
+    System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3')
+def river = rootProject.file('tools/lunch/river')
+def camera = rootProject.files('tools/lunch/river/mobile.py', 'tools/lunch/river/motion.py')
+def pigment = rootProject.files('tools/lunch/river/compose.py', 'tools/lunch/glaze.py',
+    'tools/lunch/porcelain_in.py', 'tools/lunch/studio.py', 'art/illustrations/horizons.png',
+    'tools/art/porcelain/rice_spoon.py', 'tools/art/porcelain/kiln.py', 'tools/art/porcelain/check.py')
+def market = layout.buildDirectory.dir('generated/shiyun/assets/stage/market')
+def lacquer = layout.buildDirectory.file('generated/feast-table/assets/feast/lacquer.jpg')
+
+def assets = [:]
+def bake = { String part, inputsForPart, Closure extra ->
+    def folder = layout.buildDirectory.dir("generated/lunch-${part}/assets")
+    assets[part] = folder
+    android.sourceSets.probe.assets.srcDir(folder)
+    tasks.register("prepareLunch${part.capitalize()}", Exec) {
+        group = 'art'
+        inputs.files(camera, inputsForPart).withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.property('python', python)
+        outputs.dir(folder)
+        workingDir repo
+        environment 'PYTHONUTF8', '1'
+        environment 'PYTHONDONTWRITEBYTECODE', '1'
+        environment 'NUMBA_CACHE_DIR', temporaryDir.absolutePath
+        environment 'TEMP', temporaryDir.absolutePath
+        environment 'TMP', temporaryDir.absolutePath
+        environment 'OPENBLAS_NUM_THREADS', '1'
+        commandLine python, '-B', new File(river, 'mobile.py'), part, folder.get().dir('noon').asFile
+        extra(delegate)
+    }
+}
+def lens = bake('camera', []) {}
+def water = bake('canal', pigment) { task ->
+    task.dependsOn 'generateStage', 'prepareFeastTable'
+    task.inputs.files(market.map { it.asFileTree.matching { include 'noon.glb', 'atlunch.glb', 'willow.webp' } }, lacquer)
+    task.args market.get().asFile, lacquer.get().asFile
+}
+def room = bake('room', pigment) { task ->
+    task.inputs.files(fileTree(river) { include 'film.py', 'tableau.py', 'teahouse.py', 'inkboat.py' })
+    task.inputs.property('blender', providers.environmentVariable('BLENDER').getOrElse('blender'))
+    task.args task.temporaryDir
+}
+def audio = bake('sound', rootProject.files('tools/lunch/river/compose.py', 'tools/lunch/foley.py',
+    'art/audio/river-light.wav', 'art/audio/foley.wav')) { task ->
+    task.inputs.property('ffmpeg', providers.environmentVariable('FFMPEG').getOrElse('ffmpeg'))
+}
+def lunch = tasks.register('prepareLunch') {
+    group = 'art'
+    dependsOn lens, water, room, audio
+}
+tasks.matching {
+    it.name in ['mergeProbeAssets', 'generateProbeLintVitalReportModel', 'lintVitalAnalyzeProbe',
+                'generateProbeLintReportModel', 'lintAnalyzeProbe']
+}.configureEach { dependsOn lunch }
+
+def feastScreening = providers.gradleProperty('feast').isPresent()
+tasks.withType(Test).configureEach {
+    if (name == 'testProbeUnitTest' || (feastScreening && name == 'testAnimaticUnitTest')) {
+        dependsOn lens
+        inputs.dir(assets.camera)
+    }
+}

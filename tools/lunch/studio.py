@@ -3,6 +3,7 @@ import math
 import os
 import struct
 import sys
+from functools import cached_property
 from typing import NamedTuple
 from pathlib import Path
 
@@ -171,16 +172,24 @@ def lunch_meshes(vertex_count):
 
 
 class Studio:
-    def __init__(self):
-        self.noon=model(MARKET/'noon.glb')
-        props=model(MARKET/'atlunch.glb')
+    # 手机只借开场的碗、柳岸、桌面和瓷匙。离线样片画到端菜时才取固定菜和题字。
+    @cached_property
+    def food(self):
+        return wonton()
+
+    @cached_property
+    def sign(self):
+        return Image.open(GEN/'feast-signs/assets/feast/ink/wontons.png').convert('RGBA')
+
+    def __init__(self, *, market=None, worktop=None):
+        market = market or MARKET
+        self.noon=model(market/'noon.glb')
+        props=model(market/'atlunch.glb')
         cut,stop=lunch_meshes(len(props[0]))
         self.scoop=island(props,cut,stop)
         self.chop=island(props,0,cut)
-        self.food=wonton()
-        self.willow=Image.open(MARKET/'willow.webp').convert('RGB')
-        self.paint=Image.open(GEN/'feast-table/assets/feast/lacquer.jpg').convert('RGB')
-        self.sign=Image.open(GEN/'feast-signs/assets/feast/ink/wontons.png').convert('RGBA')
+        self.willow=Image.open(market/'willow.webp').convert('RGB')
+        self.paint=Image.open(worktop or GEN/'feast-table/assets/feast/lacquer.jpg').convert('RGB')
         self.light=self._light()
         sy,sx=np.indices((440,480),dtype=np.float32)
         soft=np.sin(np.pi*sx/480)**2*np.sin(np.pi*sy/440)**2
