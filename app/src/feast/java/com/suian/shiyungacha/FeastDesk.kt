@@ -16,7 +16,17 @@ internal data class Hit(val title:String,val x:Int,val y:Int,val w:Int,val h:Int
 internal class FeastDesk(
     val host:FeastActivity, val state:FeastSession, val film:BoardTexture, val audio:MediaPlayer
 ):FrameLayout(host) {
-    val art=FeastArt(context)
+    private val art=FeastArt(context)
+    val trays=TraySurface(context){ reason->
+        host.runOnUiThread {
+            Log.e("Feast19","render error: $reason")
+            sceneFault=true
+            ready=false
+            invalidate()
+        }
+    }
+    private val sounds=TableSounds(context)
+    private var contacts=Touchdowns()
     var page=if (state.wall.isEmpty()) Page.HOME else Page.WALL
     var ready=false
     var sceneFault=false
@@ -52,7 +62,16 @@ internal class FeastDesk(
         setWillNotDraw(false)
         isClickable=true
         importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO
+        addView(trays,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
         if (page==Page.WALL) art.prime(state.wall)
+        trays.prepare((state.wall+state.items.map{it.key}).distinct())
+    }
+    fun release(){
+        trays.release()
+        sounds.release()
+    }
+    fun landed(place:Serving.Place){
+        if(contacts.strike(place)) sounds.play("set",place.seat.x)
     }
     fun atRest()=if (page==Page.HOME) 210 else 573
     fun pause(){pausedAt=now()}
@@ -145,13 +164,14 @@ internal class FeastDesk(
             .setPositiveButton("允许重复"){_,_->again()}.show()
     }
     fun open(short:Boolean,allow:Boolean=false){
-        if(!ready || state.size==0 || page!=(if(short)Page.WALL else Page.HOME))return
+        if(sceneFault || !ready || swapIndex>=0 || state.size==0 || page!=(if(short)Page.WALL else Page.HOME))return
         if(!state.open(allow)){
             if(!allow)ask{open(short,true)}
             return
         }
         host.saveMeal()
-        art.prime(state.wall,true)
+        art.prime(state.wall)
+        contacts=Touchdowns()
         quiet()
         page=Page.OPEN
         swapIndex=-1
@@ -185,7 +205,10 @@ internal class FeastDesk(
         }
         oldPlate=old
         swapIndex=i
-        art.prime(listOf(oldPlate,state.wall[i]),true)
+        glide.forceFinished(true)
+        art.prime(listOf(oldPlate,state.wall[i]))
+        contacts=Touchdowns()
+        sounds.play("lift",PlaceSettings(state.size,heightDp).seat(i,scroll).x)
         swapAt=now()
         last="!"
         host.saveMeal()
@@ -230,7 +253,7 @@ internal class FeastDesk(
             speed=VelocityTracker.obtain()
         }
         speed?.addMovement(e)
-        if(limit>0 && page!=Page.OPEN && e.actionMasked==MotionEvent.ACTION_MOVE && abs(e.y-downY)>7f*unit){
+        if(limit>0 && swapIndex<0 && page!=Page.OPEN && e.actionMasked==MotionEvent.ACTION_MOVE && abs(e.y-downY)>7f*unit){
             drag=true
         }
         return drag
@@ -238,7 +261,7 @@ internal class FeastDesk(
     override fun onTouchEvent(e:MotionEvent):Boolean {
         // 在两列之间按下时，后续移动直接交给画布，不再经过子按钮拦截。
         speed?.addMovement(e)
-        if(!drag && limit>0 && page!=Page.OPEN && e.actionMasked==MotionEvent.ACTION_MOVE &&
+        if(!drag && limit>0 && swapIndex<0 && page!=Page.OPEN && e.actionMasked==MotionEvent.ACTION_MOVE &&
             abs(e.y-downY)>7f*unit) drag=true
         if(!drag)return true
         if(e.actionMasked==MotionEvent.ACTION_MOVE) {
@@ -254,19 +277,19 @@ internal class FeastDesk(
         return true
     }
     override fun onDraw(canvas:Canvas) {
-        val time=now()
+        val time=if(pausedAt>0L)pausedAt else now()
         seconds=(time-origin)/1000f
         unit=width/360f
         if (unit<=0f)return
         heightDp=height/unit
         buttons.clear()
         if(glide.computeScrollOffset())scroll=glide.currY.toFloat()
-        if(swapIndex>=0 && time-swapAt>620L)swapIndex=-1
+        if(swapIndex>=0 && time-swapAt>=TableService.exchangeMs)swapIndex=-1
         val frame=firstFrame+(time-started)*.06f
         val elapsed=(frame-443f)/.06f
         if(page==Page.OPEN) {
             film.seek(frame.toInt().coerceIn(0,573))
-            if(elapsed>FeastMotion.span(state.size))finishShow()
+            if(elapsed>=TableService.span(state.size))finishShow()
         }
         val s=canvas.save()
         canvas.scale(unit,unit)

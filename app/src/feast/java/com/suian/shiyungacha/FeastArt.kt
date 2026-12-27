@@ -7,7 +7,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** 一只盘子只取一个姿态；食物、食器和接触影共用同一外接框。 */
+/** 窗光和桌面在三维层之下，食器与热气共享同一个盘底锚点。 */
 internal class FeastArt(private val context:Context){
     private lateinit var c:Canvas
     private lateinit var desk:FeastDesk
@@ -25,14 +25,12 @@ internal class FeastArt(private val context:Context){
     private val red=0xff922615.toInt()
     private val heavy=Typeface.create("sans-serif-medium",Typeface.NORMAL)
     private val labels=mutableMapOf<String,Bitmap>()
-    private val plates=mutableMapOf<String,Pair<Bitmap,Bitmap>>()
-    private val turns=mutableMapOf<String,List<Bitmap>>()
-    private val bounds=context.assets.open("feast/plates/bounds.csv").bufferedReader().useLines{seq->
-        seq.drop(1).associate { line ->
-            val s=line.split(',')
-            s[0] to s.drop(1).map(String::toFloat)
-        }
+    private val lacquer=context.assets.open("feast/lacquer.jpg").use {
+        checkNotNull(BitmapFactory.decodeStream(it))
     }
+    private var items=emptyList<TrayItem>()
+    private var clipTop=0f
+    private var clipBottom=0f
     private val date=SimpleDateFormat("M 月 d 日  HH:mm",Locale.CHINA)
     private var h=800f
     private var now=0L
@@ -41,21 +39,7 @@ internal class FeastArt(private val context:Context){
         checkNotNull(BitmapFactory.decodeStream(it)) { path }
     }
     private fun mark(key:String)=labels.getOrPut(key){image("ink/$key")}
-    fun prime(keys:List<String>,animate:Boolean=false) {
-        if(animate) turns.keys.retainAll(keys.toSet())
-        keys.forEach { k->
-            mark(k)
-            plates.getOrPut(k){image("plates/$k") to image("plates/low/$k")}
-            if(animate) turns.getOrPut(k) {
-                val opt=BitmapFactory.Options().apply { inSampleSize=2 }
-                (1..5).map { i ->
-                    context.assets.open("feast/plates/tilt$i/$k.png").use {
-                        checkNotNull(BitmapFactory.decodeStream(it,null,opt))
-                    }
-                }
-            }
-        }
-    }
+    fun prime(keys:List<String>) { keys.forEach { mark(it) } }
     private fun ease(v:Float):Float{val s=v.coerceIn(0f,1f);return s*s*(3-2*s)}
     private fun alpha(col:Int,a:Float)=Color.argb((Color.alpha(col)*a.coerceIn(0f,1f)).roundToInt(),
         Color.red(col),Color.green(col),Color.blue(col))
@@ -267,48 +251,53 @@ internal class FeastArt(private val context:Context){
         desk.action(title,41f,y,78f,46f){desk.back()}
     }
 
-    private fun platter(key:String,x:Float,y:Float,w:Float,angle:Float,tilt:Float,lift:Float,a:Float,land:Float,steam:Boolean) {
-        if(a<=.001f)return
-        val pair=plates.getValue(key)
-        val b=bounds.getValue(key)
-        val low=pair.second
-        val normal=pair.first
-        val surf=(b[7]+(b[3]-b[7])*tilt-256f)/640f
-        val foot=y+w*surf
-        val sep=lift*w*.105f
-        val shade= a*(1-.64f*lift)
-        glow(x-w*.02f,foot-w*.032f+sep,w*.46f,w*(.105f+lift*.075f),alpha(0xe008100e.toInt(),shade))
-        if(key=="soy_cruller"){
-            glow(x-w*.23f,foot+sep-w*.03f,w*.21f,w*.066f,alpha(0xa0181108.toInt(),shade))
+    private fun tabletop(a:Float){
+        if(a<=0f)return
+        // 端盘的手收远，桌面上的窗光也略收进画框。漆面纹理只走一层。
+        val reach=1f-a
+        val dx=43f*reach
+        val dy=h*.116f*reach
+        color(alpha(Color.WHITE,a))
+        r.set(-dx,-dy,360f+dx,h+dy)
+        c.drawBitmap(lacquer,null,r,p)
+        glow(310f,126f,228f,h*.48f,alpha(0x23ffd087,a))
+        dots(a*.46f)
+    }
+
+    private fun inlay(seat:PlaceSettings.Seat,a:Float){
+        if(a<=0f)return
+        val (x,y,w)=seat
+        // 下缘留给菜名。浅浅的嵌铜弧固定在桌上，不跟盘子滑行。
+        val rx=.539f*w
+        val ry=.348f*w
+        val center=y+.018f*w
+        r.set(x-rx,center-ry,x+rx,center+ry)
+        color(alpha(0x33142420,a))
+        c.drawOval(r,p)
+        color(alpha(0x8a07191a.toInt(),a),1.4f)
+        c.drawOval(r,p)
+        r.offset(0f,-.72f)
+        color(alpha(gold,.36f*a),.74f)
+        c.drawArc(r,112f,313f,false,p)
+        color(alpha(gold,.67f*a),.95f)
+        c.drawArc(r,305f,36f,false,p)
+        c.drawArc(r,140f,16f,false,p)
+        r.inset(w*.018f,w*.012f)
+        color(alpha(gold,.19f*a),.56f)
+        c.drawArc(r,127f,286f,false,p)
+    }
+
+    private fun steam(canvas:Canvas) {
+        if(items.isEmpty() || desk.page==Page.MENU)return
+        canvas.save()
+        canvas.clipRect(0f,clipTop,360f,clipBottom)
+        for((key,pose) in items){
+            if(key=="yogurt")continue
+            val w=pose.width
+            val drift=if(pose.lift>0f) .34f else .72f
+            fx.steam(canvas,pose.x,pose.y-w*.19f,w,t+pose.x*.004f,pose.opacity*drift)
         }
-        glow(x,foot-w*.054f+sep,w*.32f,w*.058f,alpha(0xb214100d.toInt(),shade*(1-lift)))
-        if(land>0f && land<1f) fx.landing(c,x,foot-4,w,land)
-        c.save()
-        c.translate(x,y)
-        c.rotate(angle)
-        // 按器皿的外缘连续改变投影，只在相邻两度之间过渡。两端保留高清图。
-        val phase=6f*tilt
-        val slot=phase.toInt().coerceIn(0,6)
-        val f=phase-slot
-        fun layer(index:Int,opacity:Float) {
-            if(opacity<=0f)return
-            val bmp=when(index){
-                0->low
-                6->normal
-                else->turns.getValue(key)[index-1]
-            }
-            val u=index/6f
-            val height=(b[7]-b[5])*(1-tilt)+(b[3]-b[1])*tilt
-            val projected=(b[7]-b[5])*(1-u)+(b[3]-b[1])*u
-            val h2=w*.4f*height/projected
-            r.set(-w*.5f,-h2,w*.5f,h2)
-            color(alpha(Color.WHITE,opacity))
-            c.drawBitmap(bmp,null,r,p)
-        }
-        layer(slot,a*(1-ease((f-.83f)/.17f)))
-        if(f>0 && slot<6)layer(slot+1,a*f)
-        c.restore()
-        if(steam && key!="yogurt")fx.steam(c,x,y-w*.07f,w,t+x*.03f,a*(.76f+.12f*sin(x)))
+        canvas.restore()
     }
 
     private fun caption(key:String,x:Float,y:Float,i:Int,a:Float,enabled:Boolean){
@@ -331,67 +320,35 @@ internal class FeastArt(private val context:Context){
     }
 
     private fun wall(opening:Boolean,ms:Float){
-        val a=if(opening)ease((ms-785)/1020f) else 1f
-        val title=if(opening)ease((ms-1010)/690f) else 1f
-        val list=state.wall
-        val n=list.size
-        if(n<1)return
-        scrollShade(a)
-        val single=n==1
-        val trio=n==3
-        val rows=if(trio)2 else (n+1)/2
-        val available=h-245f
-        val row=if(rows==1)available.coerceAtMost(342f) else (available/rows).coerceIn(193f,if(n==4)240f else 265f)
-        val top=128f+max(0f,available-row*rows)*.45f
-        val limit=max(0f,row*rows-available)
+        val a=if(opening)ease((ms-690f)/980f) else 1f
+        val title=if(opening)ease((ms-1080f)/660f) else 1f
+        val n=state.wall.size
+        if(n==0)return
+        tabletop(a)
+        val shot=Serving(state.wall,h,if(opening)ms else null,desk.scroll,
+            desk.swapIndex,desk.oldPlate,(now-desk.swapAt).toFloat())
+        val limit=shot.layout.limit
         desk.limit=limit
-        // 多屏墙随出笼顺序上移，当前行始终看得见；落定后可上下拖动。
-        if(opening && limit>0) {
-            val beat=1050f-75f*(n-3).coerceIn(0,6)
-            val lastHit=1760f+beat*(n-1)
-            desk.scroll=limit*ease((ms-1680f)/max(1f,lastHit-1800f))
-        }
-        val transition=if(opening)ease((ms-(FeastMotion.span(n)-395))/395f) else 1f
-        val visibleTop=if(opening)0f else 123f
+        desk.scroll=shot.scroll
+        items=shot.items
+        val interactive=!opening && desk.swapIndex<0
+        val transition=if(opening)ease((ms-(TableService.span(n)-395))/395f) else 1f
+        clipTop=shot.layout.head*title
+        clipBottom=h-shot.layout.tail*transition
         c.save()
-        c.clipRect(0f,visibleTop,360f,if(opening)h else h-108f)
-        for(i in list.indices){
-            val ri=if(trio) (i+1)/2 else i/2
-            val solo=if(trio) i==0 else n%2==1 && i==n-1
-            val x=if(solo) 180f else if((if(trio)i-1 else i)%2==0)93f else 267f
-            val ty=top+row*ri-desk.scroll+row*.43f-(if(single) 12f else 19f)
-            val w=when {
-                single ->253f
-                trio && solo ->min(220f,(row-65f)*1.3f)
-                else ->min(174f,(row-62f)*1.27f)
+        c.clipRect(0f,clipTop,360f,clipBottom)
+        // 先见漆面，再见嵌铜。笼屉还在近景时不让餐位悬在雾里。
+        val etched=ease((a-.68f)/.32f)
+        for(place in shot.places){
+            val (i,seat,item,incoming)=place
+            inlay(seat,etched)
+            if(item==null)continue
+            val pose=item.pose
+            if(incoming && pose.land>0f && pose.land<1f){
+                desk.landed(place)
+                fx.landing(c,pose.x,pose.y,pose.width,pose.land)
             }
-            val labelY=ty+w*.345f+9f
-            if(!opening && (ty>h+90f||labelY<10))continue
-            val col=alpha(gold,a*.24f)
-            val ring=if(single)138f else if(solo&&trio)99f else 76f
-            if(a>0) {
-                arc(x,ty,ring,-153f,126f,col,.62f)
-                diamond(x,ty-ring,3f,alpha(gold,a*.6f))
-                for(side in listOf(-1f,1f))diamond(x+side*.891f*ring,ty-ring*.455f,2.3f,col)
-            }
-            val key=list[i]
-            val sy=if(i==0)h*.573f else h*.867f
-            val sw=if(i==0)284f else min(249f,h*.306f)
-            val pose=FeastMotion.pose(ms,i,n,180f,sy,sw,x,ty,w)
-            if(pose.alpha<=0f)continue
-            if(i==desk.swapIndex){
-                val u=((now-desk.swapAt)/620f).coerceIn(0f,1f)
-                val out=ease(u/.4f)
-                val inc=ease((u-.27f)/.73f)
-                val wave=sin(PI.toFloat()*inc)
-                platter(desk.oldPlate,x-w*.13f*out,ty-25*out,w*(1-.29f*out),-9*out,1f,out,1-out,1f,false)
-                if(inc>0)platter(key,x+(1-inc)*w*.12f,ty+(1-inc)*16f-17*wave,
-                    w*(.69f+.31f*inc+.13f*wave),6f*(1-inc),inc,wave,ease(inc*3),ease((inc-.53f)/.47f),true)
-                caption(if(u<.4f)desk.oldPlate else key,x,labelY,i,if(u<.4f)1-out else inc,false)
-            } else {
-                platter(key,pose.x,pose.y,pose.width,pose.angle,pose.tilt,pose.lift,pose.alpha,pose.land,true)
-                caption(key,x,labelY,i,pose.land,!opening)
-            }
+            caption(item.key,seat.x,seat.caption,i,pose.land,interactive)
         }
         c.restore()
         if(title>0){
@@ -412,7 +369,7 @@ internal class FeastArt(private val context:Context){
             val by=h-62
             ribbon(94f,by,145f,51f,"again",false)
             ribbon(257f,by,158f,51f,"accept")
-            if(!opening) {
+            if(interactive) {
                 desk.action("整餐重抽",94f,by,146f,53f){desk.open(true)}
                 desk.action("就吃这个",257f,by,160f,53f){desk.confirm()}
             }
@@ -426,7 +383,7 @@ internal class FeastArt(private val context:Context){
     }
     private fun opening(frame:Float,ms:Float){
         if(ms>=0f) wall(true,ms)
-        if(ms<FeastMotion.span(state.size)-390){
+        if(ms<TableService.span(state.size)-390){
             rect(317f,48f,60f,28f,14f,0x66202425)
             rect(317f,48f,59f,27f,14f,0x88fff1d0.toInt(),.65f)
             txt("跳过 ›",317f,47.5f,12.5f,cream)
@@ -466,13 +423,18 @@ internal class FeastArt(private val context:Context){
             }
             desk.limit=max(0f,y+25-h)
         }else {
+            clipTop=110f
+            clipBottom=h-20
+            val menu=ArrayList<TrayItem>()
             for((i,d) in state.items.withIndex()){
                 val x=61f+119f*(i%3)
                 val y=171f+i/3*129f
                 if(y-desk.scroll < 28f||y-desk.scroll>h+100f)continue
-                platter(d.key,x,y,113f,0f,1f,0f,1f,1f,false)
+                val base=y+8f+16f*(1-a)-desk.scroll
+                menu.add(TrayItem(d.key,TrayPose(x,base,97f,41f,0f,0f,0f,3.6f,0f,1f,1f)))
                 brush(d.key,x,y+54,min(112f,d.title.length*16f),cream,17f)
             }
+            items=menu
             desk.limit=max(0f,161f+129f*((count+2)/3)-h)
         }
         c.restore()
@@ -482,13 +444,19 @@ internal class FeastArt(private val context:Context){
         desk=view
         h=desk.heightDp
         now=clock
+        items=emptyList()
+        clipTop=0f
+        clipBottom=h
         when(desk.page) {
             Page.HOME ->home()
             Page.MENU ->listPage(false)
             Page.BOOK ->listPage(true)
             Page.OPEN ->opening(frame,ms)
-            Page.WALL ->wall(false,FeastMotion.span(state.wall.size))
+            Page.WALL ->wall(false,TableService.span(state.wall.size))
         }
+        // 食器直出到独立的透明片面；空帧也要提交，收盘后不残留上一次画面。
+        desk.trays.submit(items,h,clipTop,clipBottom)
+        steam(canvas)
         val elapsed=(clock-desk.tapTime)/350f
         if(elapsed in 0f..1f){
             val x=desk.tapX

@@ -5,6 +5,25 @@ import org.junit.Test
 import kotlin.random.Random
 
 class FeastSessionTest {
+    @Test fun theOriginalRecordingCanBeComparedWithoutReplacingItsDraws() {
+        val f=java.io.File.createTempFile("service","shot")
+        try {
+            f.writeText("46488946")
+            val meal=FeastSession.forScreening(f)
+            assertFalse(f.exists())
+            meal.select(1)
+            meal.adjust(0,1)
+            assertTrue(meal.open(false))
+            assertEquals(listOf("buns","wontons","tea_egg","yogurt"),meal.wall)
+            assertTrue(meal.swap(0,false))
+            assertEquals(listOf("shaomai","wontons","tea_egg","yogurt"),meal.wall)
+            assertTrue(meal.open(false))
+            assertEquals(listOf("sandwich","congee","lava_bun","yogurt"),meal.wall)
+        } finally {
+            f.delete()
+        }
+    }
+
     @Test fun onePlacePerPortionAndAllTwentyAppearInMenus() {
         val state=FeastSession(Random(8))
         assertEquals(20, state.items.map { it.key }.distinct().size)
