@@ -38,7 +38,22 @@ internal class FeastArt(private val context:Context){
     private fun image(path:String):Bitmap=context.assets.open("feast/$path.png").use {
         checkNotNull(BitmapFactory.decodeStream(it)) { path }
     }
-    private fun mark(key:String)=labels.getOrPut(key){image("ink/$key")}
+    private fun mark(key:String)=labels.getOrPut(key) {
+        val name=DishCard.title(key)
+        if(name==null) image("ink/$key") else {
+            // 签面跟食器走三维管线；这里仅为格下题名生成一次透明字模。
+            val font=Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface=Typeface.create(Typeface.SERIF,Typeface.BOLD)
+                color=Color.WHITE
+                textSize=64f
+            }
+            val width=ceil(font.measureText(name)).toInt()+8
+            val height=ceil(font.descent()-font.ascent()).toInt()+4
+            Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888).also {
+                Canvas(it).drawText(name,4f,2f-font.ascent(),font)
+            }
+        }
+    }
     fun prime(keys:List<String>) { keys.forEach { mark(it) } }
     private fun ease(v:Float):Float{val s=v.coerceIn(0f,1f);return s*s*(3-2*s)}
     private fun alpha(col:Int,a:Float)=Color.argb((Color.alpha(col)*a.coerceIn(0f,1f)).roundToInt(),
@@ -248,7 +263,7 @@ internal class FeastArt(private val context:Context){
         line(30f,y-6,24f,y,cream,1.6f)
         line(24f,y,30f,y+6,cream,1.6f)
         txt(title,51f,y,12f,cream)
-        desk.action(title,41f,y,78f,46f){desk.back()}
+        desk.action(title,41f,y,78f,46f){if(!desk.back())desk.host.finish()}
     }
 
     private fun tabletop(a:Float){
@@ -308,19 +323,21 @@ internal class FeastArt(private val context:Context){
         brush(key,x,sy+1,tw,alpha(0x81061718.toInt(),a),20f)
         brush(key,x,sy,tw,alpha(cream,a),20f)
         val yy=sy+29
-        val col=alpha(0xffffd497.toInt(),a)
+        val possible=state.canSwap(i)
+        val intensity=if(possible)a else a*.38f
+        val col=alpha(0xffffd497.toInt(),intensity)
         rect(x,yy,79f,25f,13f,alpha(0x4a061b20,a))
-        rect(x,yy,79f,25f,13f,alpha(gold,.65f*a),.7f)
+        rect(x,yy,79f,25f,13f,alpha(gold,.65f*intensity),.7f)
         arc(x-22,yy,5f,-68f,287f,col,1.1f)
         line(x-26,yy-4,x-27,yy,col,1.1f)
         line(x-26,yy-4,x-22,yy-4,col,1.1f)
         txt("换一道",x+6,yy,12f,col,true)
-        if(enabled && yy>120f && yy<h-105f)
-            desk.action("换一道 "+label,x,yy,99f,42f){desk.swap(i)}
+        if(enabled && possible && yy>120f && yy<h-105f)
+            desk.action("换一道 "+label,x,swapCenter(yy,clipTop,clipBottom),99f,42f){desk.swap(i)}
     }
 
     private fun wall(opening:Boolean,ms:Float){
-        val a=if(opening)ease((ms-690f)/980f) else 1f
+        val a=if(opening && desk.lens!=null)ease((ms-690f)/980f) else 1f
         val title=if(opening)ease((ms-1080f)/660f) else 1f
         val n=state.wall.size
         if(n==0)return
@@ -389,7 +406,7 @@ internal class FeastArt(private val context:Context){
             txt("跳过 ›",317f,47.5f,12.5f,cream)
             desk.action("跳过动画",317f,48f,70f,46f){desk.skip()}
         }
-        if(frame<26f || desk.quick && ms<150f) {
+        if(desk.lens!=null && (frame<26f || desk.quick && ms<150f)) {
             val mist=if(desk.quick) 1-ease((ms+200)/350f) else 1-ease(frame/26f)
             shade(0f,h,alpha(0xffc7d2ce.toInt(),mist),alpha(0xffffdfb5.toInt(),mist))
         }
@@ -400,7 +417,8 @@ internal class FeastArt(private val context:Context){
         back("返回")
         brush(if(book)"book" else "menu",180f,62f,if(book)67f else 136f,cream,33f)
         val count=if(book)desk.journal.size else state.items.size
-        txt(if(book)"$count 餐" else "$count 味",316f,54f,13f,gold,true)
+        if(book && desk.host.integrated) topTag(303f,53f,"食单"){desk.panel(Page.MENU)}
+        else txt(if(book)"$count 餐" else "$count 味",316f,54f,13f,gold,true)
         trim(98f,28f,alpha(gold,.52f))
         diamond(180f,98f,6f,gold)
         val a=ease((now-desk.enterAt)/340f)
@@ -413,9 +431,13 @@ internal class FeastArt(private val context:Context){
             desk.journal.forEach{(stamp,names)->
                 txt(date.format(Date(stamp)),25f,y+12,12f,gold,true,Paint.Align.LEFT)
                 y+=40f
-                val lines=names.split("、")
+                val lines=if(names.startsWith('\n')) names.drop(1).lines() else names.split("、")
                 for((i,name) in lines.withIndex()){
-                    txt(name,25f,y+10,15f,cream,false,Paint.Align.LEFT)
+                    val isPool=desk.host.integrated && i==0
+                    p.textSize=15f
+                    p.typeface=if(isPool)heavy else Typeface.DEFAULT
+                    val size=15f*min(1f,308f/max(1f,p.measureText(name)))
+                    txt(name,25f,y+10,size,if(isPool)gold else cream,isPool,Paint.Align.LEFT)
                     y+=26f
                 }
                 line(25f,y+8,335f,y+8,alpha(gold,.33f),.7f)
@@ -448,7 +470,18 @@ internal class FeastArt(private val context:Context){
         clipTop=0f
         clipBottom=h
         when(desk.page) {
+            Page.ERROR -> {
+                tabletop(1f)
+                txt("场景加载失败",180f,h*.46f,18f,cream,true)
+                back("返回")
+                return
+            }
             Page.HOME ->home()
+            Page.WAIT -> {
+                tabletop(1f)
+                fx.seal(c,180f,h*.46f,128f,1f)
+                txt("准备开席",180f,h*.46f+54f,17f,cream,true)
+            }
             Page.MENU ->listPage(false)
             Page.BOOK ->listPage(true)
             Page.OPEN ->opening(frame,ms)

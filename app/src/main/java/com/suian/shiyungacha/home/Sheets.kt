@@ -43,13 +43,19 @@ internal fun Sheet(
     title: String,
     close: () -> Unit,
     footer: @Composable () -> Unit,
+    scroll: ScrollState = rememberScrollState(),
     body: @Composable ColumnScope.() -> Unit,
 ) {
     Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().displayCutoutPadding().imePadding(),
+            contentAlignment = Alignment.BottomCenter) {
+            val short = maxHeight < 440.dp
+            // 横屏键盘可能只留下不足一行的正文空间，此时允许连同标题和按钮一起滚动。
+            val scrollAll = maxHeight < 210.dp
+            val gap = if (short) 4.dp else 12.dp
             Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() },
                 indication = null, onClick = close).clearAndSetSemantics {})
-            Box(Modifier.statusBarsPadding().imePadding().padding(top = 16.dp)
+            Box(Modifier.padding(top = if (short) 4.dp else 16.dp)
                 .widthIn(max = 520.dp).fillMaxWidth()
                 .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
                 .background(Brush.linearGradient(listOf(Paper, Color(0xFFF9E6CA), Paper)))
@@ -71,19 +77,21 @@ internal fun Sheet(
                     }
                 }
                 Column(Modifier.fillMaxWidth().navigationBarsPadding()
-                    .padding(horizontal = 26.dp).padding(top = 13.dp, bottom = 32.dp)) {
+                    .then(if (scrollAll) Modifier.verticalScroll(scroll) else Modifier)
+                    .padding(horizontal = 22.dp)
+                    .padding(top = if (short) 4.dp else 13.dp, bottom = if (short) 6.dp else 24.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(title, Modifier.weight(1f).semantics { heading() }, style = ink(30))
+                        Text(title, Modifier.weight(1f).semantics { heading() }, style = ink(if (short) 25 else 30))
                         Box(Modifier.size(48.dp).clip(CircleShape)
                             .clickable(role = Role.Button, onClick = close)
                             .semantics { contentDescription = "关闭" }, contentAlignment = Alignment.Center) {
                             Mark(Symbol.Close, Ink, 24.dp)
                         }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    Column(Modifier.weight(1f, fill = false).fillMaxWidth()
-                        .verticalScroll(rememberScrollState()), content = body)
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(gap))
+                    val area = if (scrollAll) Modifier else Modifier.weight(1f, fill = false).verticalScroll(scroll)
+                    Column(area.fillMaxWidth(), content = body)
+                    Spacer(Modifier.height(gap))
                     footer()
                 }
             }
@@ -130,8 +138,17 @@ private fun Option(label: String, selected: Boolean, action: () -> Unit, scene: 
 }
 
 @Composable
-internal fun SelectSheet(book: MenuBook, page: Int, close: () -> Unit, select: (Int) -> Unit, add: () -> Unit) {
-    Sheet("选择奖池", close, { FlatAction("＋ 新建奖池", add) }) {
+internal fun SelectSheet(
+    book: MenuBook, page: Int, close: () -> Unit, select: (Int) -> Unit,
+    add: () -> Unit, addExample: (() -> Unit)?,
+) {
+    Sheet("选择奖池", close, {
+        if (addExample != null) {
+            FlatAction("＋ 添加早餐示例", addExample)
+            Divider()
+        }
+        FlatAction("＋ 新建奖池", add)
+    }) {
         book.pools.forEachIndexed { index, pool ->
             Option(pool.name, index == page, { select(index) }, pool.meal)
             Divider()
@@ -149,6 +166,80 @@ internal fun QualitySheet(value: Quality, close: () -> Unit, select: (Quality) -
     }
 }
 
+@Composable
+internal fun PendingSheet(pool: String, close: () -> Unit, resume: () -> Unit) {
+    Sheet("这餐还没选完", close, { LacquerButton("继续选餐", true, resume) }) {
+        Text("「$pool」还有一餐待确认。确认或放弃这餐后，就能修改奖池和搭配。", style = ink(18, Ochre))
+    }
+}
+
+@Composable
+internal fun PlanSheet(plan: MealPlan, close: () -> Unit, save: (Int, List<Int>) -> Unit) {
+    var preset by rememberSaveable { mutableIntStateOf(plan.selected) }
+    var counts by rememberSaveable { mutableStateOf(ArrayList(plan.counts)) }
+    val total = counts.sum()
+    Sheet("选择搭配", close, {
+        LacquerButton(if (total > 0) "确定搭配" else "至少选一份", true, total > 0) {
+            save(preset, counts)
+        }
+    }) {
+        plan.presets.indices.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { index ->
+                    val portions = plan.portions[index]
+                    val selected = preset == index && counts == portions
+                    val shape = RoundedCornerShape(14.dp)
+                    Column(Modifier.weight(1f).clip(shape)
+                        .background(if (selected) Vermilion else Paper)
+                        .border(1.dp, if (selected) Vermilion else Rule, shape)
+                        .selectable(selected, role = Role.RadioButton) {
+                            preset = index
+                            counts = ArrayList(portions)
+                        }.padding(vertical = 9.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(plan.presets[index], style = ink(19, if (selected) Paper else Ink))
+                        Text("${portions.sum()} 份", style = ink(15, if (selected) Gold else Ochre))
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("这次的份数", Modifier.weight(1f), style = ink(16, Ochre))
+            Text("共 $total 份", Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = ink(18, Vermilion))
+        }
+        Divider()
+        plan.groups.forEachIndexed { index, group ->
+            val n = counts[index]
+            fun adjust(delta: Int) {
+                counts = ArrayList(counts).apply { set(index, (get(index) + delta).coerceAtLeast(0)) }
+            }
+            Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(group, Modifier.weight(1f), style = ink(21))
+                Stepper("减少$group", "−", n > 0) { adjust(-1) }
+                Box(Modifier.widthIn(min = 46.dp), contentAlignment = Alignment.Center) {
+                    Text(n.toString(), style = ink(22, if (n > 0) Ink else Ochre))
+                }
+                Stepper("增加$group", "＋", true) { adjust(1) }
+            }
+            Divider()
+        }
+    }
+}
+
+@Composable
+private fun Stepper(description: String, mark: String, enabled: Boolean, action: () -> Unit) {
+    val color = if (enabled) Vermilion else Rule
+    Box(Modifier.size(48.dp).clip(CircleShape)
+        .clickable(enabled = enabled, role = Role.Button, onClick = action)
+        .semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(36.dp).border(1.5.dp, color, CircleShape), contentAlignment = Alignment.Center) {
+            Text(mark, Modifier.clearAndSetSemantics {}, style = ink(23, color))
+        }
+    }
+}
+
 private const val POOL_NAME = -1
 
 @Composable
@@ -157,6 +248,7 @@ internal fun EditSheet(book: MenuBook, index: Int, close: () -> Unit, save: (Poo
     var name by rememberSaveable { mutableStateOf(original?.name.orEmpty()) }
     var meal by rememberSaveable { mutableStateOf(original?.meal ?: book.active.meal) }
     var dishes by rememberSaveable { mutableStateOf(ArrayList(original?.dishes.orEmpty())) }
+    val scroll = rememberScrollState()
     var editing by rememberSaveable {
         mutableStateOf<Int?>(if (original == null) POOL_NAME else null)
     }
@@ -186,16 +278,20 @@ internal fun EditSheet(book: MenuBook, index: Int, close: () -> Unit, save: (Poo
         return
     }
     Sheet(if (original == null) "新建奖池" else "编辑奖池", close, {
-        FlatAction("＋ 添加菜品") { editing = dishes.size }
-        Spacer(Modifier.height(8.dp))
-        LacquerButton("保存", false) { save(Pool(meal, name, dishes)) }
-    }) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { FlatAction("＋ 添加菜品") { editing = dishes.size } }
+            Box(Modifier.weight(1f)) { LacquerButton("保存", true) { save(Pool(meal, name, dishes)) } }
+        }
+    }, scroll) {
         Row(Modifier.fillMaxWidth().heightIn(min = 62.dp)
             .clickable(role = Role.Button, onClickLabel = "修改奖池名称") { editing = POOL_NAME },
             verticalAlignment = Alignment.CenterVertically) {
-            Text(name, Modifier.weight(1f, fill = false), style = ink(26))
-            Spacer(Modifier.width(15.dp))
-            Mark(Symbol.Pen, Ochre, 24.dp)
+            Row(Modifier.weight(1f).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(name, Modifier.weight(1f, fill = false), style = ink(26))
+                Spacer(Modifier.width(10.dp))
+                Mark(Symbol.Pen, Ochre, 24.dp)
+            }
+            Text("${dishes.size} 道菜", style = ink(16, Ochre))
         }
         if (book.canChooseScene(index)) {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -238,7 +334,7 @@ private fun NameSheet(
     var error by rememberSaveable { mutableStateOf("") }
     val confirm = {
         val text = value.singleLineName().trim()
-        val limit = if (rename) 8 else 18
+        val limit = if (rename) POOL_NAME_LIMIT else 18
         error = when {
             !text.hasVisibleName() -> "请填写名称"
             text.length > limit -> "名称最多 $limit 个字"
@@ -248,8 +344,10 @@ private fun NameSheet(
         if (error.isEmpty()) accept(text)
     }
     Sheet(title, close, {
-        if (remove != null) FlatAction("删除菜品", remove)
-        LacquerButton("确定", true, confirm)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (remove != null) Box(Modifier.weight(1f)) { FlatAction("删除菜品", remove) }
+            Box(Modifier.weight(1f)) { LacquerButton("确定", true, confirm) }
+        }
     }) {
         BasicTextField(value, { value = it.singleLineName(); error = "" },
             modifier = Modifier.fillMaxWidth().focusRequester(focus)

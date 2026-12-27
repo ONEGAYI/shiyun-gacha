@@ -78,13 +78,32 @@ internal class BoardTexture(
     private val context:Context, private val timing:BoardTiming, private val dish:DishReveal?, private val plate:PrizePlate,
     private val proof:ProofFrames?, private val meter:BoardProbe?, private val mode:PathMode,
     private val appeared:(Int)->Unit,
-    private val complete:()->Unit, private val fail:()->Unit,
+    private val complete:()->Unit, private val family:FamilyFilm? = null, private val fail:()->Unit,
 ) : TextureView.SurfaceTextureListener, SurfaceHolder.Callback {
     private val thread=HandlerThread("Shiyun-board").apply { start() }
     private val queue=Handler(thread.looper)
     private val ui=Handler(Looper.getMainLooper())
-    private val home=MarketFrame(Meal.entries,0f,Quality.FINE)
-    private val budget=Budget(WIDTH,HEIGHT,BoardTiming.FPS,1f)
+    private val home=MarketFrame(Meal.entries,0f,family?.quality ?: Quality.FINE)
+    private val budget=family?.budget ?: Budget(WIDTH,HEIGHT,BoardTiming.FPS,1f)
+    private var run:FamilyFilm.Run?=null
+    private var recorded:FamilyFilm.Run?=null
+
+    fun startRecording() {
+        val source=family ?: return
+        stopRecording("cancel")
+        val next=source.Run()
+        run=next
+        queue.post { recorded=next }
+    }
+
+    fun stopRecording(reason:String) {
+        val current=run ?: return
+        run=null
+        queue.post {
+            recorded=null
+            current.finish(reason)
+        }
+    }
     private var stage:Stage?=null
     private var surface:Surface?=null
     private var chain:SwapChain?=null
@@ -100,7 +119,7 @@ internal class BoardTexture(
     val target: View = if (mode.useSurface(timing.scene,proof!=null)) {
         // 片面保持原尺寸，不让每帧都经过窗口纹理的再次采样与提交。
         SurfaceView(context).apply {
-            holder.setFixedSize(WIDTH,HEIGHT)
+            holder.setFixedSize(budget.w,budget.h)
             holder.addCallback(this@BoardTexture)
         }
     } else TextureView(context).apply { surfaceTextureListener=this@BoardTexture }
@@ -116,7 +135,7 @@ internal class BoardTexture(
     }
 
     override fun onSurfaceTextureAvailable(t:SurfaceTexture,w:Int,h:Int) {
-        t.setDefaultBufferSize(WIDTH,HEIGHT)
+        t.setDefaultBufferSize(budget.w,budget.h)
         attach { Surface(t).also { surface=it } }
     }
 
@@ -157,11 +176,11 @@ internal class BoardTexture(
     }
 
     override fun onSurfaceTextureSizeChanged(t:SurfaceTexture,w:Int,h:Int) {
-        t.setDefaultBufferSize(WIDTH,HEIGHT)
+        t.setDefaultBufferSize(budget.w,budget.h)
     }
 
     fun seek(frame:Int) {
-        requested=frame.coerceIn(0,timing.last)
+        requested=(family?.frame(frame) ?: frame).coerceIn(0,timing.last)
         pump()
     }
 
@@ -180,13 +199,14 @@ internal class BoardTexture(
         val requestNs=if(pulse!=null) System.nanoTime() else 0L
         fun submit() {
             renderTask(g) {
-                val call=if(pulse!=null) System.nanoTime() else 0L
+                val call=if(pulse!=null || recorded!=null) System.nanoTime() else 0L
                 val n=timing.source(f.toFloat())
                 val engine=checkNotNull(stage)
                 if(meter?.request?.witness==true) engine.witnessFrame(if(mark) f else -1)
                 val sent=engine.render(checkNotNull(chain),System.nanoTime(),n,
                     f.toFloat()/BoardTiming.FPS,budget.detail,true,home,null)
-                val returned=if(pulse!=null) System.nanoTime() else 0L
+                val returned=if(pulse!=null || recorded!=null) System.nanoTime() else 0L
+                recorded?.meter?.frame(call,sent,returned-call)
                 pulse?.render?.put(returned,f,requestNs,call,if(sent) 1 else 0)
                 if (!sent) {
                     queue.postDelayed({ submit() },3L)
@@ -214,6 +234,7 @@ internal class BoardTexture(
             if(obs.firstUpdate==0L) obs.firstUpdate=now
             obs.current?.texture?.put(now,updates+1)
         }
+        run?.updated()
         updates++
         if (proof==null) return
         val f=pending ?: return
@@ -265,6 +286,7 @@ internal class BoardTexture(
 
     fun release() {
         if (closed) return
+        stopRecording("cancel")
         closed=true
         queue.post {
             detach()
