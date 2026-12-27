@@ -221,13 +221,22 @@ class Studio:
         pool_shadow(im,x,y+length*.063,length*.18,length*.106,lift)
         project(im,self.scoop,p,self.scoop[2],x,y,scale,angle+90.,4.1)
 
-    def _table(self,im,t,edge,pan,zoom,tilt):
+    def _table(self,im,t,edge,pan,zoom,tilt,*,sweep=False):
         # 远岸被桌沿实际截去。斜窗光反射随物方摇移，纹理与近层有独立视差。
         if edge>=H:return
         iw,ih=self.grain.size
         origin=(375-(270+pan)/zoom,870-(700+tilt)/zoom)
-        tray=self.grain.transform((W,H),Image.Transform.AFFINE,
-               (1/zoom,0,origin[0],0,1/zoom,origin[1]),resample=Image.Resampling.BILINEAR,fillcolor=(29,64,63))
+        if sweep:
+            # 用实际足圈的落点反投漆纹；长桌横移中绝不能露出纯色补边。
+            dy = (self.y-edge)/zoom
+            width = .87+.00033*dy
+            sx = 375 + ((self.x-270)/width - pan)/zoom
+            sy = 137+dy*1.08
+            tray = Image.fromarray(cv2.remap(np.asarray(self.grain),sx,sy,cv2.INTER_LINEAR,
+                                              borderMode=cv2.BORDER_REFLECT_101))
+        else:
+            tray=self.grain.transform((W,H),Image.Transform.AFFINE,
+                   (1/zoom,0,origin[0],0,1/zoom,origin[1]),resample=Image.Resampling.BILINEAR,fillcolor=(29,64,63))
         tray=Image.blend(tray,Image.new('RGB',(W,H),(19,92,90)),.23)
         if edge>0:
             # 远岸投在漆面。越靠近镜头，水光越分散、越暗。
@@ -242,6 +251,10 @@ class Studio:
                 tray.paste(Image.fromarray(refl),(0,int(edge)),wt)
         sheen=self.shine
         tray.paste(sheen,(int(135+.26*pan+15*math.cos(t*.78)),int(edge-34+10*math.sin(t*.52))),sheen)
+        if sweep:
+            for offset in (-1180,-590,0,590):
+                x = int(-85+.89*pan+offset)
+                tray.paste(sheen,(x,int(edge+64)),sheen)
         d=ImageDraw.Draw(tray,'RGBA')
         for i,(u,v,z,s) in enumerate(self.rng):
             xx=270+pan*.8+(u-.5)*W*zoom
@@ -296,31 +309,91 @@ class Studio:
         v=v.filter(ImageFilter.GaussianBlur(7)).resize((W,H))
         im.paste((251,252,232),(0,0,W,H),v)
 
+    def _salon(self):
+        """临水茶亭的内墙。卷轴、竹隔和洞开的庭窗占据不同的横向位置。"""
+        h, w = 1100, 1500
+        y, x = np.mgrid[:h,:w].astype('f')
+        tone = (np.exp(-((x-511)/430)**2)*.31+.62
+                +.085*np.sin(x*.023+y*.019) + .044*np.sin(x*.134+y*.109))
+        paint = np.array([239,207,151])*tone[...,None]
+        screen = Image.fromarray(paint.astype('uint8')).convert('RGBA')
+        d = ImageDraw.Draw(screen)
+        # 把饭桌放在临水廊檐下，厅内只挂一卷画，窗外是另一进亮院。
+        d.rectangle((0,799,w,h),fill='#4a2d25')
+        for a in range(0,w,132):
+            d.rectangle((a+9,818,a+126,1088),fill='#633a26',outline='#ad7543',width=4)
+        d.rectangle((134,192,443,740),fill='#4c3a32')
+        d.rectangle((143,197,434,727),fill='#aa925b')
+        d.rectangle((156,223,420,705),fill='#e0c88f')
+        panel = ImageOps.fit(self.willow.convert('L'), (246,399), centering=(.72,.45))
+        ink = ImageOps.colorize(panel, '#293930','#ead29e')
+        screen.paste(ink, (166,262))
+        d.rectangle((360,600,382,634),fill='#933a22')
+        for a in (184,727,784):
+            d.rectangle((105,a,473,a+13),fill='#432520')
+            d.rectangle((106,a+2,472,a+5),fill='#cf9757')
+        d.rectangle((541,0,w,788), fill=(0,0,0,0))
+        for a in (0,96,773,792):
+            d.rectangle((0,a,w,a+22),fill='#3a211b')
+            d.rectangle((0,a+1,w,a+6),fill='#955730')
+        for a in (16, 490, 1032, 1426):
+            d.rectangle((a,0,a+70,h),fill='#4c241b')
+            d.rectangle((a+4,0,a+12,h),fill='#ad6837')
+            d.rectangle((a+51,0,a+63,h),fill='#351a12')
+        for a in (558,1100):
+            for j in range(8):
+                left=a+j*60
+                d.line((left,5,left,195),fill='#502a1b',width=9)
+                d.line((left,76,left+30,108,left+60,76,left+30,45,left,76),fill='#673521',width=8)
+            d.rectangle((a,172,a+480,203),fill='#613420')
+        return screen
+
     @staticmethod
     def serve_pose(t):
-        """碗中心是足圈中心；盘与影共用世界落点，惯性只作用于接触后的回摆。"""
-        approach = min(1., max(0., (t-5.90)/(6.70-5.90)))
-        arc = 1.-(1.-approach)**2.12
-        settle = max(0., t-6.70)
-        rebound = math.sin(33*settle)*math.exp(-13*settle)
-        drift = math.sin(17*settle)*math.exp(-8*settle)
-        rise = smooth(6.9, 8.35, t)
-        x = 835-565*arc-18*drift+18*math.sin(rise*math.pi)
-        y = 753+75*arc-54*rise
-        lift = 124*(1-approach**2.3)+15*max(0.,rebound)
-        width = 330+86*arc+29*math.sin(rise*math.pi)-41*rise
-        pitch = 17+12*arc+14*rise-3*rebound
-        return Placement(x, y, width, lift, pitch, 21-15*arc-9*rise-5*drift,
-                         -5*(1-arc)+2.0*rebound)
+        """横向是摄影机扫向右侧餐位，只有最末一小段是食器悬空、压下和回弹。"""
+        d = max(0., 6.43-t)
+        settle = max(0., t-6.43)
+        rebound = math.sin(34*settle)*math.exp(-13*settle)
+        drift = math.sin(17*settle)*math.exp(-9*settle)
+        approach = smooth(5.43, 6.48, t)
+        rise = smooth(6.72, 8.4, t)
+        x = 270+555*d**1.53-16*drift+14*math.sin(rise*math.pi)
+        y = 777+65*approach-76*rise
+        lift = 52*(1.-max(0.,1-d/.41)**2.25)+12*max(0.,rebound)
+        width = 373+53*approach+29*math.sin(rise*math.pi)-42*rise
+        pitch = 18+12*approach+13*rise-3.3*rebound
+        return Placement(x, y, width, lift, pitch, 22-16*approach-9*rise-5*drift,
+                         -3.5*(1-approach)+2.2*rebound)
 
     def lunch_table(self, t):
-        # 把远岸留在镜头上缘，视线最后才抬高，避免整张桌子平移。
-        pan = smooth(6., 6.83, t)
-        rise = smooth(6.9, 8.35, t)
-        j = max(0., t-6.70)
-        shake = 6*math.sin(j*33)*math.exp(-j*13)
-        return self.base(t, pan=-69*pan-37*rise, tilt=-122-237*pan-110*rise+shake,
-                         zoom=1.20+.23*pan+.40*rise, bowl=False, spoon=False, props=False)
+        """桌上的新餐、餐具和漆纹共用一个横向轨道，远墙的视差更小。"""
+        if not hasattr(self, '_inner_wall'):
+            self._inner_wall = self._salon()
+        p = self.serve_pose(t)
+        rise = smooth(6.72,8.4,t)
+        travel = smooth(4.15,6.65,t)
+        j = max(0., t-6.43)
+        shake = 6*math.sin(j*34)*math.exp(-j*13)
+        edge = 548+160*(1.-smooth(4.30,4.90,t))-362*smooth(5.30,6.62,t)-145*rise+shake
+        pan = p.x-270
+        zoom = p.width/370
+        im = self.horizon(t, pan=106-193*travel, tilt=-204-171*travel-79*rise, zoom=1.50)
+        x = round(75+655*travel+69*rise)
+        h = round(79+236*travel+175*rise)
+        part = self._inner_wall.crop((x,h,x+W,h+H))
+        im.paste(part,(0,0),part)
+        im = im.filter(ImageFilter.GaussianBlur(5+2*travel))
+        self._table(im,t,edge,pan,zoom,(edge+151*zoom-700)/.82, sweep=True)
+        # 筷子靠左，汤匙压右前景，早于碗足到达；镜头升起时扫过它们。
+        if pan < 915:
+            sticks = (self.chop[0]+[0,0,-1.456])@pitch_matrix((38+10*rise)*RAD)
+            px, py = p.x-29*zoom, p.y+200*zoom-52*rise
+            project(im, self.chop, sticks, self.chop[2], px, py, 227*zoom, -7.,5.2)
+            self.spoon(im, p.x+140*zoom, p.y+181*zoom-36*rise,
+                       length=171*zoom, angle=-41., pitch=36+9*rise)
+        if t >= 5.45:
+            self.serve(im,t)
+        return im
 
     def _on_lacquer(self, im, pose, rot, colors):
         """桌面以足圈为镜面，碗朝下反射；相离越远反射越散。"""
@@ -367,8 +440,8 @@ class Studio:
         colors[shell] = np.clip(porcelain,0.,255.)
         self._on_lacquer(im, p, rot, colors)
         project(im, self.food, vertices, colors, p.x, p.y-p.lift, p.width, p.roll, 3.55)
-        self._steam(im,p.x,p.y-p.lift-p.width*.32,p.width,t,.38+.6*smooth(6.24,6.95,t))
-        self._award(im, t-6.12)
+        self._steam(im,p.x,p.y-p.lift-p.width*.32,p.width,t,.76+.93*smooth(5.84,6.6,t))
+        self._award(im, t-5.85)
 
     def final(self,s):
         # 摄影机先接落盘冲击，随后视线升高；食器的投影支点始终是碗底。

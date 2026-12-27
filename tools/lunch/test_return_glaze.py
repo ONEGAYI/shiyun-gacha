@@ -14,8 +14,7 @@ class ReturnGlaze(unittest.TestCase):
         cls.studio = Studio()
 
     def test_handoffs_in_reverse_order(self):
-        last = self.studio.base(6., pan=0, tilt=-122, zoom=1.2,
-                                bowl=False, spoon=False, props=False)
+        last = self.studio.lunch_table(6.)
         g.draw_petal(last, 346, 733, 54, -16, .78, shadow=.3)
         self.assertEqual(last, shot.render(6., self.studio))
 
@@ -23,6 +22,24 @@ class ReturnGlaze(unittest.TestCase):
         g.wake(first, 4.)
         g.petal(first, 4.)
         self.assertEqual(first, shot.render(4., self.studio))
+
+    def test_pullback_reveals_only_left_arc_and_exits_before_serve(self):
+        # 午餐碗半径约为一个模型单位；退到可见碗沿时，碗心已在左框外。
+        x, _, radius, _ = shot._camera(4.8)
+        self.assertLess(x, 0)
+        self.assertTrue(160 < x+radius < 350)
+        x, _, radius, _ = shot._camera(5.5)
+        self.assertTrue(0 < x+radius < 100)
+        x, _, radius, _ = shot._camera(5.67)
+        self.assertLess(x+radius, 0)
+
+    def test_late_frames_use_only_the_continuous_table_and_leaf(self):
+        for t in (5.75, 5.9):
+            expected = self.studio.lunch_table(t)
+            # 金叶在前景，旧碗、匙和独立窗光不能在远岸或近桌残留。
+            frame = shot.render(t, self.studio)
+            for box in ((0, 0, 540, 600), (0, 830, 540, 1200)):
+                self.assertEqual(frame.crop(box), expected.crop(box))
 
     def test_skiff_stays_low_and_keeps_moving_at_handoff(self):
         path = np.array([shot.flight(i/30) for i in range(120, 181)])

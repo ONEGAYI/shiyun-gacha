@@ -28,6 +28,7 @@ class Cut:
     title: str
     reveal: float
     duration: float
+    fps: int = FPS
 
 
 CUTS = {
@@ -40,8 +41,8 @@ CUTS = {
 
 
 PAIR = {
-    "return_glaze": Cut("21.1", "滑釉归桌", 5.9, 9.),
-    "through_window": Cut("21.2", "借桥穿窗", 5.9, 9.),
+    "return_glaze": Cut("21.1", "滑釉归桌", 5.45, 9., 60),
+    "through_window": Cut("21.2", "借桥穿窗", 5.45, 9., 60),
 }
 EDITIONS = CUTS | PAIR
 
@@ -62,8 +63,9 @@ def stereo(samples, seconds):
 
 def film(name, folder, preview):
     if name in PAIR:
-        from glaze_pair import camera
-        render = camera(name)
+        from functools import partial
+        from glaze_pair import camera, exposure
+        render = partial(exposure, camera(name))
     else:
         render = importlib.import_module(name).render
     studio, cut = Studio(), EDITIONS[name]
@@ -77,21 +79,21 @@ def film(name, folder, preview):
         panel.save(folder/(name+'-look.jpg'), quality=87)
         return
 
-    count = round(cut.duration*FPS)
+    count = round(cut.duration*cut.fps)
     path = folder/(name+'.video.mp4')
     cmd = [FFMPEG, '-loglevel','error','-nostdin','-y','-f','rawvideo','-pix_fmt','rgb24',
-           '-video_size',f'{W}x{H}','-framerate',str(FPS),'-i','pipe:0','-an',
-           '-c:v','libx264','-crf','15','-threads','3','-pix_fmt','yuv420p','-g','30',
+           '-video_size',f'{W}x{H}','-framerate',str(cut.fps),'-i','pipe:0','-an',
+           '-c:v','libx264','-crf','15','-threads','3','-pix_fmt','yuv420p','-g',str(cut.fps),
            '-vf','scale=out_color_matrix=bt709','-color_primaries','bt709','-colorspace','bt709',
            '-color_trc','bt709','-preset','fast',str(path)]
     begin = time.monotonic()
     with subprocess.Popen(cmd,stdin=subprocess.PIPE) as encoder:
         try:
             for frame in range(count):
-                image = render(frame/FPS,studio)
+                image = render(frame/cut.fps,studio)
                 validate_frame(image)
                 encoder.stdin.write(image.tobytes())
-                if frame%30 == 0:
+                if frame%cut.fps == 0:
                     print(name,frame,count,round(time.monotonic()-begin,2),flush=True)
         finally:
             encoder.stdin.close()
@@ -116,15 +118,15 @@ def mix(name, folder):
     streams = json.loads(subprocess.check_output([os.getenv("FFPROBE","ffprobe"),'-v','error',
         '-show_streams','-of','json',str(target)]))['streams']
     v, a = streams
-    assert (v['codec_name'],v['width'],v['height'],v['avg_frame_rate']) == ('h264',W,H,'30/1')
-    assert int(v['nb_frames'])==round(cut.duration*FPS) and a['codec_name']=='aac' and a['channels']==2
+    assert (v['codec_name'],v['width'],v['height'],v['avg_frame_rate']) == ('h264',W,H,f'{cut.fps}/1')
+    assert int(v['nb_frames'])==round(cut.duration*cut.fps) and a['codec_name']=='aac' and a['channels']==2
     assert abs(float(v['duration'])-float(a['duration'])) < .035
     cap=cv2.VideoCapture(str(target))
     steps=[]
     last=None
     checks = [0, .85, 1.58, 2.32, 3.12, 4.28, cut.reveal-.56, cut.reveal-.09,
               cut.reveal+.15,cut.reveal+.4,cut.reveal+1.03,cut.duration-.12]
-    checks = [round(t*FPS) for t in checks]
+    checks = [round(t*cut.fps) for t in checks]
     contact = Image.new("RGB",(6*180,800))
     i=0
     while True:
@@ -139,7 +141,7 @@ def mix(name, folder):
         last=tiny
         i+=1
     cap.release()
-    assert i==round(cut.duration*FPS)
+    assert i==round(cut.duration*cut.fps)
     contact.save(folder/(name+'-cut.jpg'),quality=88)
     print(name, i,'frames; max step at',int(np.argmax(steps))+1,'; pixel delta',round(max(steps),2),
           'median',round(float(np.median(steps)),2),'bytes',target.stat().st_size)

@@ -266,8 +266,8 @@ def _serve(m, t):
 
 _SHOTS = {
     "glaze": (5.9, 9.2, _glaze),
-    "return_glaze": (6.12, 9., lambda m: _glaze(m, "bank")),
-    "through_window": (6.12, 9., lambda m: _glaze(m, "window")),
+    "return_glaze": (5.85, 9., lambda m: _glaze(m, "bank")),
+    "through_window": (5.85, 9., lambda m: _glaze(m, "window")),
     "skiff": (5.8, 9.4, _skiff),
     "wind": (5.7, 8.8, _wind),
     "broth": (5.7, 9., _broth),
@@ -284,9 +284,9 @@ def sound(name, rate=48000):
     if name in ("return_glaze","through_window"):
         # 同一次落桌；前段用过多少随机数都不能改变收势和整片归一化。
         m.rng = np.random.default_rng(2120)
-        m.air(5.84,.86,-17,(92,830),(.84,-.08),.63)
-        m.air(6.03,.53,-25,(900,5200),(.21,.69),.54,18)
-        m.air(6.68,.45,-26,(1360,5800),(.47,.80),.34,20)
+        m.air(5.57,.86,-17,(92,830),(.84,-.08),.63)
+        m.air(5.84,.53,-25,(900,5200),(.21,.69),.54,18)
+        m.air(6.42,.45,-26,(1360,5800),(.47,.80),.34,20)
     _serve(m, t)
     # 短而偏侧的廊檐反射，保留近景瞬态和正中声像。
     x = m.bus.copy()
