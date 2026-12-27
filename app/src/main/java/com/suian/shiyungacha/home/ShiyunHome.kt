@@ -60,228 +60,131 @@ fun ShiyunHome(
     onReport: () -> Unit,
 ) {
     val context = LocalContext.current
-    val dining = context.applicationContext as? FamilyDining
-    val prefs = remember(context) { context.getSharedPreferences("kitchen", Context.MODE_PRIVATE) }
-    var lobby by remember(prefs, dining) {
-        val reviewKey = "family.unreviewed"
-        val oldPages = prefs.getStringSet(reviewKey, null)?.map { it.toInt() }?.toSet()
-        mutableStateOf(FamilyLobby.open(prefs.getString("menu.v1", null), dining, oldPages) { raw, pages ->
-            prefs.edit().putString("menu.v1", raw)
-                .putStringSet(reviewKey, pages.map { it.toString() }.toSet()).apply()
-        })
-    }
-    var entering by remember { mutableStateOf(false) }
-    if (dining != null) {
-        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-            lobby = lobby.refresh()
-            entering = false
+    val room = context.applicationContext as? DiningRoom
+    val store = remember(context) { HomeStore(context, room) }
+    var reload by remember { mutableIntStateOf(0) }
+    val initial = remember(store, reload) { runCatching { store.open() }.getOrNull() }
+    if (initial == null) {
+        Column(Modifier.fillMaxSize().background(Night).safeDrawingPadding().padding(24.dp),
+            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("暂时无法读取菜单", style = goldText(23))
+            Text("已保留原来的数据", Modifier.padding(vertical = 18.dp), style = goldText(17))
+            LacquerButton("重新读取", true) { reload++ }
         }
+        return
     }
-    val book = lobby.book
     var round by rememberSaveable(stateSaver = roundSaver) { mutableStateOf(Round()) }
     var latestId by rememberSaveable { mutableLongStateOf(0L) }
-    val scroll = remember { mutableStateOf(MarketScroll(book.page)) }
-
-    val move: (MarketScroll) -> Unit = remember(scroll) {
+    fun draw(menu: MealMenu, quality: Quality, from: Long? = null) {
+        val pool = Pool(menu.meal, menu.name, menu.dishes.map { it.name })
+        latestId = maxOf(System.currentTimeMillis(), latestId + 1)
+        round = round.start(MenuBook(listOf(pool), quality = quality), from, latestId)
+    }
+    val home = remember(store, initial) {
+        HomeControl(context, store, room, initial) { menu, quality -> draw(menu, quality) }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { home.returned() }
+    val scroll = remember(home) { mutableStateOf(MarketScroll(home.book.meal.ordinal)) }
+    val move: (MarketScroll) -> Unit = remember(home) {
         { next ->
             scroll.value = next
             val page = next.position.roundToInt()
-            if (next.ready(page) && page != lobby.book.page) {
-                lobby = lobby.save(lobby.book.copy(page = page))
-            }
+            if (next.ready(page) && page != home.book.meal.ordinal) home.scene(Meal.entries[page])
         }
     }
-
     val glide = scroll.value.glide
     LaunchedEffect(glide) {
         if (glide == null) return@LaunchedEffect
         animate(0f, 1f, animationSpec = tween(glide.millis, easing = LinearEasing)) { t, _ ->
-            // 手指接管与旧协程取消可能相差一帧，不让旧动量污染新手势。
             if (scroll.value.glide === glide) move(scroll.value.at(t))
         }
     }
 
-    fun draw(from: Long?) {
-        if (!scroll.value.ready(book.page)) return
-        latestId = maxOf(System.currentTimeMillis(), latestId + 1)
-        round = round.start(book, from, latestId)
-    }
-
-    fun enter(journal: Boolean) {
-        if (entering || !scroll.value.ready(book.page)) return
-        if (!journal && lobby.action !in listOf(FamilyLobby.Action.Draw, FamilyLobby.Action.Continue)) return
-        if (dining == null) {
-            draw(null)
-        } else {
-            entering = true
-            dining.enter(context, book, journal)
-        }
-    }
-
     val current = round.draw
-    val meals = remember(book.pages) { book.pages.map { it.meal } }
-    val market = MarketFrame(meals, scroll.value.position, book.quality)
+    val market = MarketFrame(home.book.scenes, scroll.value.position, home.book.quality)
     val onFinish: (Long) -> Unit = remember { { id -> round = round.finish(id) } }
     Box(Modifier.fillMaxSize().background(Night)) {
-        stage(market, round.draw, round.playing, onFinish)
+        stage(market, current, round.playing, onFinish)
         if (current == null) {
-            Lobby(lobby, scroll, move, { lobby = it }, ::enter, onReport)
+            FamilyMarket(home, scroll, move, onReport)
         } else if (!round.playing) {
             val done = { round = round.dismiss(current.id) }
             BackHandler(onBack = done)
             key(current.id) {
-                Result(current, done, { draw(current.id) })
+                Result(current, done, { home.book.active?.let { draw(it, home.book.quality, current.id) } })
             }
         }
     }
 }
 
-private enum class Panel { Choose, Edit, Add, Settings, Plan, Pending }
-
 @Composable
-private fun Lobby(
-    lobby: FamilyLobby,
+private fun FamilyMarket(
+    home: HomeControl,
     scroll: State<MarketScroll>,
     move: (MarketScroll) -> Unit,
-    publish: (FamilyLobby) -> Unit,
-    enter: (journal: Boolean) -> Unit,
     report: () -> Unit,
 ) {
-    var panel by rememberSaveable { mutableStateOf<Panel?>(null) }
-    val dismiss = { panel = null }
-    val book = lobby.book
-    val plan = lobby.plan
-    val current = book.page
-    val pool = book.active
-    val last = book.pages.lastIndex
+    val route = home.path
+    val book = route.lobby
+    val current = book.meal.ordinal
+    val last = Meal.entries.lastIndex
     val settled by remember(scroll, current) { derivedStateOf { scroll.value.ready(current) } }
     val gliding by remember(scroll) { derivedStateOf { scroll.value.glide != null } }
-    fun ready() = panel == null && scroll.value.ready(current)
-    fun edit(target: Panel) {
-        if (!ready()) return
-        panel = when {
-            plan?.pending == true -> Panel.Pending
-            book.preview -> Panel.Add
-            lobby.action == FamilyLobby.Action.Review || pool.dishes.isEmpty() -> Panel.Edit
-            else -> target
-        }
-    }
-    fun saveAndSelect(next: MenuBook) {
-        publish(lobby.save(next, fromEditor = true))
-        // 从预览建池时页号可能前移。场景没换就留在原机位，不穿过无关摊位。
-        move(if (next.active.meal == pool.meal) MarketScroll(next.page) else scroll.value.select(next.page))
-        dismiss()
-    }
-    fun step(direction: Int): Boolean {
-        val next = current + direction
-        if (!ready() || next !in 0..last) return false
+    val free = !home.busy && route.panel == null && route.basket == null && home.sheet == null
+    fun step(next: Int): Boolean {
+        if (!free || !scroll.value.ready(current) || next !in 0..last) return false
         move(scroll.value.select(next))
         return true
     }
-    BackHandler(!settled && panel == null) { move(scroll.value.select(current)) }
-
+    BackHandler(!settled && free) { move(scroll.value.select(current)) }
     var width by remember { mutableIntStateOf(1) }
-    val drag = rememberDraggableState { dx ->
-        move(scroll.value.drag(-dx / width, last))
-    }
-    Box(Modifier.fillMaxSize()
-        .onSizeChanged { width = it.width.coerceAtLeast(1) }
-        .draggable(
-            state = drag,
-            orientation = Orientation.Horizontal,
-            enabled = panel == null,
-            startDragImmediately = gliding,
-            onDragStarted = { move(scroll.value.grab()) },
-            onDragStopped = { velocity -> move(scroll.value.release(-velocity / width, last)) },
-        )
-        .semantics {
-            horizontalScrollAxisRange = ScrollAxisRange(
-                value = { scroll.value.position.coerceIn(0f, last.toFloat()) },
-                maxValue = { last.toFloat() },
+    val drag = rememberDraggableState { dx -> move(scroll.value.drag(-dx / width, last)) }
+    val edit = route.basket
+    if (edit == null) {
+        Box(Modifier.fillMaxSize()
+            .onSizeChanged { width = it.width.coerceAtLeast(1) }
+            .draggable(
+                state = drag,
+                orientation = Orientation.Horizontal,
+                enabled = free,
+                startDragImmediately = gliding,
+                onDragStarted = { move(scroll.value.grab()) },
+                onDragStopped = { velocity -> move(scroll.value.release(-velocity / width, last)) },
             )
-            scrollBy { x, _ -> x != 0f && step(if (x > 0f) 1 else -1) }
-            if (current > 0) pageLeft { step(-1) }
-            if (current < last) pageRight { step(1) }
-        }) {
-        Scrim()
-        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-            val wide = maxWidth > maxHeight && maxWidth >= 540.dp
-            val compact = maxHeight < 620.dp
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                if (plan != null) {
-                    MarketTool(Symbol.Pen, "编辑奖池", settled) { edit(Panel.Edit) }
-                }
-                Spacer(Modifier.weight(1f))
-                if (lobby.family) {
-                    MarketTool(Symbol.Journal, "食记", settled) { if (ready()) enter(true) }
-                    Spacer(Modifier.width(8.dp))
-                }
-                MarketTool(Symbol.Gear, "画质设置", settled) { if (ready()) panel = Panel.Settings }
-            }
-            val title = if (wide) {
-                Modifier.padding(top = 8.dp).width(minOf(420.dp, maxWidth - 330.dp))
-            } else {
-                Modifier.padding(top = maxOf(56.dp, maxHeight * .085f))
-                    .widthIn(max = 420.dp).fillMaxWidth(if (compact) .72f else .81f)
-            }
-            MarketTitle(scroll, Modifier.align(Alignment.TopCenter).then(title)
-                .heightIn(max = maxHeight * .15f))
-
-            val choosePool = { if (ready()) panel = if (book.pools.isEmpty()) Panel.Add else Panel.Choose }
-            val adjust = { edit(if (plan == null) Panel.Edit else Panel.Plan) }
-            val start = {
-                if (ready()) {
-                    when (lobby.action) {
-                        FamilyLobby.Action.Create -> panel = Panel.Add
-                        FamilyLobby.Action.Add, FamilyLobby.Action.Review -> panel = Panel.Edit
-                        FamilyLobby.Action.Draw, FamilyLobby.Action.Continue -> enter(false)
-                    }
-                }
-            }
-            Column(
-                Modifier.align(Alignment.BottomCenter).widthIn(max = if (wide) 860.dp else 480.dp)
-                    .fillMaxWidth().padding(horizontal = 18.dp)
-                    .padding(bottom = if (compact) 8.dp else 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                PoolIndicator(scroll, book.pages.size)
-                Spacer(Modifier.height(10.dp))
-                if (wide) {
-                    // 横屏给摊位让出中段，搭配条与主按钮并排。
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(.58f)) {
-                            MarketBar(scroll, lobby, settled, compact, choosePool, adjust)
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Box(Modifier.weight(.42f)) {
-                            LacquerButton(lobby.action.label, compact, settled, start)
-                        }
-                    }
-                } else {
-                    MarketBar(scroll, lobby, settled, compact, choosePool, adjust)
-                    Spacer(Modifier.height(if (compact) 12.dp else 18.dp))
-                    LacquerButton(lobby.action.label, compact, settled, start)
-                }
-            }
+            .semantics {
+                horizontalScrollAxisRange = ScrollAxisRange(
+                    value = { scroll.value.position.coerceIn(0f, last.toFloat()) },
+                    maxValue = { last.toFloat() },
+                )
+                scrollBy { x, _ -> x != 0f && step(current + if (x > 0f) 1 else -1) }
+                if (current > 0) pageLeft { step(current - 1) }
+                if (current < last) pageRight { step(current + 1) }
+            }) {
+            Scrim()
+            MarketFront(home, scroll, settled && free) { step(it) }
         }
+    } else {
+        BackHandler { home.back() }
+        val actions = remember(home) {
+            PickerActions(home::change, { home.back() }, { home.back(true) }, { home.edit(it) },
+                { home.edit(create = true) }, home::deleteMenu, home::measure, home::save)
+        }
+        PantryEditor(edit, home.room?.catalog.orEmpty(), book.here, book.active?.id,
+            book.menus.any { it.id == edit.menu.id }, route.supplying, actions)
     }
 
-    when (panel) {
-        Panel.Plan -> if (plan != null) PlanSheet(plan, dismiss) { preset, counts ->
-            publish(lobby.configure(preset, counts))
-            dismiss()
-        }
-        Panel.Pending -> PendingSheet(pool.name, dismiss) { dismiss(); enter(false) }
-        Panel.Settings -> QualitySheet(book.quality, dismiss,
-            { publish(lobby.save(book.copy(quality = it))) }, { dismiss(); report() })
-        Panel.Choose -> SelectSheet(book, current, dismiss,
-            { index -> dismiss(); move(scroll.value.select(index)) }, { panel = Panel.Add })
-        Panel.Add, Panel.Edit -> {
-            val index = if (panel == Panel.Add) book.pools.size else current
-            EditSheet(book, index, lobby.catalog, dismiss) { saveAndSelect(book.save(index, it)) }
-        }
+    if (route.panel != null && !route.supplying) PortionSheet(home, route.panel)
+    when (home.sheet) {
+        ExtraSheet.Settings -> SettingsSheet(home) { home.show(null); report() }
+        ExtraSheet.Archive -> ArchiveSheet(home)
         null -> Unit
+    }
+    home.notice?.let { note ->
+        LaunchedEffect(note) {
+            kotlinx.coroutines.delay(if (note.undo != null) 8000L else 4500L)
+            if (home.notice === note) home.notice = null
+        }
+        if (route.panel == null && home.sheet == null) NoticeBar(note)
     }
 }
 

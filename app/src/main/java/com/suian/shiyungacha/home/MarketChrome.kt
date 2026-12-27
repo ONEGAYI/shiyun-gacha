@@ -44,81 +44,6 @@ internal fun MarketTool(symbol: Symbol, label: String, enabled: Boolean, click: 
     }
 }
 
-@Composable
-internal fun MarketBar(
-    scroll: State<MarketScroll>, lobby: FamilyLobby, settled: Boolean, compact: Boolean,
-    choosePool: () -> Unit, adjust: () -> Unit,
-) {
-    val book = lobby.book
-    val plan = lobby.plan
-    if (book.pools.isEmpty()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clearAndSetSemantics {
-            contentDescription = "${book.active.meal.title}场景，左右滑动切换三餐"
-        }, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            val selected = scroll.value.position.roundToInt().coerceIn(book.pages.indices)
-            val meal = book.pages[selected].meal
-            Mark(when (meal) {
-                Meal.BREAKFAST -> Symbol.Sunrise
-                Meal.LUNCH -> Symbol.Sun
-                Meal.DINNER -> Symbol.Moon
-            }, Gold, 24.dp)
-            Spacer(Modifier.width(8.dp))
-            Text(meal.title, style = goldText(22))
-            Text("  ·  ", style = goldText(18))
-            Text(if (lobby.catalog.isEmpty()) "写下爱吃的菜" else "选菜或手写菜名", style = goldText(16))
-        }
-        return
-    }
-    val shape = RoundedCornerShape(18.dp)
-    Row(Modifier.fillMaxWidth().height(if (compact) 52.dp else 60.dp).clip(shape)
-        .background(Color(0xDC0F2927))
-        .border(1.dp, Gold.copy(alpha = .42f), shape),
-        verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(if (plan == null) 1f else .66f).fillMaxHeight()
-            .clickable(enabled = settled, role = Role.Button, onClickLabel = "选择奖池", onClick = choosePool)
-            .semantics {
-                contentDescription = book.active.name
-                stateDescription = if (book.preview) "场景预览，尚未建池"
-                    else "第 ${book.page + 1} 个奖池，共 ${book.pools.size} 个"
-                liveRegion = LiveRegionMode.Polite
-            }) {
-            PoolNames(scroll, book.pages)
-        }
-        Box(Modifier.width(1.dp).height(26.dp).background(Gold.copy(alpha = .5f)))
-        Row(Modifier.weight(1f).fillMaxHeight()
-            .clickable(enabled = settled, role = Role.Button, onClick = adjust)
-            .padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center) {
-            if (book.preview || lobby.action == FamilyLobby.Action.Review) {
-                Text(if (book.preview) "尚未建池" else "旧版预设", style = goldText(18), maxLines = 1)
-            } else if (plan == null) {
-                Mark(Symbol.Pen, Gold, 22.dp)
-                Spacer(Modifier.width(8.dp))
-                Text("编辑奖池", style = goldText(19), maxLines = 1)
-            } else {
-                Text("搭配", style = goldText(15).copy(color = Color(0xFFEAC38A)), maxLines = 1)
-                Spacer(Modifier.width(6.dp))
-                // 离开本页时隐去其搭配，等新奖池停稳再显示，不把旧份数挂在邻摊上。
-                Row(Modifier.weight(1f, fill = false).graphicsLayer {
-                    alpha = (1f - 3f * abs(scroll.value.position - book.page)).coerceIn(0f, 1f)
-                }, verticalAlignment = Alignment.CenterVertically) {
-                    val empty = book.active.dishes.isEmpty()
-                    val name = if (empty) "暂无菜品" else plan.choice
-                    Text(name, Modifier.weight(1f, fill = false), style = goldText(18),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (!empty && name != plan.drawCount) {
-                        Text("·", Modifier.padding(horizontal = 4.dp), style = goldText(14))
-                        Text(plan.drawCount, style = goldText(16), maxLines = 1)
-                    }
-                }
-                Spacer(Modifier.width(6.dp))
-                Mark(Symbol.Down, Gold, 14.dp)
-            }
-        }
-    }
-}
-
 // 两端的字标原位不动。柱灯到达画面中央时收近、抬高，字底压一层暗金。
 private fun crossing(position: Float): Float {
     val wave = sin((position % 1f) * PI).toFloat()
@@ -162,80 +87,150 @@ internal fun MarketTitle(scroll: State<MarketScroll>, modifier: Modifier) {
     }
 }
 
-/** 指示条两端分别跟随快、慢曲线；超过五个奖池时让圆点从两端渐入渐出。 */
+private val LacquerGreen = Color(0xEA0E302F)
+private val RailShape = RoundedCornerShape(18.dp)
+
 @Composable
-internal fun PoolIndicator(scroll: State<MarketScroll>, count: Int) {
-    val slots = minOf(5, count)
-    Canvas(Modifier.size((22 + (slots - 1) * 19).dp, 6.dp)) {
-        val position = scroll.value.position
-        val start = (position - 2).coerceIn(0f, (count - slots).toFloat())
-        val step = 19.dp.toPx()
-        val x0 = center.x - (start + (slots - 1) * .5f) * step
-        val stroke = size.height
-        for (index in start.toInt()..minOf(count - 1, start.toInt() + slots)) {
-            val visibility = minOf(index - start + 1f, start + slots - index).coerceIn(0f, 1f)
-            drawCircle(Gold.copy(alpha = .55f * visibility), stroke * .5f * visibility,
-                Offset(x0 + step * index, center.y))
-        }
-        val t = position.coerceIn(0f, (count - 1).toFloat()) % 1f
-        val length = 6.dp.toPx() + step * t * (1f - t)
-        val x = x0 + step * position
-        val left = Offset(x - length, center.y)
-        val right = Offset(x + length, center.y)
-        drawLine(Color(0x60552307), left, right, stroke + 1.5.dp.toPx(), StrokeCap.Round)
-        drawLine(Gold, left, right, stroke, StrokeCap.Round)
+internal fun MarketFront(home: HomeControl, scroll: State<MarketScroll>, enabled: Boolean, jump: (Int) -> Unit) {
+    val book = home.book
+    val active = book.active
+    val pending = remember(active?.id, home.revision) {
+        active?.let { home.room?.pending(it.id) }.orEmpty()
     }
-}
-
-private fun poolTypeSize(name: String) = if (name.length > 4) 18 else 23
-
-@Composable
-internal fun PoolNames(scroll: State<MarketScroll>, pools: List<Pool>) {
-    val nearest by remember(scroll) { derivedStateOf { scroll.value.position.roundToInt() } }
-    // 用整本菜单定槽宽，邻页名称长短不同也不会挤动箭头。
-    val labelSize = remember(pools) { pools.maxOf { it.name.length * poolTypeSize(it.name) }.sp }
-    val slot = with(LocalDensity.current) { labelSize.toDp() } + 4.dp
-    Row(Modifier.fillMaxSize().padding(horizontal = 5.dp).clearAndSetSemantics {},
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center) {
-        BoxWithConstraints(Modifier.weight(1f, fill = false).width(slot).fillMaxHeight()
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithCache {
-                // 半程两行中心在 26% / 74%，仅槽口边缘快速渐隐，上沿略暗。
-                val mask = Brush.verticalGradient(
-                    0f to Color.Transparent, .06f to Color(0xC4FFFFFF),
-                    .18f to Color(0xD8FFFFFF), .36f to Color.White,
-                    .91f to Color.White, .95f to Color(0xD8FFFFFF), 1f to Color.Transparent
-                )
-                onDrawWithContent {
-                    drawContent()
-                    drawRect(mask, blendMode = BlendMode.DstIn)
-                }
-            }) {
-            for (index in maxOf(0, nearest - 1)..minOf(pools.lastIndex, nearest + 1)) {
-                val name = pools[index].name
-                val typeSize = with(LocalDensity.current) {
-                    ((maxWidth - 1.dp) / name.length.coerceAtLeast(1)).toSp().value.toInt()
-                        .coerceIn(15, poolTypeSize(name))
-                }
-                key(index) {
-                    Box(Modifier.fillMaxSize().graphicsLayer {
-                        val offset = (index - scroll.value.position).coerceIn(-1f, 1f)
-                        val depth = abs(offset)
-                        translationY = size.height * .48f * offset
-                        cameraDistance = 280.dp.toPx()
-                        rotationX = -64f * offset
-                        scaleX = 1f - .1f * depth
-                        alpha = 1f - depth * depth * depth * depth
-                    }, contentAlignment = Alignment.Center) {
-                        Text(name, style = goldText(typeSize),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val older = remember(book.oldMenus, home.revision) {
+        book.oldMenus.firstOrNull { !home.room?.pending(it.id).isNullOrEmpty() }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        val wide = maxWidth > maxHeight && maxWidth >= 540.dp
+        val compact = maxHeight < 635.dp
+        val inset = if (maxWidth < 355.dp) 10.dp else 16.dp
+        val column = if (wide) .55f else 1f
+        val title = if (wide) Modifier.align(Alignment.CenterStart).fillMaxWidth(.42f)
+            .heightIn(max = maxHeight * .32f)
+        else Modifier.align(Alignment.TopCenter).padding(top = if (compact) 62.dp else maxOf(74.dp, maxHeight * .092f))
+            .widthIn(max = 396.dp).fillMaxWidth(if (compact) .68f else .80f).heightIn(max = maxHeight * .15f)
+        MarketTitle(scroll, title)
+        Row(Modifier.align(Alignment.TopCenter).widthIn(max = 650.dp).fillMaxWidth()
+            .padding(horizontal = inset, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).height(49.dp).clip(RailShape).background(LacquerGreen)
+                .border(1.dp, Gold.copy(.38f), RailShape).padding(horizontal = 3.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Meal.entries.forEach { meal ->
+                    val chosen = meal == book.meal
+                    Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(15.dp))
+                        .clickable(enabled, role = Role.Tab) { jump(meal.ordinal) }
+                        .semantics { selected = chosen }
+                        .padding(vertical = 4.dp).background(if (chosen) Gold else Color.Transparent, RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center) {
+                        Text(meal.title, style = if (chosen) ink(17) else goldText(16), maxLines = 1)
                     }
                 }
             }
+            if (home.room != null) MarketTool(Symbol.Journal, "食记", enabled, home::journal)
+            MarketTool(Symbol.Gear, "设置", enabled) { home.show(ExtraSheet.Settings) }
         }
-        // 固定箭头与外层整格热区对齐，不参与滚动。
-        Spacer(Modifier.width(4.dp))
-        Mark(Symbol.Down, Gold, 14.dp)
+
+        Column(Modifier.align(if (wide) Alignment.BottomEnd else Alignment.BottomCenter)
+            .fillMaxWidth(column).widthIn(max = 480.dp).heightIn(max = (maxHeight - 62.dp).coerceAtLeast(80.dp))
+            .verticalScroll(rememberScrollState(), reverseScrolling = true)
+            .padding(horizontal = inset).padding(top = 6.dp, bottom = if (compact) 10.dp else 23.dp)
+            .graphicsLayer { alpha = 1f - .94f * (abs(scroll.value.position - book.meal.ordinal) * 2.8f).coerceIn(0f, 1f) },
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            val draft = book.latestDraft
+            if (draft != null || book.oldMenus.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+                    if (draft != null) {
+                        val name = if (draft.menu.id == active?.id || active == null) "" else " · " + draft.menu.name
+                        SmallMarketAction("继续编辑" + name, enabled, Modifier.weight(1f, fill = false)) { home.edit(draft.menu.id) }
+                    }
+                    if (book.oldMenus.isNotEmpty()) {
+                        SmallMarketAction(if (older == null) "旧版菜单" else "旧版菜单 · 有待选", enabled) {
+                            home.show(ExtraSheet.Archive)
+                        }
+                    }
+                }
+            }
+            if (active != null) {
+                if (active.presets.isNotEmpty() && active.dishes.isNotEmpty()) {
+                    key(active.id) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SmallMarketAction("任选一份", enabled, chosen = active.selected == null) { home.preset(null) }
+                            active.presets.forEach { combo ->
+                                SmallMarketAction(combo.name, enabled, chosen = active.selected == combo.name) { home.preset(combo.name) }
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().clip(RailShape).background(LacquerGreen)
+                    .border(1.dp, Gold.copy(.48f), RailShape), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f).heightIn(min = 58.dp).clickable(enabled, role = Role.Button) { home.edit() }
+                        .padding(start = 14.dp, end = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Mark(Symbol.Pen, Gold, 19.dp)
+                        Spacer(Modifier.width(7.dp))
+                        Text(active.name, Modifier.weight(1f, fill = false), style = goldText(17),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(" · " + active.dishes.size + " 道", style = goldText(15), maxLines = 1)
+                    }
+                    Box(Modifier.width(1.dp).height(23.dp).background(Gold.copy(.44f)))
+                    Row(Modifier.heightIn(min = 58.dp).clickable(enabled, role = Role.Button, onClick = home::measure)
+                        .padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val paused = active.id in book.tuning
+                        Text(if (paused) "继续调量" else "抽 " + active.defaultCombination.portions + " 份",
+                            style = goldText(18), maxLines = 1)
+                        Spacer(Modifier.width(7.dp))
+                        Mark(Symbol.Down, Gold, 13.dp)
+                    }
+                }
+                if (pending.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth().clip(RailShape).background(LacquerGreen)
+                        .padding(start = 14.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(vertical = 7.dp)) {
+                            Text(pending.joinToString("、"), style = goldText(17), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("待选 · 共 " + pending.size + " 份", style = goldText(14))
+                        }
+                        Text("放弃这餐", Modifier.clickable(enabled, role = Role.Button) { home.discard(active.id) }
+                            .padding(horizontal = 12.dp, vertical = 15.dp), style = goldText(15))
+                    }
+                }
+            }
+            if (pending.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    SmallMarketAction(if (active?.dishes.isNullOrEmpty()) "去挑菜" else "另抽一餐", enabled) { home.start() }
+                    Box(Modifier.weight(1f)) { LacquerButton("接着选", compact, enabled) { home.resume() } }
+                }
+            } else {
+                LacquerButton(book.action, compact, enabled, home::start)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmallMarketAction(label: String, enabled: Boolean, modifier: Modifier = Modifier,
+                              chosen: Boolean = false, onTap: () -> Unit) {
+    Box(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+        .background(if (chosen) Gold else LacquerGreen)
+        .border(1.dp, Gold.copy(.54f), RoundedCornerShape(24.dp))
+        .clickable(enabled, role = Role.Button, onClick = onTap)
+        .semantics { if (chosen) selected = true }.padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center) {
+        Text(label, style = if (chosen) ink(16) else goldText(16), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+internal fun NoticeBar(notice: HomeNotice) {
+    Box(Modifier.fillMaxWidth().safeDrawingPadding().padding(top = 66.dp, start = 12.dp, end = 12.dp),
+        contentAlignment = Alignment.TopCenter) {
+        Row(Modifier.clip(RailShape).background(Ink).padding(start = 16.dp, end = 4.dp)
+            .heightIn(min = 52.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(notice.label, Modifier.weight(1f, fill = false).padding(end = 12.dp), style = goldText(16))
+            if (notice.undo != null) Text("撤销", Modifier.clickable(role = Role.Button, onClick = notice.undo)
+                .padding(horizontal = 16.dp, vertical = 14.dp), style = goldText(18))
+        }
     }
 }
