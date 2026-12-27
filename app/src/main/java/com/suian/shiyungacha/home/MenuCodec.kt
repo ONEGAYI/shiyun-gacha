@@ -109,6 +109,7 @@ internal object MenuCodec {
                 put("counts", JSONObject(edit.counts))
                 put("allow", edit.allowRepeat)
                 put("name", edit.name)
+                put("preset", edit.preset)
             }
         }))
     }.toString()
@@ -126,7 +127,7 @@ internal object MenuCodec {
             }.associateBy { it.menu.id },
             tuning = value.rows("tuning") { obj ->
                 obj.getString("key") to PortionEdit(obj.getBoolean("single"), obj.integerMap("counts"),
-                    obj.getBoolean("allow"), obj.getString("name"))
+                    obj.getBoolean("allow"), obj.getString("name"), obj.text("preset"))
             }.toMap(),
             archive = value.strings("archive"),
             quality = Quality.valueOf(value.getString("quality")),

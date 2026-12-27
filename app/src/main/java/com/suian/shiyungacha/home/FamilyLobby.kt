@@ -28,16 +28,17 @@ internal data class PortionEdit(
     val single: Boolean,
     val counts: Map<String, Int>,
     val allowRepeat: Boolean = false,
-    val name: String = "",
+    val name: String = "", // 正在输入的新名称，和当前选中的常用搭配分开
+    val preset: String? = null,
 ) {
-    val combination get() = if (single) Combination() else Combination(counts = counts.filterValues { it > 0 })
+    val combination get() = if (single) Combination() else Combination(preset.orEmpty(), counts.filterValues { it > 0 })
     val amount get() = if (single) 1 else counts.values.sum()
-    fun adjust(id: String, value: Int): PortionEdit = copy(single = false, allowRepeat = false,
+    fun adjust(id: String, value: Int): PortionEdit = copy(single = false, allowRepeat = false, preset = null,
         counts = if (value > 0) counts + (id to value) else counts - id)
 
     companion object {
         fun from(plan: Combination, allow: Boolean = false) =
-            PortionEdit(plan.counts.isEmpty(), plan.counts, allow)
+            PortionEdit(plan.counts.isEmpty(), plan.counts, allow, preset = plan.name.takeIf { it.isNotBlank() })
     }
 }
 
