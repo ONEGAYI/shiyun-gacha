@@ -8,6 +8,7 @@ import android.util.Log
 import android.view.*
 import android.widget.FrameLayout
 import android.widget.OverScroller
+import androidx.compose.ui.platform.ComposeView
 import kotlin.math.*
 
 /** 滑到桌面边缘时让热区向内收，保留可见文字的点击，不侵入底部确认栏。 */
@@ -61,7 +62,7 @@ internal class FeastDesk(
     var swapAt=0L
     var noteAt=0L
     var seconds=0f
-    var journal=emptyList<Pair<Long,String>>()
+    private var book:ComposeView?=null
     private val buttons=ArrayList<Hit>()
     private var last=""
     private val actionViews=ArrayList<View>()
@@ -81,12 +82,13 @@ internal class FeastDesk(
         importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO
         addView(trays,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
         if (page==Page.WALL) art.prime(state.wall)
-        if (page==Page.BOOK) journal=host.journal()
+        if (page==Page.BOOK) displayBook()
         else trays.prepare((state.wall+state.items.filterNot{it.key.startsWith("card_")}.map{it.key}).distinct())
     }
     fun fail(){
         if(sceneFault || host.isFinishing || host.isDestroyed)return
         sceneFault=true
+        book?.visibility=GONE
         ready=false
         swapIndex=-1
         film?.stopRecording("error")
@@ -173,13 +175,38 @@ internal class FeastDesk(
         limit=0f
         last="!"
     }
+    private fun displayBook() {
+        // 月历是独立的原生可访问界面，不让食器层、旧热区或放映时钟盖在它上面。
+        trays.visibility=GONE
+        actionViews.forEach { it.visibility=GONE }
+        if (book==null) {
+            val history=host.journal()
+            book=ComposeView(host).apply {
+                setContent {
+                    JournalCalendar(history, host.integrated, onBack={ back() }, onMenu={ panel(Page.MENU) })
+                }
+            }
+            addView(book,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
+        }
+        book?.visibility=VISIBLE
+    }
+
     fun panel(p:Page) {
-        if(p==Page.BOOK) journal=host.journal()
-        if(p==Page.MENU) art.prime(state.items.map{it.key})
         if(p==Page.HOME && host.integrated) {
             host.finish()
             return
         }
+        if(p==Page.BOOK) displayBook()
+        else if(page==Page.BOOK){
+            book?.visibility=GONE
+            trays.visibility=VISIBLE
+            // 食单返回时复用月份和列表位置；离开食记后重新取已确认的快照。
+            if(p!=Page.MENU) {
+                book?.let { removeView(it) }
+                book=null
+            }
+        }
+        if(p==Page.MENU) art.prime(state.items.map{it.key})
         if(p==Page.HOME) film?.seek(210)
         page=p
         enterAt=now()
@@ -307,6 +334,7 @@ internal class FeastDesk(
     }
 
     override fun onInterceptTouchEvent(e:MotionEvent):Boolean {
+        if(page==Page.BOOK)return false
         if(e.actionMasked==MotionEvent.ACTION_DOWN){
             downY=e.y
             drag=false
@@ -339,6 +367,7 @@ internal class FeastDesk(
         return true
     }
     override fun onDraw(canvas:Canvas) {
+        if(page==Page.BOOK)return
         val time=if(pausedAt>0L)pausedAt else now()
         seconds=(time-origin)/1000f
         unit=width/360f

@@ -93,9 +93,7 @@ class FeastActivity : ComponentActivity() {
         editor.apply()
     }
 
-    fun journal(): List<Pair<Long, String>> = prefs.all.mapNotNull { (k, v) ->
-        if (k.startsWith("meal:")) k.substringAfter(':').toLong() to (v as String) else null
-    }.sortedByDescending { it.first }
+    internal fun journal() = JournalIndex(prefs.all, integrated, java.time.ZoneId.systemDefault())
 
     override fun onPause() {
         backdrop?.stopRecording("cancel")

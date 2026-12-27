@@ -3,9 +3,6 @@ package com.suian.shiyungacha
 import android.content.Context
 import android.graphics.*
 import kotlin.math.*
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /** 窗光和桌面在三维层之下，食器与热气共享同一个盘底锚点。 */
 internal class FeastArt(private val context:Context){
@@ -31,7 +28,6 @@ internal class FeastArt(private val context:Context){
     private var items=emptyList<TrayItem>()
     private var clipTop=0f
     private var clipBottom=0f
-    private val date=SimpleDateFormat("M 月 d 日  HH:mm",Locale.CHINA)
     private var h=800f
     private var now=0L
     private val t get()=desk.seconds
@@ -412,53 +408,30 @@ internal class FeastArt(private val context:Context){
         }
     }
 
-    private fun listPage(book:Boolean){
+    private fun menu(){
         scrollShade(1f)
         back("返回")
-        brush(if(book)"book" else "menu",180f,62f,if(book)67f else 136f,cream,33f)
-        val count=if(book)desk.journal.size else state.items.size
-        if(book && desk.host.integrated) topTag(303f,53f,"食单"){desk.panel(Page.MENU)}
-        else txt(if(book)"$count 餐" else "$count 味",316f,54f,13f,gold,true)
+        brush("menu",180f,62f,136f,cream,33f)
+        txt("${state.items.size} 味",316f,54f,13f,gold,true)
         trim(98f,28f,alpha(gold,.52f))
         diamond(180f,98f,6f,gold)
         val a=ease((now-desk.enterAt)/340f)
         c.save()
         c.clipRect(0f,110f,360f,h-20)
         c.translate(0f,16*(1-a)-desk.scroll)
-        if(book){
-            var y=130f
-            if(count==0) txt("定下第一餐，就记在这里",180f,h*.46f,16f,cream)
-            desk.journal.forEach{(stamp,names)->
-                txt(date.format(Date(stamp)),25f,y+12,12f,gold,true,Paint.Align.LEFT)
-                y+=40f
-                val lines=if(names.startsWith('\n')) names.drop(1).lines() else names.split("、")
-                for((i,name) in lines.withIndex()){
-                    val isPool=desk.host.integrated && i==0
-                    p.textSize=15f
-                    p.typeface=if(isPool)heavy else Typeface.DEFAULT
-                    val size=15f*min(1f,308f/max(1f,p.measureText(name)))
-                    txt(name,25f,y+10,size,if(isPool)gold else cream,isPool,Paint.Align.LEFT)
-                    y+=26f
-                }
-                line(25f,y+8,335f,y+8,alpha(gold,.33f),.7f)
-                y+=26f
-            }
-            desk.limit=max(0f,y+25-h)
-        }else {
-            clipTop=110f
-            clipBottom=h-20
-            val menu=ArrayList<TrayItem>()
-            for((i,d) in state.items.withIndex()){
-                val x=61f+119f*(i%3)
-                val y=171f+i/3*129f
-                if(y-desk.scroll < 28f||y-desk.scroll>h+100f)continue
-                val base=y+8f+16f*(1-a)-desk.scroll
-                menu.add(TrayItem(d.key,TrayPose(x,base,97f,41f,0f,0f,0f,3.6f,0f,1f,1f)))
-                brush(d.key,x,y+54,min(112f,d.title.length*16f),cream,17f)
-            }
-            items=menu
-            desk.limit=max(0f,161f+129f*((count+2)/3)-h)
+        clipTop=110f
+        clipBottom=h-20
+        val menu=ArrayList<TrayItem>()
+        for((i,d) in state.items.withIndex()){
+            val x=61f+119f*(i%3)
+            val y=171f+i/3*129f
+            if(y-desk.scroll < 28f||y-desk.scroll>h+100f)continue
+            val base=y+8f+16f*(1-a)-desk.scroll
+            menu.add(TrayItem(d.key,TrayPose(x,base,97f,41f,0f,0f,0f,3.6f,0f,1f,1f)))
+            brush(d.key,x,y+54,min(112f,d.title.length*16f),cream,17f)
         }
+        items=menu
+        desk.limit=max(0f,161f+129f*((state.items.size+2)/3)-h)
         c.restore()
     }
     fun paint(canvas:Canvas,view:FeastDesk,clock:Long,frame:Float,ms:Float) {
@@ -482,8 +455,8 @@ internal class FeastArt(private val context:Context){
                 fx.seal(c,180f,h*.46f,128f,1f)
                 txt("准备开席",180f,h*.46f+54f,17f,cream,true)
             }
-            Page.MENU ->listPage(false)
-            Page.BOOK ->listPage(true)
+            Page.MENU ->menu()
+            Page.BOOK ->return
             Page.OPEN ->opening(frame,ms)
             Page.WALL ->wall(false,TableService.span(state.wall.size))
         }
