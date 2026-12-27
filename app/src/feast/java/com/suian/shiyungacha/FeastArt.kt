@@ -2,6 +2,8 @@ package com.suian.shiyungacha
 
 import android.content.Context
 import android.graphics.*
+import android.text.TextPaint
+import android.text.TextUtils
 import kotlin.math.*
 
 /** 窗光和桌面在三维层之下，食器与热气共享同一个盘底锚点。 */
@@ -22,6 +24,7 @@ internal class FeastArt(private val context:Context){
     private val red=0xff922615.toInt()
     private val heavy=Typeface.create("sans-serif-medium",Typeface.NORMAL)
     private val labels=mutableMapOf<String,Bitmap>()
+    private val categoryPaint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize=14f }
     private val lacquer=context.assets.open("feast/lacquer.jpg").use {
         checkNotNull(BitmapFactory.decodeStream(it))
     }
@@ -38,15 +41,16 @@ internal class FeastArt(private val context:Context){
         val name=DishCard.title(key)
         if(name==null) image("ink/$key") else {
             // 签面跟食器走三维管线；这里仅为格下题名生成一次透明字模。
-            val font=Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            val font=TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 typeface=Typeface.create(Typeface.SERIF,Typeface.BOLD)
                 color=Color.WHITE
                 textSize=64f
             }
-            val width=ceil(font.measureText(name)).toInt()+8
+            val shown=TextUtils.ellipsize(name,font,64f*10,TextUtils.TruncateAt.END).toString()
+            val width=ceil(font.measureText(shown)).toInt()+8
             val height=ceil(font.descent()-font.ascent()).toInt()+4
             Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888).also {
-                Canvas(it).drawText(name,4f,2f-font.ascent(),font)
+                Canvas(it).drawText(shown,4f,2f-font.ascent(),font)
             }
         }
     }
@@ -110,7 +114,7 @@ internal class FeastArt(private val context:Context){
         rect(x,y,w,w,0f,col)
         c.restore()
     }
-    private fun ribbon(x:Float,y:Float,w:Float,ht:Float,name:String,primary:Boolean=true){
+    private fun ribbon(x:Float,y:Float,w:Float,ht:Float,name:String,primary:Boolean=true,lettering:Boolean=true){
         val a=if(primary)0xffc84326.toInt() else 0xff24494a.toInt()
         val b=if(primary)0xff962110.toInt() else 0xff123335.toInt()
         rect(x,y+3f,w,ht,ht/2,0x440f0902)
@@ -119,7 +123,8 @@ internal class FeastArt(private val context:Context){
         c.drawRoundRect(x-w/2,y-ht/2,x+w/2,y+ht/2,ht/2,ht/2,p)
         rect(x,y,w-1,ht-1,ht/2,gold,1f)
         rect(x,y,w-8,ht-8,ht/2,alpha(gold,.57f),.6f)
-        brush(name,x,y,min(w*.63f,136f),cream,ht*.5f)
+        if(lettering) brush(name,x,y,min(w*.63f,136f),cream,ht*.5f)
+        else txt(name,x,y,18f,cream,true)
         for(d in listOf(1f,-1f)){
             diamond(x+d*(w/2-ht*.48f),y,4f,gold)
             if(w>200f) line(x+d*(w/2-ht*.62f),y,x+d*83f,y,alpha(gold,.6f),.6f)
@@ -259,7 +264,7 @@ internal class FeastArt(private val context:Context){
         line(30f,y-6,24f,y,cream,1.6f)
         line(24f,y,30f,y+6,cream,1.6f)
         txt(title,51f,y,12f,cream)
-        desk.action(title,41f,y,78f,46f){if(!desk.back())desk.host.finish()}
+        desk.action(title,41f,y,78f,54f){if(!desk.back())desk.host.finish()}
     }
 
     private fun tabletop(a:Float){
@@ -319,6 +324,14 @@ internal class FeastArt(private val context:Context){
         brush(key,x,sy+1,tw,alpha(0x81061718.toInt(),a),20f)
         brush(key,x,sy,tw,alpha(cream,a),20f)
         val yy=sy+29
+        val description="第${i+1}份，$label"
+        if(desk.mode==WallMode.CONFIRMED){
+            val group=state.groups[state.groupAt(i)].label
+            val category=TextUtils.ellipsize(group,categoryPaint,138f,TextUtils.TruncateAt.END)
+            txt(category.toString(),x,yy,14f,gold)
+            if(sy in clipTop..clipBottom)desk.action(state.receiptDescription(i),x,sy+12f,148f,54f)
+            return
+        }
         val possible=state.canSwap(i)
         val intensity=if(possible)a else a*.38f
         val col=alpha(0xffffd497.toInt(),intensity)
@@ -328,28 +341,37 @@ internal class FeastArt(private val context:Context){
         line(x-26,yy-4,x-27,yy,col,1.1f)
         line(x-26,yy-4,x-22,yy-4,col,1.1f)
         txt("换一道",x+6,yy,12f,col,true)
-        if(enabled && possible && yy>120f && yy<h-105f)
-            desk.action("换一道 "+label,x,swapCenter(yy,clipTop,clipBottom),99f,42f){desk.swap(i)}
+        if(enabled && yy in clipTop..clipBottom){
+            val center=swapCenter(yy,clipTop,clipBottom,27f)
+            if(possible)desk.action("换一道，$description",x,center,119f,54f){desk.swap(i)}
+            else desk.action("$description，暂无替换",x,center,119f,54f)
+        }
     }
 
     private fun wall(opening:Boolean,ms:Float){
-        val a=if(opening && desk.lens!=null)ease((ms-690f)/980f) else 1f
+        val a=if(opening && (desk.lens!=null || desk.noonShot))ease((ms-690f)/980f) else 1f
         val title=if(opening)ease((ms-1080f)/660f) else 1f
         val n=state.wall.size
         if(n==0)return
         tabletop(a)
         val shot=Serving(desk.lens,state.wall,h,if(opening)ms else null,desk.scroll,
-            desk.swapIndex,desk.oldPlate,(now-desk.swapAt).toFloat())
+            desk.swapIndex,desk.oldPlate,(now-desk.swapAt).toFloat(),
+            noon=if(desk.noonShot) desk.noon?.lens else null)
         val limit=shot.layout.limit
         desk.limit=limit
         desk.scroll=shot.scroll
         items=shot.items
-        val interactive=!opening && desk.swapIndex<0
+        val interactive=desk.mode==WallMode.PENDING
         val transition=if(opening)ease((ms-(TableService.span(n)-395))/395f) else 1f
         clipTop=shot.layout.head*title
         clipBottom=h-shot.layout.tail*transition
         c.save()
         c.clipRect(0f,clipTop,360f,clipBottom)
+        if(desk.noonShot && ms in 110f..920f){
+            val key=state.wall.first()
+            val opacity=ease((ms-110f)/480f)*(1f-ease((ms-620f)/300f))
+            brush(key,180f,h*.30125f,min(205f,state.byId.getValue(key).title.length*32f),alpha(cream,opacity),30f)
+        }
         // 先见漆面，再见嵌铜。笼屉还在近景时不让餐位悬在雾里。
         val etched=ease((a-.68f)/.32f)
         for(place in shot.places){
@@ -369,8 +391,21 @@ internal class FeastArt(private val context:Context){
             fx.seal(c,180f,52f,126f,title)
             brush("wall",180f,91f+(1-title)*9,128f,alpha(cream,title),30f)
             if(!opening) {
-                back("放弃")
-                txt("共 ${state.size} 份",313f,53f,13f,gold,true)
+                back(if(desk.host.integrated)"返回" else "放弃")
+                if(desk.canRestore){
+                    rect(301f,53f,97f,32f,16f,0x66122e2e)
+                    rect(301f,53f,96f,31f,16f,alpha(gold,.68f),.8f)
+                    txt("恢复上一桌",301f,53f,13f,cream,true)
+                    desk.action("恢复上一桌",301f,53f,102f,54f){desk.restore()}
+                }
+                val confirmed=desk.mode==WallMode.CONFIRMED
+                val countY=if(confirmed || desk.canRestore)91f else 53f
+                txt("共 ${state.wall.size} 份",302f,countY,13f,gold,true)
+                if(confirmed){
+                    rect(302f,53f,66f,31f,6f,cinnabar)
+                    rect(302f,53f,60f,25f,4f,gold,.8f)
+                    txt("已 定",302f,53f,15f,cream,true)
+                }
             }
         }
         if(transition>0){
@@ -380,11 +415,18 @@ internal class FeastArt(private val context:Context){
             shade(h-130,h,0x000b292a,0xff071c1d.toInt())
             line(22f,h-106,338f,h-106,0x54eac587,.65f)
             val by=h-62
-            ribbon(94f,by,145f,51f,"again",false)
-            ribbon(257f,by,158f,51f,"accept")
-            if(interactive) {
-                desk.action("整餐重抽",94f,by,146f,53f){desk.open(true)}
-                desk.action("就吃这个",257f,by,160f,53f){desk.confirm()}
+            if(desk.mode==WallMode.CONFIRMED){
+                ribbon(94f,by,145f,51f,"撤销",false,lettering=false)
+                ribbon(257f,by,158f,51f,"看食记",lettering=false)
+                desk.action("撤销定餐",94f,by,146f,54f){desk.undoConfirm()}
+                desk.action("看食记",257f,by,160f,54f){desk.panel(Page.BOOK)}
+            } else {
+                ribbon(94f,by,145f,51f,"again",false)
+                ribbon(257f,by,158f,51f,"accept")
+                if(interactive) {
+                    desk.action("整餐重抽",94f,by,146f,54f){desk.open(true)}
+                    desk.action("就吃这个",257f,by,160f,54f){desk.confirm()}
+                }
             }
             c.restore()
         }
@@ -394,18 +436,20 @@ internal class FeastArt(private val context:Context){
             rect(355f,125f+len*.5f+desk.scroll*(ly-len)/limit,2f,len,2f,alpha(gold,.68f))
         }
     }
+    private fun skip(){
+        rect(313f,48f,68f,32f,16f,0x88202425.toInt())
+        rect(313f,48f,67f,31f,16f,0x88fff1d0.toInt(),.65f)
+        txt("跳过 ›",313f,47.5f,14f,cream)
+        desk.action("跳过动画",313f,48f,84f,54f){desk.skip()}
+    }
     private fun opening(frame:Float,ms:Float){
-        if(ms>=0f) wall(true,ms)
-        if(ms<TableService.span(state.size)-390){
-            rect(317f,48f,60f,28f,14f,0x66202425)
-            rect(317f,48f,59f,27f,14f,0x88fff1d0.toInt(),.65f)
-            txt("跳过 ›",317f,47.5f,12.5f,cream)
-            desk.action("跳过动画",317f,48f,70f,46f){desk.skip()}
-        }
+        if(desk.noonShot) desk.noon?.draw(c,h,ms)
+        if(ms>=0f || desk.noonShot) wall(true,ms)
         if(desk.lens!=null && (frame<26f || desk.quick && ms<150f)) {
             val mist=if(desk.quick) 1-ease((ms+200)/350f) else 1-ease(frame/26f)
             shade(0f,h,alpha(0xffc7d2ce.toInt(),mist),alpha(0xffffdfb5.toInt(),mist))
         }
+        if(ms<TableService.span(state.size)-390)skip()
     }
 
     private fun menu(){
@@ -454,6 +498,7 @@ internal class FeastArt(private val context:Context){
                 tabletop(1f)
                 fx.seal(c,180f,h*.46f,128f,1f)
                 txt("准备开席",180f,h*.46f+54f,17f,cream,true)
+                skip()
             }
             Page.MENU ->menu()
             Page.BOOK ->return
@@ -463,10 +508,10 @@ internal class FeastArt(private val context:Context){
         // 食器直出到独立的透明片面；空帧也要提交，收盘后不残留上一次画面。
         desk.trays.submit(items,h,clipTop,clipBottom)
         steam(canvas)
-        val elapsed=(clock-desk.tapTime)/350f
+        val elapsed=(clock-desk.tap.at)/350f
         if(elapsed in 0f..1f){
-            val x=desk.tapX
-            val y=desk.tapY
+            val x=desk.tap.x
+            val y=desk.tap.y
             val k=(1-elapsed)*(1-elapsed)
             glow(x,y,26f,26f,alpha(0xffffd69a.toInt(),k*.92f))
             arc(x,y,7+25*ease(elapsed),0f,360f,alpha(0xfff6ce8d.toInt(),k),1.7f)

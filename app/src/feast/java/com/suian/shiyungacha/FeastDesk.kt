@@ -8,25 +8,17 @@ import android.util.Log
 import android.view.*
 import android.widget.FrameLayout
 import android.widget.OverScroller
+import android.widget.Toast
 import androidx.compose.ui.platform.ComposeView
 import kotlin.math.*
 
-/** 滑到桌面边缘时让热区向内收，保留可见文字的点击，不侵入底部确认栏。 */
-internal fun swapCenter(y:Float, top:Float, bottom:Float):Float =
-    y.coerceIn(top+21f, max(top+21f, bottom-21f))
-
-internal enum class Page {
-    HOME, WAIT, OPEN, WALL, MENU, BOOK, ERROR;
-
-    fun visible(failed:Boolean) = if(failed) ERROR else this
-    val exitsOnBack get() = this==HOME || this==WAIT || this==ERROR
-}
-internal data class Hit(val title:String,val x:Int,val y:Int,val w:Int,val h:Int,val action:()->Unit)
+internal data class Hit(val title:String,val x:Int,val y:Int,val w:Int,val h:Int,val action:(()->Unit)?)
 
 internal class FeastDesk(
     val host:FeastActivity, val state:FeastSession, val film:BoardTexture?, val audio:MediaPlayer?,
-    val lens:BasketLens?
+    val lens:BasketLens?, val noon:NoonStage?, effects:Boolean
 ):FrameLayout(host) {
+    private val table=host.table
     private val art=FeastArt(context)
     val trays=TraySurface(context){ reason->
         host.runOnUiThread {
@@ -34,16 +26,13 @@ internal class FeastDesk(
             fail()
         }
     }
-    private val sounds=TableSounds(context)
+    private val sounds=if(effects) TableSounds(context) else null
     private var contacts=Touchdowns()
-    var page:Page=when {
-        host.showJournal -> Page.BOOK
-        state.wall.isNotEmpty() -> Page.WALL
-        host.integrated -> Page.WAIT
-        else -> Page.HOME
-    }
+    var page:Page=Page.start(table?.reveal==true,state.wall.isNotEmpty())
         get()=field.visible(sceneFault)
         private set
+    val mode get()=wallMode(page,swapIndex,table?.stamp)
+    val canRestore get()=mode==WallMode.PENDING && table?.canRestore==true
     var ready=false
         private set
     var sceneFault=false
@@ -55,8 +44,11 @@ internal class FeastDesk(
     private val glide=OverScroller(context)
     private var speed:VelocityTracker?=null
     private var started=0L
-    private var pausedAt=0L
-    private var firstFrame=0
+    private val clock=DeskClock(SystemClock::uptimeMillis)
+    private var resumeTrack=false
+    private var show=showing(false)
+    private fun showing(short:Boolean)=DeskShow(short,lens?.reveal,if(noon!=null) NoonStage.REVEAL else null)
+    val noonShot get()=page==Page.OPEN && show.noon
     var swapIndex=-1
     var oldPlate=""
     var swapAt=0L
@@ -70,33 +62,30 @@ internal class FeastDesk(
     var heightDp=800f
     var enterAt=0L
     var justPicked=0L
-    var tapTime=0L
-    var tapX=0f
-    var tapY=0f
-    val quick get()=firstFrame>0
+    var tap=DeskTap("",0f,0f,0L)
+        private set
+    val quick get()=show.short
     private var origin=SystemClock.uptimeMillis()
-    private fun now()=SystemClock.uptimeMillis()
+    private fun now()=clock.now()
     init {
         setWillNotDraw(false)
         isClickable=true
         importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO
         addView(trays,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
         if (page==Page.WALL) art.prime(state.wall)
-        if (page==Page.BOOK) displayBook()
-        else trays.prepare((state.wall+state.items.filterNot{it.key.startsWith("card_")}.map{it.key}).distinct())
+        trays.prepare((state.wall+state.items.filterNot{DishCard.title(it.key)!=null}.map{it.key}).distinct())
     }
     fun fail(){
         if(sceneFault || host.isFinishing || host.isDestroyed)return
         sceneFault=true
-        book?.visibility=GONE
+        book?.let { removeView(it) }
+        book=null
         ready=false
         swapIndex=-1
         film?.stopRecording("error")
         quiet()
         // 在错误页首帧之前就撤下旧热区，避免已经排队的点击误记上一餐。
         resetScroll()
-        buttons.clear()
-        actionViews.forEach { it.visibility=GONE }
         trays.visibility=INVISIBLE
         film?.target?.visibility=INVISIBLE
         invalidate()
@@ -104,30 +93,35 @@ internal class FeastDesk(
     fun prepared(){
         if(ready || sceneFault || host.isFinishing || host.isDestroyed)return
         ready=true
-        if(page==Page.WAIT && pausedAt==0L) open(false)
+        if(page==Page.WAIT && !clock.paused) open(false)
         invalidate()
     }
     fun release(){
         trays.release()
-        sounds.release()
+        sounds?.release()
     }
     fun landed(place:Serving.Place){
-        if(contacts.strike(place)) sounds.play("set",place.seat.x)
+        if(contacts.strike(place)) sounds?.play("set",place.seat.x)
     }
     fun atRest()=when(page) { Page.HOME->210; Page.WAIT->0; else->573 }
-    fun pause(){pausedAt=now()}
+    fun pause(){
+        clock.pause()
+        glide.forceFinished(true)
+        resumeTrack=audio?.isPlaying==true
+        if(resumeTrack) audio?.pause()
+        sounds?.pause()
+    }
     fun resume(){
-        if(pausedAt>0){
-            val away=now()-pausedAt
-            started+=away
-            swapAt+=away
+        if(clock.paused){
+            clock.resume()
+            sounds?.resume()
+            if(resumeTrack && !sceneFault) audio?.start()
+            resumeTrack=false
+            if(ready && page==Page.WAIT) open(false)
         }
-        val wasPaused=pausedAt>0L
-        pausedAt=0
-        if(wasPaused && ready && page==Page.WAIT && !asking) open(false)
         invalidate()
     }
-    fun action(title:String,x:Float,y:Float,w:Float,h:Float,go:()->Unit) {
+    fun action(title:String,x:Float,y:Float,w:Float,h:Float,go:(()->Unit)?=null) {
         buttons.add(Hit(title,((x-w/2)*unit).roundToInt(),((y-h/2)*unit).roundToInt(),
             (w*unit).roundToInt(),(h*unit).roundToInt(),go))
     }
@@ -155,11 +149,18 @@ internal class FeastDesk(
                 if(hit!=null){
                     v.contentDescription=hit.title
                     v.layoutParams=LayoutParams(hit.w,hit.h).apply { leftMargin=hit.x;topMargin=hit.y }
+                    if(hit.action==null) {
+                        v.setOnClickListener(null)
+                        v.isClickable=false
+                        continue
+                    }
+                    v.isClickable=true
                     v.setOnClickListener {
-                        if(stamp==last && !drag){
-                            tapTime=now()
-                            tapX=(hit.x+hit.w*.5f)/unit
-                            tapY=(hit.y+hit.h*.5f)/unit
+                        if(stamp==last && !drag && !clock.paused && !host.isFinishing && !asking){
+                            val x=(hit.x+hit.w*.5f)/unit
+                            val y=(hit.y+hit.h*.5f)/unit
+                            if(tap.blocks(hit.title,x,y,now()))return@setOnClickListener
+                            tap=DeskTap(hit.title,x,y,now())
                             if(!host.integrated) Log.i("Feast19","tap "+hit.title+" "+now())
                             hit.action()
                             invalidate()
@@ -173,20 +174,24 @@ internal class FeastDesk(
         glide.forceFinished(true)
         scroll=0f
         limit=0f
+        clearActions()
+    }
+    private fun clearActions(){
         last="!"
+        buttons.clear()
+        actionViews.forEach { it.visibility=GONE }
     }
     private fun displayBook() {
         // 月历是独立的原生可访问界面，不让食器层、旧热区或放映时钟盖在它上面。
+        trays.submit(emptyList(),heightDp,0f,heightDp)
         trays.visibility=GONE
-        actionViews.forEach { it.visibility=GONE }
+        clearActions()
+        quiet()
         if (book==null) {
             val history=host.journal()
             book=ComposeView(host).apply {
                 setContent {
-                    JournalCalendar(history, onBack={ back() },
-                        onMenu=if (host.integrated && state.items.isNotEmpty()) {
-                            { panel(Page.MENU) }
-                        } else null)
+                    JournalCalendar(history, onBack={ back() }, ledger=host.ledger, receipt=table?.stamp)
                 }
             }
             addView(book,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
@@ -195,143 +200,212 @@ internal class FeastDesk(
     }
 
     fun panel(p:Page) {
+        if(p==Page.BOOK && host.integrated && mode!=WallMode.CONFIRMED)return
         if(p==Page.HOME && host.integrated) {
             host.finish()
             return
         }
         if(p==Page.BOOK) displayBook()
         else if(page==Page.BOOK){
-            book?.visibility=GONE
+            book?.let { removeView(it) }
+            book=null
             trays.visibility=VISIBLE
-            // 食单返回时复用月份和列表位置；离开食记后重新取已确认的快照。
-            if(p!=Page.MENU) {
-                book?.let { removeView(it) }
-                book=null
-            }
         }
         if(p==Page.MENU) art.prime(state.items.map{it.key})
         if(p==Page.HOME) film?.seek(210)
         page=p
         enterAt=now()
-        resetScroll()
+        if(host.integrated && (p==Page.BOOK || p==Page.WALL)){
+            glide.forceFinished(true)
+            clearActions()
+        } else resetScroll()
         invalidate()
     }
     private fun quiet(){
+        resumeTrack=false
         if(audio?.isPlaying==true) audio.pause()
         audio?.seekTo(0)
     }
     fun preset(n:Int){
         if(page!=Page.HOME)return
         state.select(n)
-        host.saveMeal()
+        host.saveScreening()
         justPicked=now()
     }
     fun adjust(i:Int,d:Int){
         if(page!=Page.HOME)return
         state.adjust(i,d)
-        host.saveMeal()
+        host.saveScreening()
         justPicked=now()
     }
     private var asking=false
-    private fun ask(again:()->Unit) {
+    private fun failed(){
+        Toast.makeText(host,"没能保存，原桌还在，请重试",Toast.LENGTH_SHORT).show()
+    }
+
+    // 只有引擎报出实际缺额，才可在这一次请求重复。取消或系统返回不改原桌。
+    private fun ask(shortage:Shortage?,again:()->Unit) {
         if(asking)return
         asking=true
-        fun cancel(){if(page==Page.WAIT)host.finish()}
-        AlertDialog.Builder(host,R.style.FeastChoiceDialog).setTitle("不同的单品不够了")
-            .setMessage("要允许这一次用相同的菜品补足吗？")
+        val repeat=shortage?.mayRepeat ?: true
+        val dialog=AlertDialog.Builder(host,R.style.FeastChoiceDialog)
+            .setTitle(if(repeat)"不同的菜不够了" else "这次的份数配不齐")
+            .setMessage(shortage?.message ?: "要允许这一次用相同的菜品补足吗？")
             .setOnDismissListener { asking=false }
-            .setOnCancelListener { cancel() }
-            .setNegativeButton(if(page==Page.WAIT)"调整搭配" else "取消"){_,_->cancel()}
-            .setPositiveButton("允许重复"){_,_->again()}.show()
+            .setNegativeButton("取消",null)
+        if(repeat)dialog.setPositiveButton(if(host.integrated)"这次允许重复" else "允许重复"){_,_->again()}
+        if(table!=null)dialog.setNeutralButton("调整份数"){_,_->
+            if(mode==WallMode.PENDING){
+                table.adjust()
+                host.finish()
+            }
+        }
+        dialog.show()
     }
+
     fun open(short:Boolean,allow:Boolean=false){
         val expected=if(short)Page.WALL else if(host.integrated)Page.WAIT else Page.HOME
-        if(sceneFault || !ready || swapIndex>=0 || page!=expected)return
-        if(state.size==0){if(page==Page.WAIT)host.finish();return}
-        if(!state.open(allow)){
-            if(!allow)ask{open(short,true)}
-            return
+        if(!ready || page!=expected || short && mode!=WallMode.PENDING)return
+        if(table==null){
+            if(state.size==0)return
+            if(!state.open(allow)){
+                if(!allow)ask(null){open(short,true)}
+                return
+            }
+            host.saveScreening()
+        }else if(short){
+            if(!allow)table.shortage()?.let { shortage ->
+                ask(shortage){open(true,true)}
+                return
+            }
+            if(!table.redraw(allow))return failed()
         }
-        host.saveMeal()
+        // 家庭版首次开席由 serve 提前存好。这里及 skip 一律只读该次结果。
+        table?.reveal=false
         art.prime(state.wall)
         trays.prepare(state.wall)
         contacts=Touchdowns()
         quiet()
         page=Page.OPEN
-        swapIndex=-1
-        firstFrame=if(short && film!=null) 431 else 0
+        show=showing(short)
         film?.startRecording()
-        film?.seek(firstFrame)
+        film?.seek(show.firstFrame)
         resetScroll()
-        audio?.seekTo(firstFrame.toLong()*1000L/60L,MediaPlayer.SEEK_CLOSEST)
-        audio?.start()
+        if(show.playTrack){
+            audio?.seekTo(show.firstFrame.toLong()*1000L/60L,MediaPlayer.SEEK_CLOSEST)
+            audio?.start()
+        }
         started=now()
-        if(!host.integrated) Log.i("Feast19","play $firstFrame $started "+state.wall.joinToString())
+        if(!host.integrated) Log.i("Feast19","play ${show.firstFrame} $started "+state.wall.joinToString())
         invalidate()
     }
     fun skip(){
-        if(page!=Page.OPEN)return
+        if(page!=Page.OPEN && page!=Page.WAIT)return
+        table?.reveal=false
         quiet()
-        film?.stopRecording("skip")
-        finishShow()
+        resetScroll()
+        finishShow("skip")
     }
-    private fun finishShow() {
+    private fun finishShow(reason:String="complete") {
         page=Page.WALL
         enterAt=now()
-        film?.stopRecording("complete")
+        film?.stopRecording(reason)
         film?.seek(573)
         last="!"
         invalidate()
     }
     fun swap(i:Int,allow:Boolean=false) {
-        if(page!=Page.WALL || swapIndex>=0 || !state.canSwap(i))return
+        if(mode!=WallMode.PENDING || !state.canSwap(i))return
         val old=state.wall[i]
-        if(!state.swap(i,allow)){
-            if(!allow)ask { swap(i,true) }
-            return
+        if(table!=null){
+            if(!allow)table.shortage(i)?.let { shortage ->
+                ask(shortage){swap(i,true)}
+                return
+            }
+            if(!table.swap(i,allow))return failed()
+        }else{
+            if(!state.swap(i,allow)){
+                if(!allow)ask(null){swap(i,true)}
+                return
+            }
+            host.saveScreening()
         }
         oldPlate=old
         swapIndex=i
+        clearActions()
         glide.forceFinished(true)
         art.prime(listOf(oldPlate,state.wall[i]))
         trays.prepare(listOf(state.wall[i]))
         contacts=Touchdowns()
-        sounds.play("lift",PlaceSettings(state.size,heightDp).seat(i,scroll).x)
+        sounds?.play("lift",PlaceSettings(state.size,heightDp).seat(i,scroll).x)
         swapAt=now()
-        last="!"
-        host.saveMeal()
         if(!host.integrated) Log.i("Feast19","swap $i $old -> "+state.wall[i])
+        invalidate()
     }
     fun confirm(){
-        if(page!=Page.WALL || swapIndex>=0)return
+        if(mode!=WallMode.PENDING)return
+        if(table!=null){
+            if(!table.confirm())return failed()
+            quiet()
+            clearActions()
+            announceForAccessibility("这餐已定，已记入食记。可撤销或看食记")
+            invalidate()
+            return
+        }
         val meal=state.accept()
-        host.saveMeal(meal)
+        host.saveScreening(meal)
         quiet()
         noteAt=now()
         panel(Page.HOME)
-        if(!host.integrated) Log.i("Feast19","saved "+meal.joinToString())
+        Log.i("Feast19","saved "+meal.joinToString())
     }
+
+    fun undoConfirm(){
+        if(mode!=WallMode.CONFIRMED || table==null)return
+        if(!table.undoConfirm())return failed()
+        refreshWall()
+        announceForAccessibility("已撤销，回到待选")
+    }
+    fun restore(){
+        if(!canRestore || table==null)return
+        if(!table.restore())return failed()
+        scroll=0f
+        refreshWall()
+        announceForAccessibility("已恢复上一桌")
+    }
+    private fun refreshWall(){
+        glide.forceFinished(true)
+        clearActions()
+        art.prime(state.wall)
+        trays.prepare(state.wall)
+        invalidate()
+    }
+
     fun back():Boolean{
-        if(page.exitsOnBack)return false
-        when(page){
-            Page.OPEN ->skip()
-            Page.WALL -> {
+        when(page.back(host.integrated)){
+            DeskBack.EXIT ->return false
+            DeskBack.SKIP ->skip()
+            DeskBack.HOME ->panel(Page.HOME)
+            DeskBack.RECEIPT ->{
+                if(table?.refresh()!=true)host.finish()
+                else {
+                    panel(Page.WALL)
+                    refreshWall()
+                }
+            }
+            DeskBack.DISCARD_PROMPT -> {
                 if(swapIndex>=0)return true
-                val choice=AlertDialog.Builder(host,R.style.FeastChoiceDialog).setTitle("放弃这次搭配？")
+                AlertDialog.Builder(host,R.style.FeastChoiceDialog).setTitle("放弃这次搭配？")
                     .setMessage("这餐不会写进食记。")
                     .setNegativeButton("接着选",null)
                     .setPositiveButton("放弃"){_,_->
                         if(page!=Page.WALL)return@setPositiveButton
                         state.discard()
-                        host.saveMeal()
+                        host.saveScreening()
                         quiet()
                         panel(Page.HOME)
-                    }
-                if(host.integrated) choice.setNeutralButton("留到稍后"){_,_->host.finish()}
-                choice.show()
+                    }.show()
             }
-            Page.MENU ->panel(if(host.integrated) Page.BOOK else Page.HOME)
-            else ->panel(Page.HOME)
         }
         return true
     }
@@ -352,6 +426,7 @@ internal class FeastDesk(
         return drag
     }
     override fun onTouchEvent(e:MotionEvent):Boolean {
+        if(page==Page.BOOK)return false
         // 在两列之间按下时，后续移动直接交给画布，不再经过子按钮拦截。
         speed?.addMovement(e)
         if(!drag && limit>0 && swapIndex<0 && page!=Page.OPEN && e.actionMasked==MotionEvent.ACTION_MOVE &&
@@ -362,16 +437,17 @@ internal class FeastDesk(
             downY=e.y
             invalidate()
         } else if(e.actionMasked==MotionEvent.ACTION_UP) {
+            drag=false
             speed?.computeCurrentVelocity(1000)
             val v=-(speed?.yVelocity ?:0f)/unit
             glide.fling(0,scroll.roundToInt(),0,v.toInt(),0,0,0,limit.roundToInt())
             invalidate()
-        }
+        } else if(e.actionMasked==MotionEvent.ACTION_CANCEL) drag=false
         return true
     }
     override fun onDraw(canvas:Canvas) {
         if(page==Page.BOOK)return
-        val time=if(pausedAt>0L)pausedAt else now()
+        val time=now()
         seconds=(time-origin)/1000f
         unit=width/360f
         if (unit<=0f)return
@@ -379,8 +455,8 @@ internal class FeastDesk(
         buttons.clear()
         if(glide.computeScrollOffset())scroll=glide.currY.toFloat()
         if(swapIndex>=0 && time-swapAt>=TableService.exchangeMs)swapIndex=-1
-        val frame=firstFrame+(time-started)*.06f
-        val elapsed=if(lens!=null)(frame-lens.reveal)/.06f else (time-started).toFloat()
+        val frame=show.frame(time-started)
+        val elapsed=show.elapsed(time-started)
         if(page==Page.OPEN) {
             film?.seek(frame.toInt().coerceIn(0,573))
             if(elapsed>=TableService.span(state.size))finishShow()
@@ -392,8 +468,8 @@ internal class FeastDesk(
         art.paint(canvas,this,time,frame,elapsed)
         canvas.restoreToCount(s)
         sync()
-        if(!sceneFault && pausedAt==0L && isAttachedToWindow) {
-            if(page==Page.OPEN || swapIndex>=0 || !glide.isFinished || time-enterAt<700 || time-justPicked<520 || time-tapTime<400)
+        if(!sceneFault && !clock.paused && isAttachedToWindow) {
+            if(page==Page.OPEN || swapIndex>=0 || !glide.isFinished || time-enterAt<700 || time-justPicked<520 || time-tap.at<400)
                 postInvalidateOnAnimation()
             else postInvalidateDelayed(46)
         }

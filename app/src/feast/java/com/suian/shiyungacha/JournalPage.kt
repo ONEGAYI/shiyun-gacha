@@ -16,9 +16,10 @@ internal data class JournalPage(val month: YearMonth, val day: LocalDate? = null
 
     fun move(delta: Int) = if (day == null) JournalPage(month.plusMonths(delta.toLong())) else this
     fun open(date: LocalDate) = if (YearMonth.from(date) == month) copy(day = date) else this
+    fun select(date: LocalDate, index: JournalIndex) = if (index.day(date).isEmpty()) this else open(date)
     // 从空月的最近一餐进入时，month 仍表示来源，日页只按 day 取数。
     fun recent(date: LocalDate) = copy(day = date)
-    fun back() = if (day == null) null else copy(day = null)
+    fun back(fromWall: Boolean = false) = if (fromWall || day == null) null else copy(day = null)
 
     companion object {
         fun restore(month: String, day: String?): JournalPage {
@@ -27,6 +28,8 @@ internal data class JournalPage(val month: YearMonth, val day: LocalDate? = null
         }
     }
 }
+
+internal fun JournalIndex.receiptPage(stamp: Long) = dateOf(stamp)?.let { JournalPage(YearMonth.from(it), it) }
 
 internal fun monthStep(dx: Float, dy: Float, width: Float): Int = when {
     width <= 0f || abs(dx) < width * .16f || abs(dx) < 1.4f * abs(dy) -> 0

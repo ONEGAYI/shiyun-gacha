@@ -2,45 +2,65 @@ package com.suian.shiyungacha
 
 import android.media.MediaPlayer
 import android.os.Bundle
+import android.util.Log
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.setContent
+import java.time.ZoneId
 
-/** 家庭版从当前奖池直接入席；独立审片仍保留原来的搭配台和确定性取景入口。 */
+/** 家庭版只展示已保存的整桌；独立审片仍保留原来的搭配台和确定性取景入口。 */
 class FeastActivity : ComponentActivity() {
     private var backdrop: BoardTexture? = null
     private var audio: MediaPlayer? = null
     private lateinit var desk: FeastDesk
     private val prefs by lazy { getSharedPreferences("feast19", MODE_PRIVATE) }
     private val family get() = application as? FamilyApplication
-    private val page by lazy { intent.getIntExtra(FamilyApplication.PAGE, 0) }
     internal val integrated get() = family != null
-    internal val showJournal get() = integrated && intent.getBooleanExtra(FamilyApplication.JOURNAL, false)
-    private var pool: Pool? = null
-    private lateinit var state: FeastSession
-    private var resumeSound = false
+    internal val ledger get() = family?.ledger
+    internal val table by lazy { family?.table }
+    private val rules by lazy { table?.rules ?: TableRules() }
 
+    @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        @Suppress("DEPRECATION")
-        window.decorView.systemUiVisibility = 5894
-        val app = family
-        if (app == null) {
-            state = FeastSession.forScreening(java.io.File(cacheDir, "feast.seed"))
-            state.restore(prefs.getString("pending", null))
-        } else {
-            val order = app.order(app.book(page))
-            pool = order.first
-            state = order.second
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        if (integrated && intent.getBooleanExtra(FamilyApplication.JOURNAL, false)) {
+            // 从首页看食记不依赖菜单或场景是否可用。
+            val history = journal()
+            setContent { JournalCalendar(history, onBack = { finish() }, ledger = ledger) }
+            return
         }
 
+        val order = table
+        if (integrated && order == null) {
+            // 进程已重启，待选仍在本机；首页负责按菜单恢复，不能在这里重抽。
+            finish()
+            return
+        }
+        val state = order?.state ?: FeastSession.forScreening(java.io.File(cacheDir, "feast.seed")).also {
+            it.restore(prefs.getString("pending", null))
+        }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.decorView.systemUiVisibility = 5894
+
         val frame = FrameLayout(this)
-        val morning = !showJournal && (pool?.meal ?: Meal.BREAKFAST) == Meal.BREAKFAST
-        val lens = if (morning) prepareMorning(frame) else null
-        desk = FeastDesk(this, state, backdrop, audio, lens)
+        val meal = order?.meal ?: Meal.BREAKFAST
+        try {
+            val lens = if (meal == Meal.BREAKFAST) prepareMorning(frame) else null
+            val noon = if (meal == Meal.LUNCH && order?.reveal == true) {
+                audio = NoonStage.sound(rules.music, rules.effects)?.let(::prepareTrack)
+                NoonStage(this)
+            } else null
+            desk = FeastDesk(this, state, backdrop, audio, lens, noon, rules.effects)
+        } catch (failure: Exception) {
+            Log.e("Feast19", "场景加载失败", failure)
+            Toast.makeText(this, "场景加载失败，请返回重试", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
         frame.addView(desk)
         setContentView(frame)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -49,18 +69,25 @@ class FeastActivity : ComponentActivity() {
         backdrop?.seek(desk.atRest()) ?: desk.post { desk.prepared() }
     }
 
+    private fun prepareTrack(path: String): MediaPlayer = assets.openFd(path).use { fd ->
+        val player = MediaPlayer()
+        try {
+            player.setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
+            player.prepare()
+            player
+        } catch (failure: Exception) {
+            player.release()
+            throw failure
+        }
+    }
+
     private fun prepareMorning(frame: FrameLayout): BasketLens {
         val scene = BoardChoice.MORNING
         val clock = BoardTiming(assets.open(scene.sheet).bufferedReader().use { it.readText() }, scene)
-        audio = assets.openFd(checkNotNull(scene.sound)).use { fd ->
-            MediaPlayer().apply {
-                setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
-                prepare()
-            }
-        }
+        audio = morningTrack(checkNotNull(scene.sound), rules.music, rules.effects)?.let(::prepareTrack)
         val profile = family?.let { app ->
             val display = resources.displayMetrics
-            val quality = app.quality.choose(this, app.book(page).quality)
+            val quality = app.quality.choose(this, checkNotNull(table).quality)
             FamilyFilm(applicationContext, app.quality, quality,
                 dimensions(display.widthPixels, display.heightPixels, quality))
         }
@@ -72,46 +99,35 @@ class FeastActivity : ComponentActivity() {
         return BasketLens(clock, rail)
     }
 
-    fun saveMeal(confirmed: List<String>? = null) {
-        val editor = prefs.edit()
-        val current = pool
-        if (current == null) editor.putString("pending", state.pack())
-        else {
-            val key = FamilyMeals.slot(page)
-            if (state.wall.isEmpty()) editor.remove(key)
-            else editor.putString(key, FamilyMeals.pending(current, state))
-        }
+    internal fun saveScreening(confirmed: List<String>? = null) {
+        check(!integrated)
+        val state = desk.state
+        val editor = prefs.edit().putString("pending", state.pack())
         if (!confirmed.isNullOrEmpty()) {
             val names = confirmed.mapIndexed { i, key ->
                 state.groups[state.groupAt(i)].label + " · " + state.byId.getValue(key).title
             }
-            // 新日志用换行分隔，菜名中的顿号属于名称。待选餐和食记同时落在一次编辑里。
-            val lines = if (current == null) names else listOf(current.name) + names
-            editor.putString("meal:" + System.currentTimeMillis(), lines.joinToString("\n", prefix = "\n"))
-            if (integrated) Toast.makeText(this, "这餐已记入食记", Toast.LENGTH_SHORT).show()
+            editor.putString("meal:" + System.currentTimeMillis(), names.joinToString("\n", prefix = "\n"))
         }
         editor.apply()
     }
 
-    internal fun journal() = JournalIndex(prefs.all, integrated, java.time.ZoneId.systemDefault())
+    internal fun journal() = ledger?.let { JournalIndex(it.history()) }
+        ?: JournalIndex(prefs.all, false, ZoneId.systemDefault())
 
     override fun onPause() {
         backdrop?.stopRecording("cancel")
-        desk.pause()
-        resumeSound = audio?.isPlaying == true
-        if (resumeSound) audio?.pause()
+        if (::desk.isInitialized) desk.pause()
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        desk.resume()
-        if (resumeSound && !desk.sceneFault) audio?.start()
-        resumeSound = false
+        if (::desk.isInitialized) desk.resume()
     }
 
     override fun onDestroy() {
-        desk.release()
+        if (::desk.isInitialized) desk.release()
         backdrop?.release()
         audio?.release()
         super.onDestroy()

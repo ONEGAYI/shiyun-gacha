@@ -1,6 +1,7 @@
 package com.suian.shiyungacha
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,6 +15,36 @@ import java.time.ZoneOffset
 
 class JournalIndexTest {
     private val shanghai = ZoneId.of("Asia/Shanghai")
+
+    @Test fun receiptLinkOpensItsOwnDayAndKeepsDistinctDishesWithTheSameCaption() {
+        val first = JournalMeal(1L, LocalDateTime.parse("2026-12-26T23:58:00"), "晚饭", listOf(
+            JournalDish("汤羹", "番茄汤", 2), JournalDish("汤羹", "番茄汤", 1)))
+        val second = first.copy(stamp = 2L, time = first.time.plusMinutes(5))
+        val index = JournalIndex(listOf(second, first))
+        assertEquals(listOf(first, second), index.allMeals())
+        val detail = index.receiptPage(1L)!!
+        assertEquals(LocalDate.of(2026, 12, 26), detail.day)
+        assertEquals(listOf(first), index.day(detail.day!!))
+        assertNull(index.receiptPage(3L))
+        assertNull(detail.back(fromWall = true))
+        assertEquals(JournalPage(YearMonth.of(2026, 12)), detail.back())
+    }
+
+    @Test fun correctingOneRowKeepsItsNeighboursAndDoesNotMutateTheOriginal() {
+        val dish = JournalDish("饮品", "豆浆", 1)
+        val meal = JournalMeal(19L, LocalDateTime.parse("2026-12-27T08:01:00"), "早餐", listOf(dish, dish))
+        val blank = JournalCorrection(meal).replace(1, dish.copy(name = "\u200b"))
+        assertFalse(blank.valid)
+        val draft = JournalCorrection(meal, blank.rows)
+        val corrected = draft.replace(1, JournalDish("热饮", "牛奶\n · ☕️", 2))
+        assertTrue(corrected.valid)
+        assertEquals(listOf(dish, JournalDish("热饮", "牛奶 · ☕️", 2)), corrected.rows)
+        assertEquals(listOf(dish, dish), meal.dishes)
+        assertFalse(draft.replace(1, dish.copy(category = " ")).valid)
+        assertFalse(draft.replace(1, dish.copy(quantity = 0)).valid)
+        assertFalse(draft.replace(1, dish.copy(quantity = 1000)).valid)
+        assertTrue(JournalCorrection(meal.copy(dishes = listOf(dish.copy(quantity = 1024)))).valid)
+    }
 
     @Test fun familySnapshotKeepsPunctuationAndCountsPortionsWithinEachCategory() {
         val stamp = Instant.parse("2024-02-29T00:45:03.123Z").toEpochMilli()
