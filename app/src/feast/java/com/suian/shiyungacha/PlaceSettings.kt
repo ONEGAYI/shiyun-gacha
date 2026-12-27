@@ -9,7 +9,9 @@ internal class PlaceSettings(private val count: Int, height: Float) {
     val tail=104f
     private val rows=(count+1)/2
     private val room=height-head-tail
-    private val stride=if(rows==1) min(345f,room) else (room/rows).coerceIn(196f,244f)
+    // 三键导航下 320×600dp 只余 594 设计单位。两排稍收盘径，不把最后一排的换菜键切掉。
+    private val minStride=if(rows==2) 180f else 196f
+    private val stride=if(rows==1) min(345f,room) else (room/rows).coerceIn(minStride,244f)
     // 实模中最高的杯子在端起时会伸到盘底上方 .80 个盘径。
     // 下方需 .37 盘径和菜名、按钮；给文字和按钮留出 64，避免端起时遮住上一行。
     private val slack=max(0f,room-stride*rows)
