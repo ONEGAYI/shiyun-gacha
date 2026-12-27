@@ -14,7 +14,8 @@ internal enum class Page { HOME, OPEN, WALL, MENU, BOOK }
 internal data class Hit(val title:String,val x:Int,val y:Int,val w:Int,val h:Int,val action:()->Unit)
 
 internal class FeastDesk(
-    val host:FeastActivity, val state:FeastSession, val film:BoardTexture, val audio:MediaPlayer
+    val host:FeastActivity, val state:FeastSession, val film:BoardTexture, val audio:MediaPlayer,
+    val lens:BasketLens
 ):FrameLayout(host) {
     private val art=FeastArt(context)
     val trays=TraySurface(context){ reason->
@@ -286,7 +287,7 @@ internal class FeastDesk(
         if(glide.computeScrollOffset())scroll=glide.currY.toFloat()
         if(swapIndex>=0 && time-swapAt>=TableService.exchangeMs)swapIndex=-1
         val frame=firstFrame+(time-started)*.06f
-        val elapsed=(frame-443f)/.06f
+        val elapsed=(frame-lens.reveal)/.06f
         if(page==Page.OPEN) {
             film.seek(frame.toInt().coerceIn(0,573))
             if(elapsed>=TableService.span(state.size))finishShow()

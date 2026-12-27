@@ -113,6 +113,21 @@ class Sources(unittest.TestCase):
 
 
 class Catalogue(unittest.TestCase):
+    def test_opening_keeps_the_earlier_take_and_has_its_own_slow_pass(self):
+        old = history.describe(history.clip_key("v19_1", "animatic/V19.1-端上桌.mp4"), 36.54)
+        take = history.describe(history.clip_key("v19_2", "animatic/V19.2-出笼跟镜.mp4"), 36)
+        pair = history.describe(history.clip_key("v19_2", "animatic/V19.2-出笼对照.mp4"), 13)
+        self.assertEqual(("V19.2", "实录", True), (take["version"], take["kind"], take["primary"]))
+        self.assertTrue(old["primary"])
+        self.assertGreater(take["order"], pair["order"])
+        self.assertGreater(pair["order"], old["order"])
+        self.assertAlmostEqual(take["chapters"][1]["t"] + 270/60, take["anchor"])
+        self.assertIn("出笼", [item["label"] for item in take["chapters"]])
+        self.assertEqual([("出笼原速", 0), ("跟镜慢放", 3.8), ("整餐重抽", 9.8)],
+                         [(item["label"], item["t"]) for item in pair["chapters"]])
+        self.assertIsNone(pair["anchor"])
+        self.assertEqual("对照", pair["kind"])
+
     def test_trays_have_their_own_take_and_synchronous_comparison(self):
         main = history.describe(history.clip_key("v19_1", "animatic/V19.1-端上桌.mp4"), 40)
         pair = history.describe(history.clip_key("v19_1", "animatic/V19.1-端盘对照.mp4"), 21)

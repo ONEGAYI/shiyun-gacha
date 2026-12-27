@@ -13,8 +13,10 @@ out vec3 toEye;
 out vec3 n;
 out vec4 paint;
 out vec4 aoUV;
+out vec3 localPoint;
 
 void main() {
+    localPoint = position;
     vec3 p = position;
     p.xz += aoMotionUV.y * lag;
     vec3 q = eye * p;
@@ -34,6 +36,7 @@ in vec3 toEye;
 in vec3 n;
 in vec4 paint;
 in vec4 aoUV;
+in vec3 localPoint;
 uniform vec3 up;
 uniform sampler2D atlas;
 uniform bool textured;
@@ -83,7 +86,17 @@ void main() {
     // 白瓷高光留出过渡，不切成一块白。输出预乘色，保留透明边。
     vec3 peak = max(rgb - .79, vec3(0.));
     rgb -= peak * peak / (.21 + peak);
-    color = vec4(sqrt(max(rgb, vec3(0.))) * opacity, opacity);
+    vec3 lit = sqrt(max(rgb, vec3(0.)));
+    float visible = opacity;
+    if (opacity < 1.) {
+        // 前景水汽先从高处露出食物，沿盘面渐薄；近侧盘唇最后显露。
+        float air = 1. - opacity;
+        float eddy = sin(14.*localPoint.x + 4.*opacity + 2.*sin(9.*localPoint.z));
+        float layer = localPoint.y - .18 - .24*localPoint.z + .09*eddy;
+        visible = smoothstep(0., 1., opacity + 3.*air*opacity*layer);
+        lit = mix(lit, vec3(.94, .81, .65), .58*air);
+    }
+    color = vec4(lit * visible, visible);
 }
 """
 

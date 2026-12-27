@@ -159,7 +159,7 @@ internal class TrayGLRenderer(private val assets: AssetManager) {
             val p = item.pose
             if (p.opacity <= 0f || p.width <= 0f) continue
             camera.set(p, frame.viewHeight)
-            shadowPose.apply(camera.plane, camera.clip, p.opacity)
+            shadowPose.apply(camera.plane, camera.clip, p.opacity*p.opacity)
             glUniform2f(lift, 2f * p.lift / frame.viewHeight, p.lift / p.width)
             glBindTexture(GL_TEXTURE_2D, cache.getValue(item.key).footprint)
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
