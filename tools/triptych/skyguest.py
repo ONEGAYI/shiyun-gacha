@@ -6,7 +6,7 @@ import numpy as np
 from morning import effects
 
 
-def master(desk, timing):
+def tracks(desk, timing):
     with timing.open(encoding="utf-8-sig") as stream:
         cue = {r["beat"]: int(r["frame"]) for r in csv.DictReader(stream)}
     music = desk.read("skyguest")
@@ -33,6 +33,18 @@ def master(desk, timing):
                   ("peekEdge", .84), ("lean", .79), ("hide", .91), ("end", .95))
     edges = curve((0, 0), (.45, 1), ("hide", 1), (672, .9), ("end", 0))
     # 与晨光版共用动作声和母线，配乐独立定标，避免音量左右选片。
-    mix = effects(desk, timing) + .969 * music * level * edges
-    mix = np.tanh(1.35 * mix)
+    return .969 * music * level * edges, effects(desk, timing)
+
+
+def master(desk, timing):
+    music, action = tracks(desk, timing)
+    mix = np.tanh(1.35 * (action + music))
     return mix * (.717 / np.max(abs(mix)))
+
+
+def switches(desk, timing):
+    """保持两个分轨在整段混音中的相对电平，不把纯环境声单独拉满。"""
+    music, action = tracks(desk, timing)
+    gain = .717 / np.max(abs(np.tanh(1.35 * (action + music))))
+    return {key: np.tanh(1.35 * bus) * gain
+            for key, bus in (('music', music), ('effects', action))}
