@@ -223,7 +223,7 @@ def print_leaf(im,t,shot):
     # 钴蓝的反光越过券石，末帧对准三维叶舟的质心和惯性方向。
     x,y,w,angle,spin=g.flight(t)
     k=ease(t,4.13,4.30)
-    dx,dy,tilt,roll=(350,732,350,.48) if shot=='A' else (359,742,354,.58)
+    dx,dy,tilt,roll=(353,732,350,.48) if shot=='A' else (359,742,354,.58)
     w+=(87.-w)*k
     x+=(dx-x)*k
     y+=(dy-y)*k
@@ -236,7 +236,7 @@ def print_leaf(im,t,shot):
             im.paste(reflection,(0,0),Image.new('L',im.size,round(255*(1-k))))
         else:
             g.wake(im,t)
-    g.draw_petal(im,x,y,w,angle,spin,relief=k,warm=float(shot=='A'))
+    g.draw_petal(im,x,y,w,angle,spin,relief=k,warm=.64 if shot=='A' else 0.)
 
 
 def steam(im,shot,t):
@@ -281,6 +281,27 @@ def dress(im,shot,i,studio):
     return im
 
 
+def open_colour(image, ink, t):
+    """桥后的格扇与柳树先是釉下青花，越过它们的水纹再带回本色。"""
+    aperture=portal(t,ink)
+    if t>=3.97:
+        ink.paste(image,(0,0),aperture)
+        return ink
+    # 色彩沿桥孔后方的实际物体浮现。即使明暗跳到前景，显色也不能抢在建筑前面。
+    rgb=np.asarray(image)
+    lum=cv2.cvtColor(rgb,cv2.COLOR_RGB2GRAY).astype('f')
+    line=lum-cv2.GaussianBlur(lum,(0,0),2.1)
+    density=lum*1.09+line*1.04+5+g.wash()[0]*.36
+    under=g.cobalt()[g.byte(density)]
+    distance=cv2.distanceTransform((np.asarray(aperture)>120).astype('uint8'),cv2.DIST_L2,5)
+    k=ease(t,3.47,3.97)
+    pigment=g.clip((distance-10)/100.+1.11*k+line*.0021*(1.-k))
+    pigment*=pigment*(3.-2.*pigment)
+    value=under.astype('f')+(rgb.astype('f')-under)*pigment[...,None]
+    ink.paste(Image.fromarray(g.byte(value)),(0,0),aperture)
+    return ink
+
+
 def frame(work,shot,i,studio):
     key=frame_source(shot,i)
     t=i/FPS
@@ -296,7 +317,7 @@ def frame(work,shot,i,studio):
         validate_frame(im)
         if i>=BEGIN['A']:
             return dress(im,shot,i,studio)
-        ink.paste(im,(0,0),portal(t,ink))
+        ink=open_colour(im,ink,t)
     if shot=='A':
         ink=ceramic(ink,t)
     print_leaf(ink,t,shot)

@@ -107,16 +107,37 @@ class PrintTests(unittest.TestCase):
 
     def test_leaf_tip_carries_forward_into_the_first_3d_exposure(self):
         # 首张微距和出桥的实测质心、外形及釉下散射色。前一格不能先向右多走六像素。
-        for shot,x,y,blue in [('A',353,731,115),('B',362,740,84)]:
+        for shot,x,y,blue in [('A',356,731,96),('B',362,740,84)]:
             still=compose.Image.new('RGB',(540,1200),(65,119,123))
             compose.print_leaf(still,257/60,shot)
             pixels=np.asarray(still,dtype='f')
             mask=(pixels[:,:,0]>190)&((pixels[:,:,0]-pixels[:,:,2])>72)
             yy,xx=np.where(mask)
-            self.assertLess(abs(xx.mean()-x),2.3)
+            self.assertLess(abs(xx.mean()-x),1.25)
             self.assertLess(abs(yy.mean()-y),2.3)
             self.assertTrue(79<=np.ptp(xx)<=89)
             self.assertLess(abs(pixels[mask,2].mean()-blue),16.)
+
+    def test_teahouse_is_blue_before_the_timber_gets_its_colour(self):
+        # 同一处红棕梁柱刚从拱内露出时先服从釉下色，之后才呈现木头本色。
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            work=Path(d)
+            for folder in ('ink','final'):
+                (work/folder).mkdir()
+            chroma=[]
+            for frame in (202,228):
+                base=compose.canal(frame/60)
+                base.save(work/'ink'/f'{frame:04d}.png')
+                wood=compose.Image.new('RGB',base.size,(201,98,47))
+                wood.save(work/'final'/f'B-{frame:04d}.png')
+                out=np.asarray(compose.frame(work,'B',frame,None),'f')
+                hit=(np.asarray(compose.portal(frame/60,base))>254)&(compose.g.Y<590)
+                self.assertGreater(hit.sum(),1000)
+                rgb=out[hit].mean(0)
+                chroma.append(rgb[0]-rgb[2])
+            self.assertLess(chroma[0],0)
+            self.assertGreater(chroma[1],110)
 
     def test_ink_to_glaze_rolls_off_highlights_without_flattening_the_blue(self):
         sample=compose.settle(257/60,None)

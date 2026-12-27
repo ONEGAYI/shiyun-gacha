@@ -156,10 +156,10 @@ _DRIFT=np.array([
     (6.44,126,811,34, 365,.88),
 ])
 _DOCK=np.array([
-    (4.30,.30,-.45,.415,.30,7.,5.,59.),
-    (4.42,.32,-.40,.465,.45,21.,-8.,36.),
-    (4.65,.15,-.26,.477,.815,34.,-6.,14.),
-    (4.85,.01,-.15,.41,1.08,15.,3.,-8.),
+    (4.30,.303,-.474,.363,.301,7.,1.,3.),
+    (4.42,.268,-.406,.362,.515,8.,1.,2.),
+    (4.65,.139,-.271,.362,.815,11.,1.,2.),
+    (4.85,.01,-.15,.365,1.08,11.,1.,1.),
     (5.06,-.12,-.10,.372,1.21,7.,1.,-2.),
     (5.32,-.085,-.102,.368,1.20,12.,2.,3.),
     (6.29,-.08,-.15,.37,1.2,10.,1.,2.),
@@ -176,6 +176,12 @@ def pose(t,shot):
     angle=delivery(t)[1]+radians(a)
     rot=(Matrix.Rotation(angle,3,'Z')@Matrix.Rotation(radians(tip),3,'Y')
          @Matrix.Rotation(radians(tilt),3,'X')).to_quaternion()
+    if shot=='A' and t<5.40:
+        # 画中舟从釉下浮出时，摄影机已在撤离。守住银幕长轴，不能像突然起飞。
+        eye=rig('A',t)
+        depth=-(eye.basis()[2]@(loc-eye.eye))
+        width=83.5-19.4*ease(t,4.30,5.28)
+        length=min(length,width*depth/(15*eye.lens))
     if shot=='B':
         if t<6.39:
             cx,cy,pix,roll,spin=path(t,_DRIFT)
@@ -194,6 +200,12 @@ def pose(t,shot):
     return loc,rot,float(length)
 
 
+def dimensions(shot,t,size):
+    # 薄薄一线描金随匙腹曲率展开，叶尖始终贴着瓷面。
+    relief=.55+.45*ease(t,4.32,5.18) if shot=='A' else 1.
+    return size,size*relief,size*relief
+
+
 class Boat:
     def __init__(self,root,paint):
         self.spoon,self.wet=trace_mesh(root,paint)
@@ -201,7 +213,7 @@ class Boat:
 
     def animate(self,i,shot):
         t=i/FPS
-        self.wet.default_value=ease(t,4.301,4.775) if shot=='A' else 1.
+        self.wet.default_value=ease(t,4.301,4.592) if shot=='A' else 1.
         self.wet.keyframe_insert('default_value',frame=i)
         xyz,rotation,size=pose(t,shot)
         obj=self.leaf
@@ -212,7 +224,7 @@ class Boat:
             rotation.negate()
         obj.location=xyz
         obj.rotation_quaternion=rotation
-        obj.scale=(size,)*3
+        obj.scale=dimensions(shot,t,size)
         for channel in ('location','rotation_quaternion','scale'):
             obj.keyframe_insert(channel,frame=i)
 
