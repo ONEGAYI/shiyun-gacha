@@ -13,6 +13,8 @@ internal class FamilyApplication : Application(), DiningRoom {
         private set
     private var adjustment: Adjustment? = null
 
+    override fun openRecords() { ledger }
+
     override val catalog get() = FamilyMeals.catalog
 
     override fun migrate(old: MenuBook, menus: List<MealMenu>, legacyCount: Int): List<MealMenu> =

@@ -77,6 +77,7 @@ internal data class Adjustment(val menuId: String, val plan: Combination)
 /** 家庭版开席服务。审片包保持独立入口，不依赖家庭数据。 */
 internal interface DiningRoom {
     val catalog: List<Food>
+    fun openRecords()
     fun migrate(old: MenuBook, menus: List<MealMenu>, legacyCount: Int): List<MealMenu>
     fun shortage(menu: MealMenu, plan: Combination, rules: TableRules, allowRepeat: Boolean): Shortage?
     fun pending(menuId: String): List<String>

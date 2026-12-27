@@ -30,8 +30,10 @@ class FeastActivity : ComponentActivity() {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         if (integrated && intent.getBooleanExtra(FamilyApplication.JOURNAL, false)) {
             // 从首页看食记不依赖菜单或场景是否可用。
-            val history = journal()
-            setContent { JournalCalendar(history, onBack = { finish() }, ledger = ledger) }
+            setContent {
+                val history = readFamilyData(this@FeastActivity, "待选餐或食记", ::journal) ?: return@setContent
+                JournalCalendar(history, onBack = { finish() }, ledger = ledger)
+            }
             return
         }
 
