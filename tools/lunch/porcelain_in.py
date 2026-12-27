@@ -103,7 +103,7 @@ def _surface(x, y, width, angle):
     return tuple(cv2.resize(a, (g.W, g.H)) for a in (longitude, h))
 
 
-def _enter(t, studio):
+def eye(t):
     lower = ease(t, .22, .84)
     pitch, yaw = 24*(1-lower), -12.58*lower
     b, a = radians(pitch), radians(yaw)+_MERIDIAN
@@ -122,6 +122,11 @@ def _enter(t, studio):
     waterline = 532+35*sin(3*t-8)+height*g.F/_distance(t)
     ax += 28*sin((t-1.68)*3.25)*ease(t, 1.01, 1.58)
     ay += (waterline-ay)*ease(t, 1.01, 1.58)
+    return ax, ay, height, width, pitch, yaw, dx, dy, a, b, p
+
+
+def _enter(t, studio):
+    ax, ay, height, width, pitch, yaw, dx, dy, a, b, p = eye(t)
     river = _river(t, ax, ay, height)
     if t >= 1.52:
         return river
