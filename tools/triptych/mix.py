@@ -153,6 +153,15 @@ def arrange(desk, timing, take):
     return bus
 
 
+def write_ogg(path, bus, rate, gain="anull", tags=()):
+    subprocess.run([
+        os.environ.get("FFMPEG", "ffmpeg"), "-v", "error", "-nostdin", "-y",
+        "-f", "f32le", "-ar", str(rate), "-ac", "2", "-i", "pipe:0",
+        "-af", gain, *tags,
+        "-c:a", "libvorbis", "-q:a", "5", "-fflags", "+bitexact", str(path),
+    ], input=bus.astype("<f4").tobytes(), check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=HERE.parents[1])
@@ -165,7 +174,10 @@ def main():
     edition.add_argument("--skyguest", dest="edition", action="store_const", const="skyguest",
                          help="第一条使用专属新曲《云上来客》")
     parser.add_argument("--first-wav", type=Path, help="另存第一条的 48 kHz 混音，不放进 APK")
+    parser.add_argument("--switches", action="store_true", help="额外生成《云上来客》单独音乐和动作轨")
     args = parser.parse_args()
+    if args.switches and args.edition != "skyguest":
+        parser.error("--switches 需要 --skyguest")
     if args.first_wav and not args.edition:
         parser.error("--first-wav 需要 --morning 或 --skyguest")
     # 与当前脚本同名，按绝对路径载入原版剪辑台，避免 import mix 指回自己。
@@ -193,12 +205,11 @@ def main():
                     stream.writeframes(np.rint(bus * 32767).astype("<i2").tobytes())
         else:
             bus = arrange(desk, timing, take)
-        subprocess.run([
-            os.environ.get("FFMPEG", "ffmpeg"), "-v", "error", "-nostdin", "-y",
-            "-f", "f32le", "-ar", str(desk.RATE), "-ac", "2", "-i", "pipe:0",
-            "-af", gain, *tags,
-            "-c:a", "libvorbis", "-q:a", "5", "-fflags", "+bitexact", str(args.out / f"t{take}.ogg"),
-        ], input=bus.astype("<f4").tobytes(), check=True)
+        write_ogg(args.out / f"t{take}.ogg", bus, desk.RATE, gain, tags)
+    if args.switches:
+        from skyguest import switches
+        for key, stem in switches(desk, args.timings / "take1.csv").items():
+            write_ogg(args.out / f"{key}.ogg", stem, desk.RATE)
 
 
 if __name__ == "__main__":

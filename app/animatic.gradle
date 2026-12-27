@@ -59,6 +59,7 @@ def assembleTakes = tasks.register('prepareThreeTakes') {
     def folder = takes.get().dir('triptych').asFile
     // 旧版生成物可能在上次构建后才被放回；只清理这四个文件。
     def obsolete = ['take2.csv', 'take3.csv', 't2.ogg', 't3.ogg'].collect { new File(folder, it) }
+    inputs.property('separateAudio', true)
     outputs.dir(folder)
     outputs.upToDateWhen { !obsolete.any { it.isFile() } }
     doLast {
@@ -78,7 +79,7 @@ def assembleTakes = tasks.register('prepareThreeTakes') {
             environment 'PYTHONUTF8','1'
             environment 'TMP',temporaryDir.absolutePath
             environment 'TEMP',temporaryDir.absolutePath
-            commandLine python,'-B',new File(cuts,'mix.py'),'--skyguest','--first-only','--out',folder
+            commandLine python,'-B',new File(cuts,'mix.py'),'--skyguest','--first-only','--switches','--out',folder
         }
     }
 }
