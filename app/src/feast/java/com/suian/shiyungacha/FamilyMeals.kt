@@ -46,6 +46,7 @@ internal object FamilyMeals {
     // 独立审片保持 V19.2 的固定候选顺序和搭配，不经过家庭奖池。
     val screening get() = FeastMenu(catalog, groups, presets,
         listOf(listOf(1, 0, 0), listOf(1, 1, 1), listOf(2, 1, 1)), 1)
+    val empty = FeastMenu(emptyList(), emptyList(), listOf(""), listOf(emptyList()), 0)
 
     // menu.v1 的奖池只追加或原位编辑，不用可改名的池名、场景或当前菜名作索引。
     fun slot(page: Int) = "pending.$page"
@@ -105,5 +106,32 @@ internal object FamilyMeals {
         val current = session(book, legacy)
         current.restore(plan)
         return book.active to current
+    }
+
+    /** 0.6 的列号仅在原始奖池上有意义。未显式保存的「日常」绝不能成为默认搭配。 */
+    fun convertPlan(menu: MealMenu, book: MenuBook, legacy: Boolean, encoded: String?): MealMenu {
+        if (encoded == null || menu.dishes.isEmpty()) return menu
+        val old = session(book, legacy)
+        if (!old.restore(encoded) || old.wall.isNotEmpty()) return menu
+        val count = old.counts.sumOf { it.toLong() }
+        if (count !in 1..Int.MAX_VALUE.toLong()) return menu
+        val name = old.presets[old.selected]
+        return menu.copy(presets = listOf(Combination(name, mapOf("未分类" to count.toInt()))), selected = name)
+    }
+
+    fun convertPending(menu: MealMenu, book: MenuBook, legacy: Boolean, encoded: String): TableOrder? {
+        val (pool, saved) = resume(book, legacy, null, encoded)
+        if (saved.wall.isEmpty()) return null
+        val seats = saved.wall.mapIndexed { i, key ->
+            val label = saved.groups[saved.groupAt(i)].label
+            val group = if (pool.meal == Meal.BREAKFAST) label else "未分类"
+            val title = saved.byId.getValue(key).title
+            val model = models[title]?.key
+            // 只有旧格式才用菜名定位原池行号。已移除的手写菜不能冒用后来补进同一行的单品。
+            val row = book.active.dishes.indexOf(title)
+            val id = model ?: if (row >= 0) "old-${book.page}-$row" else "archived-${book.page}-$key"
+            OrderSeat(group, label, id, title, model)
+        }
+        return TableOrder(menu.id, pool.name, pool.meal, saved.presets[saved.selected], seats)
     }
 }

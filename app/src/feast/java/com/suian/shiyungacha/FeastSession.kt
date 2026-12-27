@@ -18,11 +18,13 @@ internal class FeastSession(
             return FeastSession(FamilyMeals.screening, if (seed == null) Random.Default else Random(seed))
         }
     }
-    val items = menu.foods
-    val byId = items.associateBy { it.key }
-    val groups = menu.groups
-    val presets = menu.presets
-    private val plans = menu.plans
+    private var current = menu
+    val items get() = current.foods
+    var byId = items.associateBy { it.key }
+        private set
+    val groups get() = current.groups
+    val presets get() = current.presets
+    private val plans get() = current.plans
     var selected = menu.defaultPlan
         private set
     val counts = plans[selected].toMutableList()
@@ -32,8 +34,23 @@ internal class FeastSession(
         selected = index
         counts.indices.forEach { counts[it] = portions[it] }
     }
-    fun canSwap(index: Int) = index in wall.indices &&
-        groups[groupAt(index)].dishes.any { it != wall[index] }
+    private var swappable: BooleanArray? = null
+    fun canSwap(index: Int) = index in wall.indices && (swappable?.get(index)
+        ?: groups[groupAt(index)].dishes.any { it != wall[index] })
+
+    /** 家庭墙只展示已持久化的整餐。保留前一帧索引供换出中的盘子绘制菜名。 */
+    fun present(seats: List<OrderSeat>, canSwap: (Int) -> Boolean) {
+        val foods = seats.map { seat ->
+            Food(seat.model ?: DishCard.key(seat.dishId, seat.name, seat.photo), seat.name)
+        }
+        byId = (items + foods).associateBy { it.key }
+        wall = foods.map { it.key }
+        val groups = seats.mapIndexed { i, seat -> FoodGroup(seat.category, listOf(wall[i])) }
+        counts.clear()
+        counts.addAll(List(seats.size) { 1 })
+        current = FeastMenu(foods.distinctBy { it.key }, groups, listOf("本餐"), listOf(counts.toList()), 0)
+        swappable = BooleanArray(seats.size, canSwap)
+    }
     val size get()=counts.sum()
     val changed get()=counts!=plans[selected]
     var wall:List<String> = emptyList()
@@ -66,16 +83,17 @@ internal class FeastSession(
     fun discard(){wall=emptyList()}
     fun accept()=wall.also { discard() }
     fun pack()=listOf(selected.toString(),counts.joinToString(","),wall.joinToString(",")).joinToString(":")
-    fun restore(encoded:String?) {
-        if (items.isEmpty() || encoded.isNullOrEmpty()) return
+    fun restore(encoded:String?):Boolean {
+        if (items.isEmpty() || encoded.isNullOrEmpty()) return false
         val pieces=encoded.split(':')
-        if (pieces.size!=3) return
-        val sel=pieces[0].toIntOrNull()?.takeIf{it in presets.indices} ?: return
-        val n=pieces[1].split(',').map{ it.toIntOrNull()?.takeIf { v -> v>=0 } ?: return }
-        if (n.size!=groups.size) return
+        if (pieces.size!=3) return false
+        val sel=pieces[0].toIntOrNull()?.takeIf{it in presets.indices} ?: return false
+        val n=pieces[1].split(',').map{ it.toIntOrNull()?.takeIf { v -> v>=0 } ?: return false }
+        if (n.size!=groups.size) return false
         val dishes=pieces[2].split(',').filter { it.isNotEmpty() }
-        if(dishes.isNotEmpty() && dishes.size.toLong()!=n.sumOf { it.toLong() }) return
+        if(dishes.isNotEmpty() && dishes.size.toLong()!=n.sumOf { it.toLong() }) return false
         configure(sel, n)
         wall=dishes.takeIf { d-> d.indices.all { d[it] in groups[groupAt(it)].dishes } } ?: emptyList()
+        return wall == dishes
     }
 }
