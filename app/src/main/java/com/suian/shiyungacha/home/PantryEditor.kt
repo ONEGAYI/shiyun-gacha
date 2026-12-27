@@ -54,7 +54,9 @@ internal fun PantryEditor(
         if (!menu.name.hasVisibleName() || (duplicate && old?.name != menu.name)) drawer = Drawer.RENAME
         else actions.save(draw)
     }
-    Column(Modifier.fillMaxSize().background(Pantry.paper).safeDrawingPadding()) {
+    // 宿主用透明状态栏和白色图标，墨青底延伸至顶边；正文再避开其余系统区域。
+    Column(Modifier.fillMaxSize().background(Pantry.jade).statusBarsPadding()
+        .background(Pantry.paper).safeDrawingPadding()) {
         PantryRoof(menu, draft.hasInput, actions.back, { drawer = Drawer.MENUS }, hand)
         Box(Modifier.weight(1f)) {
             PickerBrowse(stock, images, picked, menu.categories, filters, { filters = it },
