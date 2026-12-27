@@ -53,14 +53,14 @@ def flight(t):
     return _spline(t, LEAF)
 
 
-def _portal(t, bridge):
+def _portal(t, bridge, *, depth=3.94):
     """在桥背截面投射同一条视线。水下虚像也用釉里原来的波峰偏移。"""
     near = 1.4+(3.66-t)*5.75
     horizon = 532+35*sin(3*t-8)+94*ease(t, 3.88, 4.58)
     cx = 270+28*sin((t-1.68)*3.25)
     eye = .56*sin((t-1.68)*2.35)
     height = .80+.25*sin(3.5*t)
-    p = g.F/(near+3.94)
+    p = g.F/(near+depth)
     paper, waves = g.wash()
     y = Y-horizon
     chop = cv2.remap(waves, X+4*np.cos(.06*y+t*3), Y+60*t-5*np.cos(X*.017+2*t),

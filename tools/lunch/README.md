@@ -1,4 +1,44 @@
-# 釉里行舟 · 双版动态分镜 V21
+# 釉里行舟 · 一盘两镜 V22
+
+在[样片室](http://127.0.0.1:47652/)搜索 V22，选两片「共始」放映。两条都从主菜单的青花碗入画，3.10 秒开始分路，6.85 秒同一只漆盘停稳。每条 9.6 秒，540 × 1200，60 fps。这里拍的是离线分镜，手机只共用瓷匙母型，家庭版开席流程保持原样。
+
+| 镜头 | 先看哪里 | 再看哪里 |
+| --- | --- | --- |
+| A · V22.1 一匙载舟 | 4.30 秒，桥后的河流逐渐静止，原画映射到瓷匙凹面。 | 4.73 秒顺着弯颈后撤，匙沿、托盘和旁边的小馄饨依次入画，匙心还留着一叶小舟。 |
+| B · V22.2 穿窗入席 | 从拱桥望到彩色对岸。近窗时，透过敞口已经能看见桌上的漆盘。 | 5.5 秒，窗台从镜头下方过去，金叶让开汤面，掠到左侧再落入瓷匙。 |
+
+## 一次出两片与瓷匙图纸
+
+使用本仓库的 Python 3.13、FFmpeg / FFprobe 和 Blender 5.3.1。在独立工作树执行；准备共用的釉画、餐盘和题字不需要打包 APK。用电脑现有的字体排图，默认从 Windows Fonts 取字，字体目录可用 `SHIYUN_FONT_DIR` 指定。
+
+~~~powershell
+$work = 'D:/CODE/temp/shiyun-gacha/lunch-v22'
+New-Item -ItemType Directory -Force $work | Out-Null
+$env:BLENDER = 'D:/APP/_ForArt/Blender/blender.exe'
+.\gradlew.bat --offline :app:generateStage :app:prepareFeastPlates :app:prepareFeastInk :app:prepareFeastTable > "$work/assets.log" 2>&1
+$rc = $LASTEXITCODE; Add-Content "$work/assets.log" "EXIT=$rc"
+if ($rc) { throw '请检查 assets.log' }
+python -B tools/lunch/river/compose.py $work > "$work/render.log" 2>&1
+$rc = $LASTEXITCODE; Add-Content "$work/render.log" "EXIT=$rc"
+if ($rc) { throw '请检查 render.log' }
+~~~
+
+- `delivery/` 中的两支 `V22.*.mp4` 是合片结果，附检查图。合片时回读视频流，要求每支 576 格、双声道 AAC。审核后只将正式 MP4 分别放进 `v22.1/animatic/` 和 `v22.2/animatic/`。
+- `study/` 提供内嵌釉画、可单独打开的 `.blend` 和正交三视图。形制与参考资料见[菜市食器](../art/porcelain/README.md#青花瓷汤匙--形制参照)。标尺实拍给出长宽，图纸标注的是模型实算尺寸，包含由实物轮廓拟合的高度。
+- [制片入口](river/compose.py)支持 `--step prepare`（青花与片首）、`film`（Blender 镜头）、`model`（模型与图纸）和 `finish`（蒸汽、题字、拟音、编码）。分步时在同一个工作目录依次执行，改音效只重做最后一步。渲染需要 `atlas/`，合片需要 `ink/` 和 `final/`。
+- 1 单位为 1 厘米。[摄影表](river/motion.py)定义两台相机与同一条托盘轨迹，[渲染器](river/film.py)逐帧设置快门、对焦和物件姿态。B 中[临河水榭](river/teahouse.py)、[餐桌与托盘](river/tableau.py)始终处在同一坐标系；[瓷匙与金叶](river/inkboat.py)使用真实网格，落叶绕开汤面，不临时缩放桌子。
+- [小馄饨](river/wontons.py)挂在托盘的食器位，汤面在减速后回荡。[制图摄影棚](river/study.py)与[器物图录](river/sheet.py)从同一母型出图。图录、影片、模型与缓存不进 Git。
+
+### 不出整片时，怎样检查改动
+
+普通 Python 负责镜头轨迹、合片、拟音与图纸；[Blender 专项检查](river/check_blender.py)负责真实光轴、逐帧落叶净空、瓷匙闭合与三视图标尺。在 `prepare` 生成 `atlas` 后运行：
+
+~~~powershell
+python -B -m unittest discover -s tools/lunch/river
+& $env:BLENDER -b --factory-startup --python-exit-code 1 --python tools/lunch/river/check_blender.py -- "$work/atlas"
+~~~
+
+## 釉里行舟 · 双版动态分镜 V21
 
 同一片金叶、同一座桥、同一份小馄饨。先看桥洞，再看金叶怎样把视线带回桌上。两片时长均为 9 秒，每秒实算 60 帧，用「对比放映」的共始模式查看。
 
@@ -9,7 +49,7 @@
 
 [共同入口](porcelain_in.py)从碗腹经纬反求桥影。两版均在 5.45 秒开始绘制新餐位，镜头向右扫出食器和餐具，6.43 秒碗足着桌。[镜头衔接](glaze_pair.py)负责视线交接，[公共摄影台](studio.py)按食器网格投影、计算漆面倒影和接触阴影。相同桌面与题字便于只比较出画方式。
 
-在下文的准备步骤后，分别执行：
+按下文「重建单片」准备共用素材后，分别执行：
 
 ~~~powershell
 python -B tools/lunch/shoot.py return_glaze app/build/lunch
@@ -47,4 +87,4 @@ python -B tools/lunch/shoot.py sunfish app/build/lunch
 
 - [studio.py](studio.py) 读取现有的午餐 GLB、柳岸、漆面、食物网格与题字。主体按三维顶点、UV 或顶点颜色做透视投影和深度测试。独立镜头可以使用自己的程序绘景、变形和遮罩。
 - V20 各镜头的 `render(t, studio)` 以绝对秒返回 540 × 1200 RGB 帧。揭晓前不按菜品分叉；遮挡换底后以 `studio.final(t - reveal)` 共享食器落桌、题签和收势。
-- [foley.py](foley.py) 复用项目纯拟音母带并合成环境与器物声音；[shoot.py](shoot.py) 负责按分镜帧率编码（V20 为 30 fps，V21 为 60 fps）、双声道合片、完整回读和检查图。高速镜头在每帧曝光内多次求解运动、投影和遮挡，题签与落稳的食器不做帧间混合。
+- [foley.py](foley.py) 复用项目纯拟音母带并合成环境与器物声音；[shoot.py](shoot.py) 负责按分镜帧率编码（V20 为 30 fps，V21、V22 为 60 fps）、双声道合片、完整回读和检查图。高速镜头在每帧曝光内多次求解运动、投影和遮挡，题签与落稳的食器不做帧间混合。

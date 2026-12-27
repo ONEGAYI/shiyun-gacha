@@ -79,6 +79,11 @@ def film(name, folder, preview):
         panel.save(folder/(name+'-look.jpg'), quality=87)
         return
 
+    encode(name,folder,cut,lambda i: render(i/cut.fps,studio))
+
+
+def encode(name,folder,cut,fetch):
+    """按绝对帧取样。二、三维机位共用帧率、色域与文件命名。"""
     count = round(cut.duration*cut.fps)
     path = folder/(name+'.video.mp4')
     cmd = [FFMPEG, '-loglevel','error','-nostdin','-y','-f','rawvideo','-pix_fmt','rgb24',
@@ -90,7 +95,7 @@ def film(name, folder, preview):
     with subprocess.Popen(cmd,stdin=subprocess.PIPE) as encoder:
         try:
             for frame in range(count):
-                image = render(frame/cut.fps,studio)
+                image = fetch(frame)
                 validate_frame(image)
                 encoder.stdin.write(image.tobytes())
                 if frame%cut.fps == 0:
@@ -105,7 +110,11 @@ def film(name, folder, preview):
 def mix(name, folder):
     from foley import sound
     cut = EDITIONS[name]
-    pcm = stereo(sound(name, RATE),cut.duration)
+    mux(name,folder,cut,sound(name,RATE))
+
+
+def mux(name,folder,cut,samples):
+    pcm = stereo(samples,cut.duration)
     wav = folder/(name+'.wav')
     with wave.open(str(wav),'wb') as stream:
         stream.setparams((2,2,RATE,0,'NONE',''))
