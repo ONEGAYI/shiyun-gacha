@@ -20,14 +20,32 @@ class WindowShot(unittest.TestCase):
 
         table = Image.new("RGB", (540, 1200), "#346464")
         stage = Mock()
-        stage.base.return_value = table.copy()
+        stage.lunch_table.return_value = table.copy()
         last = shot.render(6., stage)
-        stage.base.assert_called_once_with(6., pan=0., tilt=-122., zoom=1.2,
-                                           bowl=False, spoon=False, props=False)
+        stage.lunch_table.assert_called_once_with(6.)
         g.draw_petal(table, 346, 733, 54, -16, .78, shadow=.3)
         self.assertTrue(last.tobytes() == table.tobytes())
         for pos, end in zip(shot.flight(6 - 1/30)[:2], (346, 733)):
             self.assertAlmostEqual((end-pos)*30, 320, delta=50)
+
+    def test_pavilion_only_beyond_the_canal_then_no_further_occlusion(self):
+        import through_window as shot
+        import numpy as np
+        from studio import Studio
+        from PIL import Image
+
+        stage = Studio()
+        stage.lunch_table = Mock(side_effect=lambda t: Image.new("RGB", (540, 1200), "#bc4cc7"))
+        early = np.asarray(shot.render(125/30, stage))
+        stage.lunch_table.assert_not_called()
+        # 原来出现整条墙背的位置应仍有流动的绿水。
+        self.assertGreater(early[780:1000, :15, 1].std(), 6)
+        visible = np.asarray(shot.render(4.9, stage))
+        self.assertTrue(np.all(visible[675:716, 294:350] == [188, 76, 199]))
+        stage.lunch_table.assert_called_once_with(4.9)
+        released = np.asarray(shot.render(5.4, stage))
+        self.assertTrue(np.all(released[:518] == [188, 76, 199]))
+        self.assertTrue(np.all(released[760:] == [188, 76, 199]))
 
     def test_far_bank_visible_before_leaving_the_shadow(self):
         import through_window as shot

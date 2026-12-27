@@ -32,8 +32,8 @@ def flight(t):
         (4.60, np.array([302, 732, 103, 347, .66]), np.array([80, -96, 45, -68, 1.1])),
         (4.98, np.array([363, 658, 96, 338, .94]), np.array([127, -128, -88, 88, -.45])),
         (5.17, np.array([368, 637, 85, 358, .69]), np.array([-103, -16, -52, 127, -.86])),
-        (5.53, np.array([235, 711, 73, 381, .84]), np.array([-172, 80, -29, -98, 1.])),
-        (5.78, np.array([269, 674, 63, 341, .97]), np.array([384, 28, -45, -92, -.22])),
+        (5.53, np.array([231, 754, 73, 381, .84]), np.array([-172, 129, -29, -98, 1.])),
+        (5.78, np.array([263, 709, 63, 341, .97]), np.array([384, -100, -45, -92, -.22])),
         (6., np.array([346, 733, 54, 344, .78]), np.array([320, 320, -32, 64, -1.])),
     ])
 
@@ -43,37 +43,32 @@ def _camera(t):
     scale = _hermite(t, [(4., 2600, 0), (4.32, 2420, -1700), (4.6, 1330, -4200),
                          (4.87, 588, -1470), (5.10, 353, -600),
                          (5.40, 252, -135), (5.78, 222, 0)])
-    x = _hermite(t, [(4., 270, 0), (4.46, 215, -232), (4.96, 81, -280),
-                     (5.25, -8, -394), (5.6, -238, -745), (5.97, -413, 0)])
-    pitch = 5*g.ease(t, 4.16, 4.65) + 28*g.ease(t, 4.6, 5.68)
+    # 从 F134 起跟住右侧切线，不跟碗心。拉远的同时掠向右舷，
+    # 让第一道露出桌面的弧线一路退向左框，旧面碗不再居中亮相。
+    x = _hermite(t, [(4., 270, 0), (4.46, 215, -232),
+                     (4.67, -385, -1810), (4.8, -409, 967),
+                     (5., -216, 664), (5.26, -142, -37),
+                     (5.5, -182, -464), (5.7, -365, -720), (5.87, -430, 0)])
+    pitch = 3*g.ease(t, 4.16, 4.65) + 30*g.ease(t, 4.7, 5.68)
     front = 595 + 93*g.ease(t, 4.6, 5.66)
     y = front - scale*1.045*sin(radians(pitch))
     return x, y, scale, pitch
 
 
 def _table(t, studio, x, y, scale, pitch):
-    if t < 4.32:
+    if t < 4.3:
         return Image.new('RGB', (W, H))
-    # 近处随碗足，远岸只走一小段。把原匙留在原碗右下方，随后一起出框。
-    k = 1-g.ease(t, 5., 6.)
-    pull = 1-g.ease(t, 4.56, 5.19)
-    im = studio.base(t, pan=346*k+82*pull, tilt=-122+149*k+157*pull,
-                     zoom=1.20+.65*k+.81*pull, bowl=False, spoon=False, props=False)
-    # 随横移从近处掠过的另一扇窗影。沿漆纹铺开，远处接回母景的斜窗光。
-    if 5.08 < t < 5.91:
-        u = g.ease(t, 5.08, 5.91)
-        q = g.X + .76*(g.Y-731) - (780-1020*u)
-        wood = .5+.5*np.cos(q*.064)
-        sun = np.exp(-((q/186)**2+((g.Y-790)/208)**2))
-        light = sun*(21+27*wood)*g.clip((g.Y-482)/120)*sin(u*3.14159)
-        im.paste((255, 222, 150), (0, 0, W, H), Image.fromarray(g.byte(light)))
+    im = studio.lunch_table(t)
     z = scale/(385*.48)
     if x+310*z > 0 and y+78*z < H:
-        studio.spoon(im, x+147*z, y+210*z, length=180*z)
-    if k > 0:
-        im = im.filter(ImageFilter.GaussianBlur(3.3*k))
+        # 焦外只留原匙的轮廓，不能连同接手下一道菜的桌面一起虚化。
+        spoon = im.copy()
+        studio.spoon(spoon, x+147*z, y+210*z, length=180*z)
+        mask = Image.fromarray(g.byte(np.any(np.asarray(spoon) != np.asarray(im), axis=2)*255))
+        im.paste(spoon.filter(ImageFilter.GaussianBlur(2.5)), (0, 0),
+                 mask.filter(ImageFilter.GaussianBlur(2.5)))
     if x+scale*1.14 > 0:
-        studio.bowl(im, x, y, scale/.48, pitch=pitch, yaw=-9*g.ease(t, 4.34, 5.36))
+        studio.bowl(im, x, y, scale/.48, pitch=pitch, yaw=21*g.ease(t, 4.46, 4.7))
     return im
 
 
@@ -113,7 +108,8 @@ def _glaze(im, t, studio, camera):
     bend = g.ease(t, 4.16, 4.88)
     front = 2600/(1-depth/5.65)
     # 画幅由正视投影连续过渡到沿经线的等弧长分水；水道在近景里轻轻右弯。
-    mx = 270 + side*front*(1-bend) + a*(348*bend)
+    orbit = radians(21)*g.ease(t, 4.46, 4.7)
+    mx = 270 + (side*cos(orbit)-depth*sin(orbit))*front*(1-bend) + (a-orbit)*(348*bend)
     my = 595 - height*(front*(1-bend)+2110*bend)
     mx -= (39 + 98*g.clip((my-580)/335)**2)*g.ease(t, 4., 4.51)*g.clip(mx/205)
     # 远天先向胎白收拢；不能把已离框的拱券或飞鸟镜像回来。

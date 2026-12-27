@@ -3,7 +3,7 @@ from math import cos, exp, radians, sin
 
 import cv2
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 
 import glaze as g
 from glaze import X, Y, byte, clip, ease
@@ -16,47 +16,56 @@ _RADII = (.627, .706, .777, .838, .889, .933, .968, .988)
 _MERIDIAN = radians(12.58)
 _FOOT = .375
 _RADIUS = float(np.interp(_FOOT, _LEVELS, _RADII))
+_JOIN = 2.45
 
 
 def _distance(t):
-    # 在原有河道轨迹的前端加一截长推轨。没有将放大率锁死在 1 的平台。
-    return 1.4+(3.66-t)*5.75 + 14*(1-ease(t, .18, 1.52))**1.75
+    """以画面里拱孔半径匀加速推近；末端在距离和速度上相切于公共河道。"""
+    if t >= _JOIN:
+        return 1.4+(3.66-t)*5.75
+    end = 1.4+(3.66-_JOIN)*5.75
+    dt = _JOIN-.22
+    # r=F*R/z，末端 r'/r=5.75/end。直接反解 z 使两岸与拱券共用同一个眼点。
+    u = max(0., t-.22)/dt
+    return end/(1.-.5*dt*(5.75/end)*(1-u*u))
 
 
-def _river(t, cx, foot):
-    """距桥越近，近岸掠得越快；还未到桥下，筒拱的暗部交给 canal 接续。"""
+def _river(t, cx, foot, height):
+    """距桥越近，近岸掠得越快；洞顶和桥面用同一把深度尺。"""
     near = _distance(t)
     p = g.F/near
-    height = 1.34+.25*sin(3.5*t)
+    eye = .56*sin((t-1.68)*2.35)*ease(t, 1.7, 2.16)
     horizon = foot-height*p
     scene = g.sky(t, cx, horizon)
     # 沿旧纹样先把近岸排到桥肩之外。入河后近岸退框，下一排屋舍
     # 恰好回到公共镜头的位置，不让两栋楼先立在桥孔前面。
-    margin = 3.9*(1-ease(t, .72, 1.57))
+    margin = 3.9*(1-ease(t, .42, 1.90))
 
     def shores(far):
         shift = margin*g.F/(near+(2 if far else -4))
         if not shift:
-            g.shores(scene, t, cx, horizon, 0., height, near, far)
+            g.shores(scene, t, cx, horizon, eye, height, near, far)
             return
         for side in (-1, 1):
             center = cx+side*shift
             a, b = (0, round(center)) if side < 0 else (round(center), g.W)
             layer = scene.copy()
-            g.shores(layer, t, center, horizon, 0., height, near, far)
+            g.shores(layer, t, center, horizon, eye, height, near, far)
             scene.paste(layer.crop((a, 0, b, g.H)), (a, 0))
 
     shores(True)
 
     def fringe(side, z):
         f = g.F/(near+z)
-        x = cx+side*(4.21+margin)*f + 9*sin(t*4+side)
+        x = cx+(side*(4.21+margin)-eye)*f + 9*sin(t*4+side)
         g.stamp(scene, g.willow(side+1), x, horizon-.9*f, 5.45*f, 7.36*f, side > 0)
 
     fringe(-1, 4.5)
     fringe(1, 6.2)
+    if t > 1.66:
+        g.underpass(scene, t, cx, horizon, eye, height, near)
     for sign in (1, -1):
-        g.stamp(scene, g.bridge(), cx, foot, 14*p, sign*785/132*p)
+        g.stamp(scene, g.bridge(), cx-eye*p, foot, 14*p, sign*785/132*p)
     shores(False)
     fringe(-1, -6.4)
     fringe(1, -3.)
@@ -95,10 +104,11 @@ def _surface(x, y, width, angle):
 
 
 def _enter(t, studio):
-    lower = ease(t, .22, .94)
+    lower = ease(t, .22, .84)
     pitch, yaw = 24*(1-lower), -12.58*lower
     b, a = radians(pitch), radians(yaw)+_MERIDIAN
-    width = 385*exp(3.16*ease(t, .18, 1.25))
+    # 跟叶片俯冲到釉面。F026 时下弦纹已随碗体越过下框，不裁去碗底。
+    width = 385*exp(3.23*ease(t, .18, .95)**1.18)
     depth = _RADIUS*cos(a)*cos(b)+(_FOOT-.49)*sin(b)
     p = .48*width/(1-depth/5.65)
     dx = p*_RADIUS*sin(a)
@@ -108,10 +118,11 @@ def _enter(t, studio):
     follow = ease(t, .18, .44)
     ax = 270 + dx*(1-follow) + 38*(1-lower)*follow
     ay = (700+dy)*(1-follow) + (620+171*(1-ease(t, .24, 1.18)))*follow
-    waterline = 532+35*sin(3*t-8)+(1.34+.25*sin(3.5*t))*g.F/_distance(t)
+    height = 1.34-.54*ease(t, 1.78, 3.)+.25*sin(3.5*t)
+    waterline = 532+35*sin(3*t-8)+height*g.F/_distance(t)
     ax += 28*sin((t-1.68)*3.25)*ease(t, 1.01, 1.58)
     ay += (waterline-ay)*ease(t, 1.01, 1.58)
-    river = _river(t, ax, ay)
+    river = _river(t, ax, ay, height)
     if t >= 1.52:
         return river
 
@@ -124,6 +135,9 @@ def _enter(t, studio):
     # 逐渐扶起，保持两脚压在同一条弧形水线上。
     rise = .46+.54*ease(t, .23, .97)
     my = Y + (ay+p*(_FOOT-h)/rise-Y)*bend
+    # 弦纹刚离开上缘时，弯釉会向画外取样。只收回天空一侧的余量，
+    # 使柳梢从顶边垂下而不在边框上倒折；桥脚处的位移、导数均为零。
+    my += clip((ay-Y)/ay)**2 * np.maximum(0., -my[:1])
     # 叶尖贴釉，水纹沿曲面跑。只折射水里原有的明暗，保留桥身轮廓。
     if .75 < t < 1.38:
         dt = t-.75
@@ -147,7 +161,7 @@ def _enter(t, studio):
     spec = glass*gleam*(.12+.21*window)
     pigment += spec[..., None]*(np.array([254, 249, 224], "f")-pigment)
     mural = Image.fromarray(byte(pigment))
-    if t >= 1.13:
+    if t >= .86:
         return mural
 
     im = _porcelain(t, studio, bx, by, width, pitch, yaw)
@@ -165,10 +179,10 @@ def _enter(t, studio):
 _KEYS = np.array([
     (.21, 306, 899, 20, -21, .47), (.35, 325, 852, 44, 13, .66),
     (.49, 269, 746, 88, 79, .72), (.60, 214, 669, 109, 141, .96),
-    (.75, 264, 705, 75, 196, .55), (.95, 306, 664, 82, 155, .81),
-    (1.23, 283, 641, 92, 170, .96), (1.62, 250, 682, 98, 189, .73),
-    (1.86, 270, 709, 108, 162, .96), (2.06, 231, 752, 109, 177, .46),
-    (2.24, 222, 717, 95, 201, .74), (2.46, 276, 669, 85, 177, .84),
+    (.75, 264, 705, 75, 196, .55), (.98, 304, 735, 106, 169, .88),
+    (1.32, 286, 712, 105, 163, .89), (1.63, 255, 680, 96, 175, .76),
+    (1.86, 243, 659, 91, 186, .88), (2.06, 231, 695, 104, 193, .51),
+    (2.24, 236, 702, 97, 196, .77), (2.46, 276, 669, 85, 177, .84),
 ])
 
 
@@ -194,22 +208,46 @@ def _leaf(t):
     return pose
 
 
+def _bow_wave(im, t, x, y, width):
+    """叶侧的短浪展开成两支水线，船头先走、尾纹顺着来路向下掠过。"""
+    strength = ease(t, .74, .97)*(1-ease(t, 1.87, 2.25))
+    if strength <= 0:
+        return
+    d = ImageDraw.Draw(im, "RGBA")
+    for side in (-1, 1):
+        px, py = x+side*.21*width, y+10
+        for j in range(1, 34):
+            u = j/33
+            past_x = _leaf(t-.24*u)[0]
+            phase = 29*u-19*t+side
+            qx = past_x + side*(.21*width+157*u+3*sin(phase))
+            qy = y + 10 + 26*u + 124*u*u + 2*sin(phase+.9)
+            alpha = round(216*strength*(1-u)**1.55*(.78+.22*cos(phase)))
+            d.line((px, py+2, qx, qy+2), (15, 68, 109, alpha//2), 4)
+            d.line((px, py, qx, qy), (254, 233, 159, alpha), 2)
+            if j % 3 == 0:
+                d.line((qx-6, qy+4, qx+6, qy+4), (255, 249, 208, alpha), 2)
+            px, py = qx, qy
+
+
 def _reflection(im, t, pose):
     x, y, width, angle, roll = pose
     # 釉上短暂的虚像贴向瓣尖，接着被水面的碎光拉成条纹。
-    k = ease(t, .49, .68)*(1-ease(t, 1.55, 1.94))
+    k = ease(t, .45, .59)*(1-ease(t, 1.67, 2.03))
     if k > 0:
-        gap = 14+80*(1-ease(t, .55, .75))+47*ease(t, .76, 1.36)
+        gap = 14+91*(1-ease(t, .54, .75))+13*ease(t, .76, 1.16)
         l, top = round(x)-95, round(y+gap)-76
         layer = Image.new("RGB", (190, 152))
-        g.draw_petal(layer, 95, 76, width*.91, -angle, roll*.68)
+        g.draw_petal(layer, 95, 76, width*.94, -angle, roll*.80)
         rgb = np.asarray(layer.filter(ImageFilter.GaussianBlur(1.7)))
         xx, yy = X[:, :190], Y[:152]
         jitter = 8*ease(t, .75, 1.23)*np.sin(yy*.73+t*17)
         patch = cv2.remap(rgb, xx+jitter, yy+xx*0, cv2.INTER_LINEAR,
                           borderMode=cv2.BORDER_REFLECT_101)
-        gold = Image.fromarray(patch[:, :, 0]).point(lambda v: round(.45*k*v))
+        opacity = .68-.26*ease(t, .65, .98)
+        gold = Image.fromarray(patch[:, :, 0]).point(lambda v: round(opacity*k*v))
         im.paste((255, 176, 45), (l, top, l+190, top+152), gold)
+    _bow_wave(im, t, x, y, width)
     if t >= 1.73:
         # 原片的水花和碎金追随新的触水点，交接前归回公共轨迹。
         dx, dy = g.flight(t)[:2]-pose[:2]
@@ -223,7 +261,7 @@ def render(t, studio):
     t = float(t)
     if t <= .12:
         return studio.base(t)
-    im = _enter(t, studio) if t < 1.60 else g.canal(t)
+    im = _enter(t, studio) if t < _JOIN else g.canal(t)
     if t > .21:
         pose = _leaf(t)
         _reflection(im, t, pose)

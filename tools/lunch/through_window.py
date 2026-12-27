@@ -53,7 +53,7 @@ def flight(t):
     return _spline(t, LEAF)
 
 
-def _portal(t):
+def _portal(t, bridge):
     """在桥背截面投射同一条视线。水下虚像也用釉里原来的波峰偏移。"""
     near = 1.4+(3.66-t)*5.75
     horizon = 532+35*sin(3*t-8)+94*ease(t, 3.88, 4.58)
@@ -70,47 +70,36 @@ def _portal(t):
     u = (X+27*ripple+paper*.042) - (cx-eye*p)
     v = (y+16*ripple+paper*.061) - height*p
     inside = g.R*p-np.hypot(u, v)
-    if t >= 3.89:
+    if t >= 3.93:
         return Image.fromarray(g.byte(255*g.clip((inside+2)/5)))
-    # 彩色从最深的河岔沿两岸先后显露，不让颜色越过拱腹或漫上近景。
-    bank = 1.38*abs(u+.29*v)+.74*abs(v)-.15*v+2*paper+13*chop
-    front = 740*ease(t, 3.10, 3.89)-64
-    return Image.fromarray(g.byte(255*g.clip((inside+2)/5)*g.clip((front-bank)/75)))
+    # 日光沿釉下留白先到远处水天线，再沿水面照进桥孔，最后染到两岸。
+    # 沿屋脊、檐影和树的剪影逐层揭掉青花；不在门洞内整块混两帧。
+    ink = np.asarray(bridge.convert("L").filter(ImageFilter.GaussianBlur(2.2)), "f")
+    shore = X-cx+14+.09*y
+    crest = .98*abs(shore)+.37*abs(y)+.24*y
+    crest += .34*(187-ink)+g.clip(y/80)*(16*chop+13*ripple)
+    advance = 505*((t-3.1)/.83)**1.34 + 349*ease(t, 3.64, 3.93) - 42
+    lit = g.clip((advance-crest+9)/18)
+    return Image.fromarray(g.byte(255*g.clip((inside+2)/5)*lit))
 
 
-# 实景的取景中心横向转过河道，远山、近楼和水面分速；最终与午餐母景对准。
+# 实景的取景中心横向转过河道，远山、近楼和水面分速。
 VIEW = np.array([
     (3.09, 211, 547, .81), (3.64, 246, 554, .869),
     (3.96, 293, 526, .946), (4.33, 396, 524, 1.042),
     (4.59, 511, 622, 1.115), (4.92, 629, 587, 1.159),
-    (5.18, 646, 468, 1.118), (5.45, 572, 338, 1.078),
-    (5.89, 505, 247, 1.058),
+    (5.18, 646, 468, 1.118),
 ])
 
 
-def _camera(t):
-    # 入窗前桌沿被窗槛挡住。入窗后桌边升过画心、漆纹向下铺开。
-    travel = 1-ease(t, 4.82, 6)
-    pan = 79*travel - 28*sin(travel*pi)
-    zoom = 1.20-.19*travel
-    tilt = -122 + 341*travel - 135*(1-ease(t, 4.42, 5.04))
-    return pan, tilt, zoom
-
-
 def _river(studio, t):
-    pan, tilt, zoom = _camera(t)
     cx, water, scale = map(float, _spline(t, VIEW))
-    settle = ease(t, 5.13, 5.86)
-    base_scale = 1.+(zoom-1)*.29
-    scale += settle*(base_scale-scale)
-    cx += settle*(505-pan*.26/base_scale-cx)
-    water += settle*(600+tilt*.32-315+166*base_scale-water)
     y = (Y-water)/scale+656
     x = (X-270)/scale+cx
     river = g.clip((y-666-.127*(x-250))/75)
     # 低机位处近水加速掠过。远岸原画的水面在景深方向延拓，不镜像房子。
     sun = 1-ease(t, 4.55, 5.13)
-    y += (1-settle)*(242*(1-np.exp(-np.maximum(y-765, 0)/242))-np.maximum(y-765, 0))
+    y = np.minimum(y, 765)+242*(1-np.exp(-np.maximum(y-765, 0)/242))
     depth = g.clip((y-310)/390)
     sx = x + (depth-.7)*sun*42*sin(3.1*t+1)
     sy = y + np.sin(y*.16+2*t+np.sin(.042*sx+2*t))*g.clip((y-493)/180)*2.4
@@ -128,41 +117,95 @@ def _river(studio, t):
     if t > 4.30:
         im.paste((255, 229, 167), (0, 0, W, H),
                  studio.light.point(lambda v: round(v*ease(t, 4.3, 5.24))))
-    blur = (.4+2.7*ease(t, 4.32, 5.36)+abs(zoom-1)*2)
+    blur = .42+2.7*ease(t, 4.32, 5.36)
     im = im.filter(ImageFilter.GaussianBlur(blur))
     return im
 
 
+@lru_cache(1)
+def _plum_scroll():
+    """靠廊一侧的茶室粉墙。赭绫、轴头和墨梅同墙面一起作透视投影。"""
+    w, h = 690, 1800
+    canvas = Image.new("RGB", (w, h), "#dbbd85")
+    d = ImageDraw.Draw(canvas)
+    # 长凳和齐腰的护墙。
+    d.rectangle((0, 1100, w, h), "#70442d")
+    for y, width, c in ((1097, 23, "#4e2c23"), (1086, 4, "#b18252"),
+                        (1158, 16, "#392523"), (1162, 6, "#b97945")):
+        d.line((0, y, w, y), c, width)
+    for x in range(-80, 630, 190):
+        d.rectangle((x, 1204, x+158, 1450), "#5c3422", "#ab6a3e", 7)
+    d.polygon([(0, 1230), (528, 1230), (567, 1274), (0, 1274)], "#a87349")
+    d.rectangle((0, 1274, 567, 1319), "#43221b")
+    d.rectangle((481, 1319, 547, h), "#512f23")
+    d.line((0, 1274, 567, 1274), "#e1a96a", 6)
+    # 画心留白，右下斜倚出一枝朱梅。
+    d.line(((299, 620), (407, 530), (517, 620)), "#573727", 4)
+    d.rectangle((285, 630, 523, 1077), "#996843")
+    d.rectangle((296, 615, 538, 1063), "#79613f", "#674126", 5)
+    d.rectangle((309, 637, 525, 1038), "#a49872")
+    d.rectangle((322, 678, 512, 993), "#fff1ca", "#412f23", 2)
+    for y in (615, 1060):
+        d.rectangle((277, y-7, 556, y+6), "#3c291e")
+        d.rectangle((292, y-4, 541, y), "#b57437")
+    branches = [[(504, 967), (460, 917), (449, 854), (412, 811), (399, 766), (359, 724)],
+                [(455, 876), (418, 858), (353, 852), (332, 824)],
+                [(423, 831), (458, 797), (463, 743)],
+                [(493, 954), (463, 926), (417, 920), (372, 893)]]
+    for j, points in enumerate(branches):
+        for i, (a, b) in enumerate(zip(points, points[1:])):
+            d.line((*a, *b), "#332d23", max(2, (16 if not j else 7)-3*i))
+            for k in range(4):
+                u, v = b[0]+14*cos(i+j*7+k*4), b[1]+16*sin(k*13+j*3+i)
+                r = 4+3*cos(2*k+i)
+                d.ellipse((u-r, v-r, u+r, v+r), "#a12c21" if k%2 else "#c2482a")
+    d.rectangle((341, 939, 359, 960), "#ac3927")
+    d.rectangle((345, 945, 354, 956), outline="#f8d0a6", width=2)
+    # 柱身受两侧漫反射；梁下和壁角压暗，斜窗投光只留在墙面。
+    for x, c in ((585, "#422419"), (593, "#673724"), (605, "#975334"),
+                 (623, "#a56137"), (637, "#6e3521"), (664, "#41281e"), (684, "#ac7346")):
+        d.rectangle((x, 0, w, h), c)
+    u, v = np.arange(w, dtype="f")[None, :], np.arange(h, dtype="f")[:, None]
+    shafts = np.clip((u+.56*v-680)/240, 0, 1)
+    shade = .71+.32*shafts+.062*np.sin((u+.56*v)*.091)-.14*np.exp(-abs(u-580)/34)
+    shade += .025*np.random.default_rng(18).standard_normal((h, w), dtype="f")
+    return g.byte(np.asarray(canvas)*shade[..., None])
+
+
 def _room(studio, t):
-    """厅内背光，穿过卷帘下的缝隙只能看到远山。桌沿始终在近窗之后。"""
-    pan, tilt, zoom = _camera(t)
-    if t >= 5.65:
-        return studio.base(t, pan=pan, tilt=tilt, zoom=zoom,
-                           bowl=False, spoon=False, props=False)
-    enter = 1-ease(t, 4.54, 5.65)
-    scenery = studio.horizon(t, pan*.26+196*enter, tilt*.32-315+210*enter,
-                             1.+(zoom-1)*.29+.18*enter)
-    if t < 5.33:
-        # 隔一进的竹帘。离前窗越近，上沿视差越大，穿过时已摇出上框。
-        d = ImageDraw.Draw(scenery, "RGBA")
-        low = 529-611*ease(t, 4.64, 5.33)
-        slope = .09*(1-ease(t, 4.54, 5.28))
-        def slat(a, b, color):
-            d.polygon([(0, a), (W, a-W*slope), (W, b-W*slope), (0, b)], color)
-        slat(-12, low, (47, 35, 29, 209))
-        for j in range(75):
-            y = low-j*9
-            if y < 0:
-                break
-            slat(y-7, y, (149, 94, 49, 180))
-            slat(y-7, y-6, (245, 193, 110, 217))
-        for j in range(8):
-            x = 540-j*111+117*enter
-            d.line((x, -10, x, low-x*slope), (41, 32, 28, 240), 4)
-        slat(low-7, low+10, (54, 32, 27, 255))
-        slat(low+6, low+9, (180, 115, 56, 255))
-    im = scenery.filter(ImageFilter.GaussianBlur(3.1+abs(zoom-1)*2))
-    studio._table(im, t, 700+tilt*.82-151*zoom, pan, zoom, tilt)
+    """茶亭里一侧粉墙挂轴、另一侧通向庭院。近柱和后进屋梁先于桌面掠出。"""
+    im = studio.lunch_table(t)
+    if t >= 5.36:
+        return im
+    # 一进屋的柱随侧移掠向左边。近窗、侧墙和远桌分别按自己的距离投影。
+    q = t-4.54
+    right = 482-678*q-269*q*q
+    z = .425+.17*q+.54*q*q
+    center = 579-52*ease(t, 4.55, 4.98)-188*ease(t, 4.94, 5.36)
+    sy = center-900*z
+    sx = right-690*z
+    bend = .12*(1-ease(t, 4.67, 5.32))
+    wall = cv2.warpAffine(_plum_scroll(),
+            np.float32([[z, 0, sx], [-bend*z, z, sy+690*bend*z]]),
+            (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    cover = Image.new("RGBA", (W, H))
+    if right > .5:
+        r = min(W, round(right))
+        cover.paste(Image.fromarray(wall[:, :r]), (0, 0))
+    # 背光的梁底有两重退台，窗外的春光只打亮最里一线。
+    d = ImageDraw.Draw(cover)
+    base = 487-618*ease(t, 4.60, 5.33)
+    def beam(a, b, color):
+        d.polygon([(0, a), (W, a-bend*W), (W, b-bend*W), (0, b)], color)
+    for d0, d1, c in ((-540, -66, "#513629"), (-66, -45, "#85462a"),
+                      (-45, -40, "#cf8449"), (-40, -9, "#51291f"),
+                      (-9, 0, "#361e19"), (0, 3, "#af7345")):
+        beam(base+d0, base+d1, c)
+    if right > -40:
+        d.polygon([(right-81, base-8), (right+52, base-9),
+                   (right+26, base+17), (right-52, base+29)], "#643821")
+    cover = cover.filter(ImageFilter.GaussianBlur(1.35+2.2*ease(t, 4.87, 5.31)))
+    im.paste(cover, (0, 0), cover)
     return im
 
 
@@ -327,6 +370,9 @@ def _window(im, room, t):
                                      [0, 1/UNIT, -OY/UNIT], [0, 0, 1]])
         layer = cv2.warpPerspective(_joinery(), m, (W, H), flags=cv2.INTER_LINEAR,
                                     borderMode=cv2.BORDER_REPLICATE)
+        # 消失线另一侧落在摄影机背后的采样不属于立面，不能延拓墙面。
+        a, b, c0 = np.linalg.inv(m)[2]
+        layer[a*X+b*Y+c0 <= 0] = 0
         if brightness < 1:
             layer[:, :, :3] = g.byte(layer[:, :, :3]*brightness)
         window.alpha_composite(Image.frombytes("RGBa", (W, H), layer.tobytes()).convert("RGBA"))
@@ -346,6 +392,12 @@ def _window(im, room, t):
     face((LEFT, TOP), (RIGHT, TOP), 0, deep, "#351f1d")
     face((LEFT, SILL), (RIGHT, SILL), 0, deep, "#ae6741")
     texture(0., 1.)
+    # 茶亭转角的包柱向河面突出，在近窗前错开一层；压住粉墙侧边。
+    for a, b, shade in ((-2.39, -2.35, "#442519"), (-2.35, -2.25, "#733822"),
+                        (-2.25, -2.225, "#bd7840"), (-2.225, -2.18, "#58281c")):
+        d.polygon([project(u, v, -.18) for u, v in
+                   ((a, -8), (b, -8), (b, 8), (a, 8))], shade)
+    face((-2.18, -8), (-2.18, 8), -.18, 0, "#43211c")
     # 探入画面的深檐。檐板底面和椽头与扇面的消失线一致。
     face((-2.39, -2.74), (2.4, -2.74), 0, -.41, "#48261f")
     for k in range(-5, 6):
@@ -415,13 +467,13 @@ def render(t, studio):
             _willow(im, t)
         if t < 4.49:
             bridge = g.canal(t)
-            bridge.paste(im, (0, 0), _portal(t))
+            bridge.paste(im, (0, 0), _portal(t, bridge))
             im = bridge
         if t < 4.47:
             g.wake(im, t)
         if 4.08 < t < 4.83:
             _spray(im, t)
-        if 4.15 <= t < 5.36:
+        if 4.30 <= t < 5.36:
             # 左梃擦过叶尖。叶心在 4.65 秒先越过窗框的前平面，镜头稍后才到。
             room = _room(studio, t)
             if t >= 4.65:
