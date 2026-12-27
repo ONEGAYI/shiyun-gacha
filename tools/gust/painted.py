@@ -1,4 +1,4 @@
-"""V26.2 用已选的四幅原画和一张空桌做逐层动画。"""
+"""V26.3 用已选的四幅原画和一张空桌做逐层动画。"""
 from pathlib import Path
 import argparse
 from math import cos, sin, pi, radians
@@ -127,29 +127,42 @@ def shadow(t):
     return cv.GaussianBlur(a,(0,0),2.55).astype(np.float32)/255
 
 
+def arrive(t):
+    """镜头全遮时走完入室路径；余势是整个画面的同一次匀比收镜。"""
+    cover=step(t,201/FPS,213/FPS)
+    ref=t+(10.-t)*cover
+    # 帘边初退时差 2.1%，到画心可见时约 0.6%，8.3 秒停稳。
+    drift=cover*(1.-min(1.,max(0.,(t-7.1)/1.2)))**2.4
+    return ref,drift
+
+
 def kitchen_layer(d,empty):
     """以桌面、瓷盘、后景三个深度层取样，保留原作的暖光和画笔。"""
     mask=plate_cut()
     yi,xi=np.indices((H,W),dtype=np.float32)
-    grid=xi/W-.5
-    depth=np.clip((yi/H-.23)/.36,0,1)
+
     def draw(t):
         if t<6.58:
             return np.full((H,W,3),(115,127,143),np.uint8)
-        x,y=project(t,(0,41,.2))
-        scale=24/width_at(t,(0,41,.2))
-        w=W*scale
-        cx,cy=x*W,y*H
-        z=step(t,7.,9.68)
-        # 摄影机越过窗框后后墙移动得比桌面慢。
+        ref,drift=arrive(t)
+        x,y=project(ref,(0,41,.2))
+        k=1.-.021*drift
+        w=W*24/width_at(ref,(0,41,.2))*k
+        cx,cy=x*W+2*drift,y*H-5*drift
+        # 只作一次坐标反投影，瓷盘、桌面和后墙共用同一台摄影机。
+        xx=(xi-cx)/k+x*W
+        yy=(yi-cy)/k+y*H
+        z=step(ref,7.,9.68)
+        grid=xx/W-.5
+        depth=np.clip((yy/H-.23)/.36,0,1)
         zoom=1.012+.21*z+.085*depth*z
         sx=grid/zoom+.5+.028*(1-z)*(depth-.52)
-        sy=(yi/H-y)/zoom+.55+.016*(1-z)*(1-depth)
+        sy=(yy/H-y)/zoom+.55+.016*(1-z)*(1-depth)
         bg=cv.remap(empty,sx*940,sy*1671,cv.INTER_LINEAR,borderMode=cv.BORDER_REFLECT_101)
         bg=cv.GaussianBlur(bg,(0,0),1.2+z*.9)
         # 林隙的长条暖光：轻轻减弱透在雀喙后面的深色棂影，不漂白木纹。
-        dy=yi-(1115+.20*xi+18*z)
-        shaft=np.clip(1.35-(dy/91)**2,0,1)*np.clip((350-xi)/95,0,1)*step(t,8.,8.52)
+        dy=yy-(1115+.20*xx+18*z)
+        shaft=np.clip(1.35-(dy/91)**2,0,1)*np.clip((350-xx)/95,0,1)*step(t,8.,8.52)
         lux=shaft*np.clip((202-bg.mean(axis=2))/95,0,1)
         bg=np.minimum(255,bg.astype(np.float32)+lux[...,None]*np.array([66,83,78],np.float32))
         # 盘底在桌面上的椭圆接触阴影。
@@ -161,7 +174,7 @@ def kitchen_layer(d,empty):
         shade=np.array([.27,.47,.51],np.float32)
         bg=np.clip(bg.astype(np.float32)*(1-ambient[...,None]*.69-ink[...,None]*shade)
                    +ink[...,None]*np.array([12,0,0],np.float32),0,255).astype(np.uint8)
-        # 近盘比后墙多推进半级，俯角增加时碟子的短轴展开。
+        # 过窗时俯角与焦段同步到位。露出的盘子不再单独拉伸。
         v=(yi-cy)/w
         u=(xi-cx)/w
         px=470+u*941*(1+.115*v*(1-z))+(1-z)*30*v

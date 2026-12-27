@@ -19,14 +19,46 @@ class Reveal(unittest.TestCase):
     def test_plate_follows(self):
         for f in (222,228,238,250,279,299):
             t=f/30
-            x,y=lens.project(t,(0,41,.2))
+            # F213 已经到位，不能再按旧灰模在 F222 的小盘面积取样。
+            x,y=lens.project(10.,(0,41,.2))
             tile=self.draw(t)
             # 盘心是被光照亮的前包子；接触阴影留在盘底之外。
             u,v=round(x*lens.W),round(y*lens.H)
-            r=round(10*lens.W/lens.width_at(t,(0,41,0)))
+            r=round(10*lens.W/lens.width_at(10.,(0,41,0)))
             self.assertGreater(tile[v-7:v+7,u-7:u+7].mean(),155.)
             self.assertGreater(tile[v,u-r,2],145)
             self.assertLess(tile[v+round(.88*r),u].mean(),tile[v,u].mean())
+
+    def test_cover_and_stop(self):
+        from painted import arrive
+        self.assertEqual(arrive(200/30),(200/30,0))
+        self.assertEqual(arrive(213/30),(10.,1.))
+        self.assertGreater(arrive(7.66)[1],0)
+        self.assertEqual(arrive(8.31),(10.,0.))
+
+    def test_reveal_is_already_framed(self):
+        # 看同一个包子、盘沿与桌面木纹。不能揭幕后还在改变食物的长宽比。
+        import cv2
+        sift=cv2.SIFT_create(contrastThreshold=.013)
+        def marks(f):
+            return sift.detectAndCompute(cv2.cvtColor(self.draw(f/30),cv2.COLOR_BGR2GRAY),None)
+        k1,d1=marks(299)
+        for f,limit in ((218,.026),(228,.014),(238,.007),(249,.003)):
+            k0,d0=marks(f)
+            pairs=[(k0[m.queryIdx].pt,k1[m.trainIdx].pt)
+                   for m,n in cv2.BFMatcher().knnMatch(d0,d1,k=2) if m.distance<.75*n.distance]
+            scales=[]
+            for name,x0,x1,y0,y1 in [('bao',250,450,651,805),('plate',136,583,580,850),
+                                      ('table',216,663,918,1168),('room',30,679,20,280)]:
+                points=np.float32([(a,b) for a,b in pairs if x0<a[0]<x1 and y0<a[1]<y1])
+                self.assertGreaterEqual(len(points),8,(f,name))
+                mat,ok=cv2.estimateAffine2D(points[:,0].copy(),points[:,1].copy(),ransacReprojThreshold=1.8)
+                self.assertGreaterEqual(ok.sum(),7,(f,name))
+                sx,sy=np.linalg.norm(mat[:,:2],axis=0)
+                self.assertLess(max(abs(sx-1),abs(sy-1)),limit,(f,name,sx,sy))
+                self.assertLess(abs(sx-sy),.004,(f,name))
+                scales.append((sx+sy)*.5)
+            self.assertLess(np.ptp(scales),.0045,(f,scales))
 
     def test_leaf_and_glints(self):
         for f in (45,81,109):
