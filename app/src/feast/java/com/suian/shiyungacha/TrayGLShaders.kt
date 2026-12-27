@@ -12,7 +12,7 @@ uniform vec2 lag;
 out vec3 toEye;
 out vec3 n;
 out vec4 paint;
-out vec3 aoUV;
+out vec4 aoUV;
 
 void main() {
     vec3 p = position;
@@ -22,7 +22,9 @@ void main() {
     toEye = vec3(-q.xy, gl_Position.w);
     n = eye * normal;
     paint = baseRough;
-    aoUV = aoMotionUV.xzw;
+    // TR01 无纹理顶点用 v 存面皮柔光权重，旧模型的 -1 不补光。
+    float flour = aoMotionUV.z < 0. ? max(aoMotionUV.w, 0.) : 0.;
+    aoUV = vec4(aoMotionUV.xzw, flour);
 }
 """
 
@@ -31,7 +33,7 @@ precision highp float;
 in vec3 toEye;
 in vec3 n;
 in vec4 paint;
-in vec3 aoUV;
+in vec4 aoUV;
 uniform vec3 up;
 uniform sampler2D atlas;
 uniform bool textured;
@@ -55,6 +57,17 @@ void main() {
     vec3 fill = mix(vec3(.24, .29, .29), vec3(.54, .56, .57), sky);
     vec3 rgb = base * base * ao * (fill + key * vec3(.73, .61, .47));
 
+    // 面皮内散射把朝阳绕到褶背，米白反光托住暗面，贴盘处仍由原始遮挡收暗。
+    float flour = aoUV.w;
+    if (flour > 0.) {
+        float wrap = .5 + .5 * dot(N, light);
+        vec3 dough = mix(base, vec3(1., .97, .93), .47);
+        vec3 bounce = vec3(.51, .505, .495) + .15 * sky + vec3(.55, .515, .47) * wrap;
+        float shade = mix(aoUV.x, sqrt(aoUV.x), .30);
+        rgb = mix(rgb, dough * dough * bounce * shade, flour);
+        gloss *= 1. - .38 * flour;
+    }
+
     // 湿润的弧面上分开朝阳的亮点和窗格长光；粗糙的面食只留宽而柔的高光。
     float shine = gloss * gloss;
     float nh = max(0., dot(N, normalize(light + v)));
@@ -67,7 +80,7 @@ void main() {
     float fresnel = rim * rim * rim;
     rgb += ao * ((sun + strip * shine * shine * .42) * vec3(1., .91, .72) +
         (.28 * shine * pane + fresnel * (.032 + .17 * shine) * sky) * vec3(.85, .95, 1.));
-    // 白瓷高光留出过渡，不切成一块白。输出预乘色，透明边可直接交给 TextureView。
+    // 白瓷高光留出过渡，不切成一块白。输出预乘色，保留透明边。
     vec3 peak = max(rgb - .79, vec3(0.));
     rgb -= peak * peak / (.21 + peak);
     color = vec4(sqrt(max(rgb, vec3(0.))) * opacity, opacity);
