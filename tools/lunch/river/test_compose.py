@@ -14,7 +14,7 @@ class PrintTests(unittest.TestCase):
                     patch.object(compose,'frame',side_effect=lambda root,s,i,studio:i), \
                     patch.object(compose,'encode') as encode, \
                     patch.object(compose,'mux') as mux, \
-                    patch.object(compose,'track',return_value='stereo'):
+                    patch.object(compose,'mixdown',return_value='stereo'):
                 compose.finish(Path('.'),shot)
                 name,out,cut,fetch=encode.call_args.args
                 self.assertEqual(name,shot)
@@ -41,7 +41,36 @@ class PrintTests(unittest.TestCase):
         self.assertEqual(compose.BEGIN,{'A':258,'B':186})
         self.assertEqual((FPS,round(DURATION*FPS)),(60,576))
 
-    def test_tracks_identical_until_the_bridge(self):
+    def test_music_and_original_foley_survive_together(self):
+        # 新的 A 只叠配乐。对齐原始拟音和完整器乐乐句，而不是解码旧有损声轨。
+        fx=compose.track('A')
+        music=compose.score()
+        mix=compose.mixdown('A')
+        self.assertEqual(music.shape,(460800,2))
+        self.assertTrue(np.isfinite(mix).all())
+        self.assertLess(abs(mix).max(),.945)
+        for start,end in [(0.,2.),(2.,4.28),(4.6,6.4),(7.8,9.3)]:
+            window=slice(round(start*48000),round(end*48000))
+            self.assertGreater(np.corrcoef(mix[window].ravel(),music[window].ravel())[0,1],.57)
+        for at in [.75,4.69,6.85,7.55]:
+            s=slice(round((at-.035)*48000),round((at+.035)*48000))
+            self.assertGreater(np.corrcoef(mix[s].ravel(),fx[s].ravel())[0,1],.45)
+        self.assertLess(abs(mix[-240:]).max(),.001)
+        np.testing.assert_array_equal(compose.track('B'),compose.mixdown('B'))
+
+    def test_music_only_reuses_picture(self):
+        from unittest.mock import patch
+        import tempfile,sys
+        with tempfile.TemporaryDirectory() as d, \
+                patch.object(sys,'argv',['draw',d,'--step','music']), \
+                patch.object(compose,'render') as render,patch.object(compose,'encode') as encode, \
+                patch.object(compose,'mux') as mux,patch.object(compose,'mixdown',return_value='stereo'):
+            compose.main()
+            encode.assert_not_called()
+            render.assert_not_called()
+            mux.assert_called_once_with('A',Path(d).resolve()/'delivery',compose.CUTS['A'],'stereo')
+
+    def test_foley_identical_until_the_bridge(self):
         a, b=(compose.track(k) for k in ('A','B'))
         self.assertEqual(a.shape,(460800,2))
         self.assertTrue(np.isfinite(b).all())
