@@ -1,0 +1,173 @@
+package com.suian.shiyungacha
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.time.LocalTime
+
+/** 只存菜单、导航与未提交的编辑。已上桌的快照与食记由开席服务在同一事务中保存。 */
+internal object MenuCodec {
+    private fun JSONObject.strings(field: String): Set<String> {
+        val items = optJSONArray(field) ?: return emptySet()
+        return (0 until items.length()).mapTo(linkedSetOf()) { items.getString(it) }
+    }
+
+    private fun JSONObject.text(field: String): String? =
+        if (isNull(field)) null else getString(field)
+
+    private fun <T> JSONObject.rows(field: String, parse: (JSONObject) -> T): List<T> {
+        val array = getJSONArray(field)
+        return List(array.length()) { parse(array.getJSONObject(it)) }
+    }
+
+    private fun JSONObject.integerMap(field: String): Map<String, Int> {
+        val obj = getJSONObject(field)
+        return obj.keys().asSequence().associateWith { obj.getInt(it) }
+    }
+
+    private fun JSONObject.fields(): Map<String, String> =
+        keys().asSequence().associateWith { getString(it) }
+
+    private fun dish(d: MenuDish) = JSONObject().apply {
+        put("id", d.id)
+        put("name", d.name)
+        put("model", d.model)
+        put("categories", JSONArray(d.groups))
+        put("flavors", JSONArray(d.flavors))
+        put("methods", JSONArray(d.methods))
+        put("ingredients", JSONArray(d.ingredients))
+        put("photo", d.photo)
+    }
+
+    private fun dish(o: JSONObject) = MenuDish(
+        o.getString("id"), o.getString("name"), o.text("model"), o.strings("categories"),
+        o.strings("flavors"), o.strings("methods"), o.strings("ingredients"), o.text("photo")
+    )
+
+    fun plan(value: Combination) = JSONObject().apply {
+        put("name", value.name)
+        put("counts", JSONObject(value.counts))
+    }
+
+    fun plan(value: JSONObject) = Combination(value.getString("name"), value.integerMap("counts"))
+
+    fun menu(value: MealMenu) = JSONObject().apply {
+        put("id", value.id)
+        put("meal", value.meal.name)
+        put("name", value.name)
+        put("categories", JSONArray(value.categories.map { category ->
+            JSONObject().put("id", category.id).put("name", category.name)
+        }))
+        put("dishes", JSONArray(value.dishes.map { dish(it) }))
+        put("plans", JSONArray(value.presets.map { plan(it) }))
+        put("selected", value.selected)
+    }
+
+    fun menu(value: JSONObject) = MealMenu(
+        value.getString("id"), Meal.valueOf(value.getString("meal")), value.getString("name"),
+        value.rows("categories") { MenuCategory(it.getString("id"), it.getString("name")) },
+        value.rows("dishes") { dish(it) }, value.rows("plans") { plan(it) }, value.text("selected")
+    )
+
+    fun rules(value: TableRules) = JSONObject().apply {
+        put("repeat", value.repeat.name)
+        put("recent", value.recent)
+        put("days", value.days)
+        put("reduction", value.reduction)
+        put("music", value.music)
+        put("effects", value.effects)
+    }
+
+    fun rules(value: JSONObject) = TableRules(
+        RepeatRule.valueOf(value.optString("repeat", RepeatRule.ASK.name)),
+        value.optBoolean("recent", false), value.optInt("days", 3),
+        value.optInt("reduction", 50), value.optBoolean("music", true), value.optBoolean("effects", true)
+    )
+
+    fun encode(lobby: FamilyLobby) = JSONObject().apply {
+        put("scene", lobby.meal.name)
+        put("quality", lobby.quality.name)
+        put("rules", rules(lobby.rules))
+        put("choices", JSONObject(lobby.choices.mapKeys { it.key.name }))
+        put("archive", JSONArray(lobby.archive))
+        put("menus", JSONArray(lobby.menus.map { menu(it) }))
+        put("drafts", JSONArray(lobby.drafts.values.map { draft ->
+            JSONObject().apply {
+                put("menu", menu(draft.menu))
+                put("plan", plan(draft.plan))
+                put("allow", draft.allowRepeat)
+                put("writing", draft.writing)
+                put("editing", draft.editingId)
+                put("fields", JSONObject(draft.fields))
+            }
+        }))
+        put("tuning", JSONArray(lobby.tuning.map { (key, edit) ->
+            JSONObject().apply {
+                put("key", key)
+                put("single", edit.single)
+                put("counts", JSONObject(edit.counts))
+                put("allow", edit.allowRepeat)
+                put("name", edit.name)
+            }
+        }))
+    }.toString()
+
+    fun decode(raw: String): FamilyLobby {
+        val value = JSONObject(raw)
+        return FamilyLobby(
+            menus = value.rows("menus") { menu(it) },
+            meal = Meal.valueOf(value.getString("scene")),
+            choices = value.getJSONObject("choices").fields().mapKeys { Meal.valueOf(it.key) },
+            drafts = value.rows("drafts") { obj ->
+                EditBasket(menu(obj.getJSONObject("menu")), plan(obj.getJSONObject("plan")),
+                    obj.getBoolean("allow"), obj.getString("writing"), obj.text("editing"),
+                    obj.getJSONObject("fields").fields())
+            }.associateBy { it.menu.id },
+            tuning = value.rows("tuning") { obj ->
+                obj.getString("key") to PortionEdit(obj.getBoolean("single"), obj.integerMap("counts"),
+                    obj.getBoolean("allow"), obj.getString("name"))
+            }.toMap(),
+            archive = value.strings("archive"),
+            quality = Quality.valueOf(value.getString("quality")),
+            rules = rules(value.getJSONObject("rules"))
+        )
+    }
+}
+
+private const val HOME = "family.menu.3"
+
+internal fun persistedLobby(context: Context): FamilyLobby? =
+    context.getSharedPreferences("kitchen", Context.MODE_PRIVATE).getString(HOME, null)?.let(MenuCodec::decode)
+
+internal class HomeStore(context: Context, private val dining: DiningRoom?) {
+    private val prefs = context.getSharedPreferences("kitchen", Context.MODE_PRIVATE)
+
+    fun open(): FamilyLobby {
+        prefs.getString(HOME, null)?.let { return MenuCodec.decode(it) }
+        // 首次空装只预览场景。升级不覆盖旧数据；若待选快照迁移失败则保留整个旧库供重试。
+        val source = prefs.getString("menu.v1", null)
+            ?: return FamilyLobby(meal = currentMeal(LocalTime.now().hour))
+        val book = MenuBook.decode(source)
+        val unknown = prefs.getStringSet("family.unreviewed", null)?.mapNotNull { it.toIntOrNull() }?.toSet()
+        val initial = FamilyLobby.upgrade(book, dining?.catalog.orEmpty(), unknown)
+        val legacy = prefs.getInt("family.legacyCount", book.pools.size)
+        val next = initial.copy(menus = dining?.migrate(book, initial.menus, legacy) ?: initial.menus)
+        if (!write(next, true)) throw IOException("菜单升级尚未写入")
+        return next
+    }
+
+    /** 确认菜单必须在切换页面前落盘；滑动、改草稿和输入文字交由系统排队写。 */
+    fun write(next: FamilyLobby, durable: Boolean): Boolean {
+        val change = prefs.edit().putString(HOME, MenuCodec.encode(next))
+        if (!durable) {
+            change.apply()
+            return true
+        }
+        val previous = prefs.getString(HOME, null)
+        if (change.commit()) return true
+        // SharedPreferences 即使落盘失败也会先更新进程内映射，回退到原视图。
+        prefs.edit().putString(HOME, previous).apply()
+        return false
+    }
+}

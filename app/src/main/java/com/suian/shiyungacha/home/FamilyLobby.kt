@@ -1,81 +1,142 @@
 package com.suian.shiyungacha
 
+import java.util.UUID
+
 internal const val POOL_NAME_LIMIT = 8
 
-/** 同一页的菜单与搭配一起发布；拖动时只读快照，不按帧访问存储。 */
-internal class FamilyLobby private constructor(
-    val book: MenuBook,
-    private val dining: FamilyDining?,
-    private val unreviewed: Set<Int>,
-    private val write: (String, Set<Int>) -> Unit,
+internal fun currentMeal(hour: Int) = when (hour) {
+    in 0..10 -> Meal.BREAKFAST
+    in 11..16 -> Meal.LUNCH
+    else -> Meal.DINNER
+}
+
+internal fun categoriesFor(meal: Meal): List<MenuCategory> {
+    val names = if (meal == Meal.BREAKFAST)
+        listOf("主食", "点心", "粥汤", "蛋品", "饮品", "未分类")
+    else listOf("主食", "主菜", "配菜", "汤羹", "饮品", "未分类")
+    return names.map { MenuCategory(it, it) }
+}
+
+internal val Combination.portions: Int
+    get() = if (counts.isEmpty()) 1 else counts.values.sum()
+
+internal val MealMenu.defaultCombination: Combination
+    get() = presets.firstOrNull { it.name == selected } ?: Combination()
+
+/** 区分“从所有菜任选一份”和“各类还没填份数”。关面板丢弃，意外中断保留。 */
+internal data class PortionEdit(
+    val single: Boolean,
+    val counts: Map<String, Int>,
+    val allowRepeat: Boolean = false,
+    val name: String = "",
 ) {
-    val family = dining != null
-    val catalog get() = dining?.catalog.orEmpty()
-    val plan = if (book.preview) null else dining?.plan(book)
-
-    enum class Action(val label: String) {
-        Create("新建奖池"), Review("确认奖池"), Add("添加菜品"), Draw("今天吃什么"), Continue("继续选餐")
-    }
-
-    val action = when {
-        book.preview -> Action.Create
-        plan?.pending == true -> Action.Continue
-        book.page in unreviewed -> Action.Review
-        book.active.dishes.isEmpty() -> Action.Add
-        else -> Action.Draw
-    }
-
-    fun refresh() = if (!family) this else FamilyLobby(book, dining, unreviewed, write)
-
-    /** 换页、改画质不代表同意旧例菜；只有从编辑器保存才解除该池的确认要求。 */
-    fun save(next: MenuBook, fromEditor: Boolean = false): FamilyLobby {
-        if (plan?.pending == true && next.pools.getOrNull(book.page) != book.active) return this
-        val remaining = if (fromEditor) unreviewed - next.page else unreviewed
-        if (next == book && remaining == unreviewed) return this
-        write(next.encode(), remaining)
-        if (next != book) dining?.changed(book, next)
-        return FamilyLobby(next, dining, remaining, write)
-    }
-
-    fun configure(selected: Int, counts: List<Int>): FamilyLobby {
-        if (plan == null || action != Action.Draw || counts.sum() == 0) return this
-        dining?.savePlan(book, selected, counts)
-        return refresh()
-    }
+    val combination get() = if (single) Combination() else Combination(counts = counts.filterValues { it > 0 })
+    val amount get() = if (single) 1 else counts.values.sum()
+    fun adjust(id: String, value: Int): PortionEdit = copy(single = false, allowRepeat = false,
+        counts = if (value > 0) counts + (id to value) else counts - id)
 
     companion object {
-        fun open(
-            raw: String?, dining: FamilyDining?, unreviewed: Set<Int>? = null,
-            write: (String, Set<Int>) -> Unit,
-        ): FamilyLobby {
-            val book = MenuBook.decode(raw)
-            return FamilyLobby(book, dining, unreviewed ?: originalExamples(book, dining), write)
-        }
-
-        // 旧版自动写入和用户手填没有来源标记。只提示原位、原名、原顺序完全吻合的出厂行；
-        // 不删内容，不改变已有页号与待选快照。新建的同名同菜奖池不进入这条升级路径。
-        private fun originalExamples(book: MenuBook, dining: FamilyDining?): Set<Int> {
-            val modeled = dining?.catalog?.map { it.title }.orEmpty()
-            return book.pools.indices.filterTo(mutableSetOf()) { i ->
-                val pool = book.pools[i]
-                !book.canChooseScene(i) && pool.name == pool.meal.title && when (i) {
-                    0 -> pool.meal == Meal.BREAKFAST && (pool.dishes == listOf("茶叶蛋") ||
-                        modeled.size == 20 && pool.dishes == modeled)
-                    1 -> pool == Pool(Meal.LUNCH, "午餐", listOf("番茄鸡蛋面", "红烧牛肉饭", "三鲜饺子"))
-                    2 -> pool == Pool(Meal.DINNER, "晚餐", listOf("清蒸鲈鱼", "宫保鸡丁", "砂锅豆腐"))
-                    else -> false
-                }
-            }
-        }
+        fun from(plan: Combination, allow: Boolean = false) =
+            PortionEdit(plan.counts.isEmpty(), plan.counts, allow)
     }
 }
 
-internal val MealPlan.choice: String
-    get() = if (counts == portions[selected]) presets[selected] else "自选"
-
-internal val MealPlan.drawCount: String
-    get() = when (val size = counts.sum()) {
-        0 -> "未选"
-        1 -> "单抽"
-        else -> "${size}连抽"
+/** 三个镜头位永远对应三餐。菜单和草稿按稳定 ID 索引，不用可移位的页码。 */
+internal data class FamilyLobby(
+    val menus: List<MealMenu> = emptyList(),
+    val meal: Meal = Meal.BREAKFAST,
+    val choices: Map<Meal, String> = emptyMap(),
+    val drafts: Map<String, EditBasket> = emptyMap(),
+    val tuning: Map<String, PortionEdit> = emptyMap(),
+    val archive: Set<String> = emptySet(),
+    val quality: Quality = Quality.AUTO,
+    val rules: TableRules = TableRules(),
+) {
+    val scenes get() = Meal.entries
+    val here get() = menus.filter { it.meal == meal && it.id !in archive }
+    val oldMenus get() = menus.filter { it.meal == meal && it.id in archive }
+    val active: MealMenu? get() {
+        val available = here
+        return available.find { it.id == choices[meal] } ?: available.firstOrNull()
     }
+    val latestDraft get() = drafts.values.lastOrNull { it.menu.meal == meal }
+    val action get() = if (active?.dishes.isNullOrEmpty()) "挑几道" + meal.title else "今天吃什么"
+
+    fun choose(id: String): FamilyLobby {
+        val target = menus.find { it.id == id && id !in archive } ?: return this
+        return copy(meal = target.meal, choices = choices + (target.meal to id))
+    }
+
+    fun pickPreset(name: String?): FamilyLobby {
+        val target = active ?: return this
+        if (name != null && target.presets.none { it.name == name }) return this
+        return copy(menus = menus.map { if (it.id == target.id) it.copy(selected = name) else it },
+            tuning = tuning - target.id)
+    }
+
+    fun begin(newMenu: Boolean = false, id: String? = null): EditBasket {
+        if (id != null) drafts[id]?.let { return it }
+        val target = when {
+            id != null -> menus.find { it.id == id && it.meal == meal }
+            newMenu -> null
+            else -> active
+        }
+        if (target != null) return drafts[target.id] ?: EditBasket(target, target.defaultCombination)
+        val started = drafts.values.lastOrNull { d -> d.menu.meal == meal && menus.none { it.id == d.menu.id } }
+        if (started != null) return started
+        val base = meal.title + "菜单"
+        var name = base
+        var index = 2
+        while (menus.any { it.meal == meal && it.name == name }) name = base + index++
+        return EditBasket(MealMenu(UUID.randomUUID().toString(), meal, name, categoriesFor(meal)), Combination())
+    }
+
+    fun edit(value: EditBasket) = copy(drafts = (drafts - value.menu.id) + (value.menu.id to value))
+
+    fun tune(key: String, edit: PortionEdit?) =
+        copy(tuning = if (edit == null) tuning - key else tuning + (key to edit))
+
+    fun cancel(id: String) = copy(drafts = drafts - id, tuning = tuning - editorKey(id))
+
+    fun save(menu: MealMenu): FamilyLobby {
+        val updated = if (menus.any { it.id == menu.id })
+            menus.map { if (it.id == menu.id) menu else it } else menus + menu
+        return cancel(menu.id).copy(menus = updated, meal = menu.meal,
+            choices = choices + (menu.meal to menu.id), archive = archive - menu.id)
+    }
+
+    fun delete(id: String) = cancel(id).copy(menus = menus.filterNot { it.id == id },
+        choices = choices.filterValues { it != id }, archive = archive - id, tuning = tuning - editorKey(id) - id)
+
+    companion object {
+        fun editorKey(id: String) = "edit:$id"
+
+        // 旧包把样例与用户的选择放在同一张表。只把原位、原名、原顺序均吻合的
+        // 无来源行留作旧版菜单，不丢弃内容；用户自己建过的同名 v2 菜单照常开抽。
+        fun upgrade(old: MenuBook, catalog: List<Food>, unreviewed: Set<Int>?): FamilyLobby {
+            val models = catalog.associateBy(Food::title)
+            val rows = old.pools.mapIndexed { i, pool ->
+                val dishes = pool.dishes.mapIndexed { j, name ->
+                    val key = models[name]?.key
+                    MenuDish(key ?: "old-$i-$j", name, key, setOf("未分类"))
+                }
+                MealMenu("legacy-$i", pool.meal, pool.name, categoriesFor(pool.meal), dishes)
+            }
+            val reserved = old.pools.indices.filter { i ->
+                val pool = old.pools[i]
+                val original = when (i) {
+                    0 -> pool.meal == Meal.BREAKFAST && (pool.dishes == listOf("茶叶蛋") ||
+                        (catalog.size == 20 && pool.dishes == catalog.map(Food::title)))
+                    1 -> pool.meal == Meal.LUNCH && pool.dishes == listOf("番茄鸡蛋面","红烧牛肉饭","三鲜饺子")
+                    2 -> pool.meal == Meal.DINNER && pool.dishes == listOf("清蒸鲈鱼","宫保鸡丁","砂锅豆腐")
+                    else -> false
+                }
+                original && pool.name == pool.meal.title && !old.canChooseScene(i) &&
+                    (unreviewed == null || i in unreviewed)
+            }.mapTo(mutableSetOf()) { rows[it].id }
+            val selected = old.pages.getOrNull(old.page)?.meal ?: Meal.BREAKFAST
+            val book = FamilyLobby(rows, selected, archive = reserved, quality = old.quality)
+            return rows.getOrNull(old.page)?.let { book.choose(it.id) } ?: book
+        }
+    }
+}
