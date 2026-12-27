@@ -5,7 +5,7 @@ import org.junit.Test
 
 class PlaceSettingsTest {
     @Test fun everyPlateSharesOneAnchorWithItsWellAndLabel() {
-        for (h in listOf(640f, 720f, 800f, 820f)) for (count in listOf(1,2,3,4,6,11,30)) {
+        for (h in listOf(580f, 594f, 640f, 720f, 800f, 820f)) for (count in listOf(1,2,3,4,6,11,30)) {
             val rail = PlaceSettings(count,h)
             val cells = (0 until count).map { rail.seat(it,0f) }
             assertEquals(count, cells.map { it.x to it.foot }.distinct().size)
@@ -24,7 +24,7 @@ class PlaceSettingsTest {
         }
     }
     @Test fun tallestCupInMotionClearsTheHeaderAndPrecedingAction(){
-        for(h in 640..840 step 2) for(n in listOf(1,2,3,4,5,6,11,20)) {
+        for(h in 580..840 step 2) for(n in listOf(1,2,3,4,5,6,11,20)) {
             val rail=PlaceSettings(n,h.toFloat())
             val cells=(0 until n).map { rail.seat(it,0f) }
             val lines=cells.groupBy { it.foot }

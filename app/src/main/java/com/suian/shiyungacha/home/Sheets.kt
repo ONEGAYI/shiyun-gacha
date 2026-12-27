@@ -44,7 +44,7 @@ internal fun Sheet(
     Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().displayCutoutPadding().imePadding(),
             contentAlignment = Alignment.BottomCenter) {
-            val short = maxHeight < 440.dp
+            val short = maxHeight < 612.dp
             // 横屏键盘可能只留下不足一行的正文空间，此时允许连同标题和按钮一起滚动。
             val scrollAll = maxHeight < 210.dp
             val gap = if (short) 4.dp else 12.dp

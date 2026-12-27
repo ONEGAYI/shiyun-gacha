@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -131,8 +132,8 @@ internal fun JournalCalendar(
                     Cover(day?.label() ?: "${month.year} 年 ${month.monthValue} 月",
                         if (day == null) "记下 ${days.size} 天   ·   $count 餐"
                         else "${day.weekday()}   ·   ${meals.size} 餐   ${meals.portions()} 份")
-                    val sheet = Modifier.fillMaxSize().clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                        .background(Parchment).navigationBarsPadding()
+                    val sheet = Modifier.fillMaxSize().navigationBarsPadding()
+                        .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(Parchment)
                     if (day != null) {
                         LazyColumn(sheet, state = dayScroll, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
                             if (meals.isEmpty()) item { BlankDay("这天还没记录") }
@@ -229,7 +230,8 @@ private fun JournalBar(detail: Boolean, exit: () -> Unit) {
 @Composable
 private fun Cover(title: String, footer: String) {
     val art = remember { JournalVignette() }
-    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 108.dp)) {
+    val short = LocalConfiguration.current.screenHeightDp < 660
+    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = if (short) 70.dp else 108.dp)) {
         val density = LocalDensity.current
         val compact = maxWidth < 350.dp || density.fontScale > 1.15f
         val width = maxWidth
@@ -244,12 +246,13 @@ private fun Cover(title: String, footer: String) {
                 it.restore()
             }
         }
-        Column(Modifier.align(Alignment.CenterStart).padding(start = 21.dp, top = 12.dp, bottom = 20.dp)) {
+        Column(Modifier.align(Alignment.CenterStart).padding(start = 21.dp,
+            top = if (short) 3.dp else 12.dp, bottom = if (short) 6.dp else 20.dp)) {
             Text(if (compact) title.replace(" ", "") else title,
                 color = Parchment, fontFamily = FontFamily.Serif,
                 fontSize = with(density) { minOf(25.sp.toDp(), (width - artWidth - 27.dp) / 5.8f).toSp() },
                 fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(if (short) 3.dp else 8.dp))
             Text(if (compact) footer.replace(" ", "") else footer, color = Marzipan,
                 fontSize = with(density) { minOf(15.sp.toDp(), (width - artWidth - 23.dp) / 8.4f).toSp() },
                 fontWeight = FontWeight.Medium)
@@ -365,7 +368,8 @@ private fun RuleLine() {
 @Composable
 private fun DayLine(date: LocalDate, meals: List<JournalMeal>, today: LocalDate, open: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open)
-        .padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        .padding(horizontal = 20.dp, vertical = if (LocalConfiguration.current.screenHeightDp < 660) 7.dp else 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.width(43.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("${date.dayOfMonth}", color = VermilionInk, fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Serif, fontSize = 25.sp)
