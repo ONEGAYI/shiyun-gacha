@@ -12,6 +12,10 @@ ART = Path("D:/CODE/Project/_Artifacts/shiyun-gacha/v25/keyframes")
 BG = (93, 101, 99)
 
 
+def grips(f):
+    return np.array([lens.project(f/30,(x,-16,0)) for x in (-7.22,-4.58)]) * (720,1280)
+
+
 class PaintedBird(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -50,23 +54,79 @@ class PaintedBird(unittest.TestCase):
             self.assertGreater((tip.max(axis=2)<85).sum(), 3)
 
     def test_return_peeks_only_in_the_corner(self):
-        for f in (181,182,184,186,190,194,195):
+        for f in range(181,196):
             im = self.frame(f)
             self.assertGreater(np.count_nonzero(im[870:,:300,2] > 150), 3200)
             self.assertTrue((im[:820] == BG).all())
             self.assertTrue((im[:,365:] == BG).all())
-            points = np.array([lens.project(f/30,(x,-16,0)) for x in (-7.22,-4.58)]) * (720,1280)
-            for x,y in np.rint(points[:1 if f<184 else 2]).astype(int):
+            for x,y in np.rint(grips(f)[:1 if f<184 else 2]).astype(int):
                 self.assertGreater(np.count_nonzero(im[y-12:y+12,x-15:x+15,2]>170),80,f)
-            # 从台下探头时，斜沿与额头之间不能透出一条背景。
-            (x,y),(u,v) = points
-            i = np.arange(6,80)
-            j = np.rint(y+(i-x)*(v-y)/(u-x)-3).astype(int)
-            self.assertLess(np.sum((im[j,i]==BG).all(axis=1)),4,f)
         a = self.frame(116)
         for f in (144,153,170,201,213,280):
             self.assertTrue((self.frame(f)==BG).all(), f)
         self.assertTrue(np.array_equal(a,self.frame(116)))
+
+    def test_peek_has_a_face_and_breast_in_front_of_the_sill(self):
+        # A 眼、颊斑、上喙分别染色。只露出旧 C 的半张脸或把 A 按石沿横切都不行。
+        a,b,c = [np.full((1672,941,3), 110, np.uint8) for _ in range(3)]
+        for x,y,r,color in [(325,421,16,(255,0,0)), (303,465,9,(0,255,0)),
+                            (390,397,6,(0,0,255))]:
+            cv2.circle(a,(round(x*941/540),round(y*1672/960)),round(r*1.74),color,-1)
+        draw = paint_tumble.build((a,b,c))
+        for f in range(181,196):
+            im = np.zeros((1280,720,3),np.uint8)
+            draw(im,f/30)
+            (x,y),(u,v) = grips(f)
+            # 胸颈随小雀移动：必须有实心的轮廓跨过前沿，而非固定贴住画面左边。
+            i = np.arange(0,round(x)-20)
+            j = np.rint(y+(i-x)*(v-y)/(u-x)).astype(int)
+            across = im[j[:,None]+np.arange(-6,42),i[:,None]].max(axis=2)
+            self.assertGreater((across.min(axis=1)>65).sum(),40,f)
+            # 趾尖本身有暖色补光；只追踪色卡上未混白的标记。
+            mark = im.min(axis=2)<45
+            eye,cheek,bill = [np.where((ch>150)&mark) for ch in cv2.split(im)]
+            self.assertGreater(eye[0].size,75,f)
+            self.assertGreater(cheek[0].size,75,f)
+            self.assertGreater(bill[0].size,15,f)
+            if f>=188:
+                self.assertLess(bill[0].mean(),eye[0].mean(),f)
+                self.assertLess(eye[0].mean(),y-25,f)
+
+    def test_claws_stay_attached_from_entry_to_exit(self):
+        # 色卡不含背景，脚爪、胫和绒腹必须连成一片，不能凭空淡入两只趾尖。
+        a,b,c = [np.full((1672,941,3), 200, np.uint8) for _ in range(3)]
+        b[460:490,469:525] = (255,0,0)   # B 钩爪尖
+        c[1435:1466,146:210] = (0,255,0) # C 远爪
+        draw = paint_tumble.build((a,b,c))
+        areas = {}
+        for f in range(172,202):
+            im = np.zeros((1280,720,3),np.uint8)
+            draw(im,f/30)
+            mask = (im.max(axis=2)>100).astype(np.uint8)
+            n,_,stats,_ = cv2.connectedComponentsWithStats(mask)
+            if n<=1:
+                continue
+            areas[f] = mask.sum()
+            self.assertLess(areas[f],.06*mask.size,f)
+            # 出画时贴着画框的翘毛末梢可以只剩几十像素。
+            self.assertEqual((stats[1:,cv2.CC_STAT_AREA]>60).sum(),1,f)
+            # 分开测趾尖，不把越过石沿时正扫过棱线的脚腕当成落点。
+            for i,tap in enumerate((181,184)):
+                if tap-1 <= f <= 196:
+                    x,y = grips(f)[i]
+                    j,k = np.where((im[...,i]>160)&(im[...,2]<90))
+                    self.assertGreater(j.size,30,(f,i))
+                    self.assertLess(abs(k.mean()-x),30,(f,i))
+                    if f<tap:
+                        self.assertLess(j.mean(),y-18,(f,i))
+                    else:
+                        self.assertLess(abs(j.mean()-y),14,(f,i))
+        first,last = min(areas),max(areas)
+        self.assertLess(first,180)
+        self.assertGreater(last,196)
+        self.assertEqual(list(areas),list(range(first,last+1)))
+        self.assertLess(areas[first],2500)
+        self.assertLess(areas[last],2500)
 
     def test_spread_wing_has_no_pale_wall_fringe(self):
         for f in (100,108,115,124):

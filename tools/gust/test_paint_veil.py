@@ -42,6 +42,17 @@ class PaintedVeil(unittest.TestCase):
             self.assertTrue(np.array_equal(cloth, self.frame(f, value=255)), ('提前漏餐', f))
         self.assertTrue(np.array_equal(saved, self.frame(191)))
 
+    def test_free_hem_overlaps_sill(self):
+        # 下摆先探过窗台。前幅不能被上方仍困在窗扇间的窄遮罩切去一角。
+        for f in range(176,184):
+            hem,slope,bend=lens.dolly(f,paint_veil.EDGE)
+            im=self.frame(f,(1,))
+            xs=np.arange(540,716,4)
+            u=xs/lens.W
+            ys=((hem+slope*(u-.5)+bend*np.sin(2*np.pi*(u-.5)))*lens.H).astype(int)
+            self.assertGreater(im[ys-8,xs,1].min(),40,f)
+            self.assertEqual(im[ys+8,xs,1].max(),0,f)
+
     def test_bird_returns_below_the_arch(self):
         for f in (0, 138, 150):
             self.assertFalse(self.frame(f, (1,)).any(), f)

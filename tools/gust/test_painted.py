@@ -2,7 +2,7 @@
 import unittest
 import numpy as np
 import lens
-from painted import read_art, kitchen_layer, fan, droplets, ROOT
+from painted import read_art, kitchen_layer, fan, droplets, ROOT, framing
 
 
 class Reveal(unittest.TestCase):
@@ -19,31 +19,34 @@ class Reveal(unittest.TestCase):
     def test_plate_follows(self):
         for f in (222,228,238,250,279,299):
             t=f/30
-            # F213 已经到位，不能再按旧灰模在 F222 的小盘面积取样。
-            x,y=lens.project(10.,(0,41,.2))
+            # 俯角在满帘内收好，后半程只推焦距，不改变瓷盘长宽比。
+            cx,cy,width=framing(t)
             tile=self.draw(t)
             # 盘心是被光照亮的前包子；接触阴影留在盘底之外。
-            u,v=round(x*lens.W),round(y*lens.H)
-            r=round(10*lens.W/lens.width_at(10.,(0,41,0)))
+            u,v=round(cx),round(cy)
+            r=round(width*10/24)
             self.assertGreater(tile[v-7:v+7,u-7:u+7].mean(),155.)
             self.assertGreater(tile[v,u-r,2],145)
             self.assertLess(tile[v+round(.88*r),u].mean(),tile[v,u].mean())
 
-    def test_cover_and_stop(self):
+    def test_cover_and_tracking(self):
         from painted import arrive
         self.assertEqual(arrive(200/30),(200/30,0))
         self.assertEqual(arrive(213/30),(10.,1.))
         self.assertGreater(arrive(7.66)[1],0)
-        self.assertEqual(arrive(8.31),(10.,0.))
+        remaining=[arrive(i/30)[1] for i in range(213,301)]
+        self.assertTrue(all(a>b for a,b in zip(remaining,remaining[1:])))
+        self.assertEqual(arrive(10.),(10.,0.))
 
-    def test_reveal_is_already_framed(self):
+    def test_slow_push_is_shared(self):
         # 看同一个包子、盘沿与桌面木纹。不能揭幕后还在改变食物的长宽比。
         import cv2
         sift=cv2.SIFT_create(contrastThreshold=.013)
         def marks(f):
             return sift.detectAndCompute(cv2.cvtColor(self.draw(f/30),cv2.COLOR_BGR2GRAY),None)
         k1,d1=marks(299)
-        for f,limit in ((218,.026),(228,.014),(238,.007),(249,.003)):
+        for f,low,high in ((218,1.16,1.22),(228,1.125,1.18),(238,1.09,1.15),
+                           (249,1.06,1.12),(268,1.025,1.066),(285,1.002,1.024)):
             k0,d0=marks(f)
             pairs=[(k0[m.queryIdx].pt,k1[m.trainIdx].pt)
                    for m,n in cv2.BFMatcher().knnMatch(d0,d1,k=2) if m.distance<.75*n.distance]
@@ -55,7 +58,7 @@ class Reveal(unittest.TestCase):
                 mat,ok=cv2.estimateAffine2D(points[:,0].copy(),points[:,1].copy(),ransacReprojThreshold=1.8)
                 self.assertGreaterEqual(ok.sum(),7,(f,name))
                 sx,sy=np.linalg.norm(mat[:,:2],axis=0)
-                self.assertLess(max(abs(sx-1),abs(sy-1)),limit,(f,name,sx,sy))
+                self.assertTrue(low<sx<high and low<sy<high,(f,name,sx,sy))
                 self.assertLess(abs(sx-sy),.004,(f,name))
                 scales.append((sx+sy)*.5)
             self.assertLess(np.ptp(scales),.0045,(f,scales))

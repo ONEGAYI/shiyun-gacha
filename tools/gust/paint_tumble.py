@@ -1,4 +1,4 @@
-"""《早雀打滑》V26.2。按灰模的关节、落点和摄影深度重新铺 V25 原画。"""
+"""《早雀打滑》V26.4。按灰模的关节、落点和摄影深度重新铺 V25 原画。"""
 from math import atan2, cos, degrees, radians, sin
 
 import cv2
@@ -201,20 +201,11 @@ def _inverted(b):
             89,494, 96,494, 114,477],.77))
 
 
-def _peek(c):
-    return dict(
-        crown = _Cut(c,(65,819),[
-            0,815, 9,806, 23,800, 38,796, 51,795, 63,797, 74,802, 82,811,
-            100,811, 84,818, 81,831, 74,832, 65,831, 53,826, 38,825,
-            24,831, 13,835, 0,834],.65),
-        tuft = _Cut(c,(21,805),[
-            17,808, 12,797, 9,783, 10,773, 16,764, 25,758, 43,753, 27,760, 18,766,
-            13,776, 12,784, 16,796, 17,786, 23,776, 35,774, 46,775, 32,777,
-            24,780, 20,787, 19,797, 25,804],.53),
-        toes = _Cut(c,(100,834),[
-            84,835, 88,830, 94,830, 98,826, 102,825, 107,827,
-            112,828, 118,833, 117,839, 111,834, 103,833, 103,840,
-            98,835, 93,832],.43,warm=.66))
+def _toes(c):
+    return _Cut(c,(100,834),[
+        84,835, 88,830, 94,830, 98,826, 102,825, 107,827,
+        112,828, 118,833, 117,839, 111,834, 103,833, 103,840,
+        98,835, 93,832],.43,warm=.66)
 
 
 def _plant(im, part, foot, hip, s, tilt):
@@ -342,48 +333,71 @@ def _hang(im, p, t, body, s, tilt, b):
     b['jaw'].draw(im,neck+face@(77,52),s,angle-23*(1-p.gape))
 
 
-def _back(im,p,t,s,c):
-    # C 只探出眼眉。按与建筑层完全相同的投影重建斜沿，遮住台面下的身体。
-    left = _xy(t,(-7.22,-16,0))
-    line = _xy(t,(-4.58,-16,0))-left
-    m = line[1]/line[0]
-    k = s*(2.79-.34*step(t,6.14,6.44))
-    peek = step(t,5.84,6.08)
-    lean = pulse(t,5.95,6.08,6.28)
-    x = min(_xy(t,p.eye)[0]+7,54*k)-92*(1-peek)
-    y = left[1]+m*(x-left[0])+k*(28-34*peek-1.8*lean)
-    eye = np.array((x,y))
-    angle = _direction(line)-4*lean-8*step(t,6.24,6.48)
-    # 只拷小雀可能覆盖的左下角。贴沿裁切发生在冠羽之后、双爪之前。
-    corner = im[770:,:365].copy()
-    eye[1] -= 770
-    c['crown'].draw(corner,eye,k,angle,blink=((0,0),10,.66*p.blink))
-    c['tuft'].draw(corner,eye+_turn(angle)@(np.array((-44,-14))*k),k,angle+11*lean,(.84,.45))
-    j,i = np.ogrid[:corner.shape[0],:corner.shape[1]]
-    visible = j+770 < left[1]+m*(i-left[0])
-    np.copyto(im[770:,:365],corner,where=visible[...,None])
-    for i,foot in enumerate(p.feet):
-        tip = _xy(t,foot)
-        show = step(t,5.98+i*.1,6.03+i*.1)
-        if show>0:
-            _shadow(im,tip+(3,5),24*s,6*s,.58*show)
-            c['toes'].draw(im,tip,1.44*s,2*i,opacity=show)
+def _back(im,p,t,a,b,toes,holds):
+    # 摄影机还在窗外。以先抓住的那只脚为原点，整只雀在石沿前，随前沿出画。
+    f = t*lens.FPS
+    near,far = (_xy(t,pt) for pt in holds)
+    s = lens.W / lens.width_at(t,lens.mix(*holds,.5)) / 24
+    edge = _direction(far-near)
+    # 眼相对近爪的位置、仰角、躯干倾角。蹿起抓沿，吃重回落，眨眼再探。
+    dx,dy,angle,lean = lens.dolly(f,[
+        (173,-508,850, -9,-24), (175,-407,615, -9,-31),
+        (177,-267,295, -6,-38), (180,-130, 27,  9,-46),
+        (183,-114,-24, 12,-46), (185,-107, -6, 14,-40),
+        (190, -78,-89, -6,-22), (194,  -9,-109,-10,  4),
+        (197,   2,-111,-13,  4), (200,   2,-70,-12,  4)])
+    eye = near + np.array((dx,dy))*s
+    head = eye - _turn(angle)@(39,-30)*s
+    base = _turn(lean)*s
+    body = head - base@(53,-96)
+    beat = 1-step(f,176,182)
+    _shadow(im,body+(50*s,9*s),112*s,93*s,.28)
+
+    # 远爪后到三格。先越过倒角再扣紧；胫骨从脚腕一直画到绒腹，不淡入爪子。
+    def catch(grip,tap,tuck):
+        reach = step(f,tap-5.4,tap-.35)
+        over = pulse(f,tap-2,tap-1,tap)
+        foot = np.array(lens.mix(body+base@tuck,grip,reach))
+        foot += np.array((6,-32))*over*s
+        _shadow(im,foot+(4*s,6*s),28*s,8*s,.54*step(f,tap-1,tap))
+        return foot
+
+    left = catch(near,181,(62,99))
+    right = catch(far,184,(87,112))
+    # 远腿收进腹下。升高时屈膝，避免远爪还在画内而胫骨已经越过画底。
+    ankle = right+(-4*s,0)
+    leg = body + base@(76,40-36*step(f,190,196)) - ankle
+    b['shank'].draw(im,ankle,s,_direction(leg)-100,(.85,np.linalg.norm(leg)/(75*s)))
+    a['tail'].draw(im,body+base@(-77,48),s,lean-9*beat)
+    shoulder = body+base@(-3,-27)
+    if beat:
+        b['left'].draw(im,shoulder,s*(1.1-.96*step(f,178,182)),-18+98*beat)
+    a['chest'].draw(im,body,s,lean)
+    _look(im,a,head,s,angle,p.blink,.14+.3*step(f,186,191),10*beat+5*p.blink)
+    a['wing'].draw(im,shoulder,s,lean+33*beat)
+    toes.draw(im,right,1.38*s,edge)
+    ankle = left+(-9*s,29*s)
+    leg = body + base@(69,32) - ankle
+    a['leg'].draw(im,ankle,s,_direction(leg)+70,(.9,np.linalg.norm(leg)/(53*s)))
+    b['hook'].draw(im,left+(0,7*s),s,edge)
 
 
 def build(art):
     cv2.setNumThreads(1)
-    a,b,c = _upright(art[0]),_inverted(art[1]),_peek(art[2])
+    a,b,toes = _upright(art[0]),_inverted(art[1]),_toes(art[2])
+    # 从灰模两爪都扣牢的时刻取固定落点，伸爪阶段也用这两个世界坐标瞄准。
+    holds = tumble.pose(184/lens.FPS).feet
 
     def draw(im,t):
         if 4.8<=t<5.74 or t>=6.67:
             return
         p = tumble.pose(t)
+        if t>=5.74:
+            _back(im,p,t,a,b,toes,holds)
+            return
         body = _xy(t,p.body)
         s = lens.W / lens.width_at(t,p.body) / 22
         axis = _direction(_xy(t,p.head)-body)
-        if t>=5.74:
-            _back(im,p,t,s,c)
-            return
         tilt = (axis-76)*(1-step(t,4.4,4.75))+74*step(t,4.4,4.75)
         _wings(im,p,t,body,s,tilt,b,False)
         if t<3.1:

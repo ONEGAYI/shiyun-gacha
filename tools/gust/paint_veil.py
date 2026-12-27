@@ -99,7 +99,9 @@ def build(art):
         # 同一扇绢先在窗内画，鼓出窗口的部分才叠到花格和角色前。
         distance = np.minimum(hem-y, y-crown)*lens.H
         if outside and f < 189:
-            radius = .72*step(f, 165, 189)
+            # 自由边先被吹到窗台前，帘头仍在扇内。按布料经向展开，
+            # 不再让同一条竖直遮罩在下摆右侧切出直角。
+            radius = .72*_ramp((f-165)/(14+10*_ramp(r/.28)))
             edge = radius*(1-.27*r*r) - np.abs(x-center)
             distance = np.minimum(distance, edge*lens.W)
         alpha = cv2.resize(distance, (lens.W, lens.H), interpolation=cv2.INTER_CUBIC)
