@@ -26,5 +26,7 @@ internal class TableSounds(context: Context) {
         if(stream!=0) Log.i("Feast19","cue $name ${SystemClock.uptimeMillis()} $left $right")
     }
 
+    fun pause() = player.autoPause()
+    fun resume() = player.autoResume()
     fun release()=player.release()
 }

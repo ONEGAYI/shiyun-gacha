@@ -8,6 +8,15 @@ import org.junit.Test
 class JournalPageTest {
     private val today = LocalDate.of(2026, 12, 27)
 
+    @Test fun blankDatesStayOnTheCalendarWhileADayWithAReceiptOpens() {
+        val stamp = java.time.Instant.parse("2026-12-26T16:05:00Z").toEpochMilli()
+        val index = JournalIndex(mapOf("meal:$stamp" to "\n晨市\n主食 · 烧卖"), true,
+            java.time.ZoneId.of("Asia/Shanghai"))
+        val calendar = JournalPage(YearMonth.from(today))
+        assertEquals(calendar, calendar.select(today.minusDays(1), index))
+        assertEquals(today, calendar.select(today, index).day)
+    }
+
     @Test fun aMonthStartsOnMondayAndKeepsAllWeeksIncludingLeapDay() {
         for (year in 2024..2031) for (n in 1..12) {
             val month = YearMonth.of(year, n)

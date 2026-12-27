@@ -1,6 +1,7 @@
 package com.suian.shiyungacha
 
 import android.graphics.BitmapFactory
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
@@ -12,6 +13,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
@@ -25,6 +28,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -57,20 +61,41 @@ private fun List<JournalMeal>.summary() = joinToString("  /  ") { meal ->
 }
 
 @Composable
-internal fun JournalCalendar(index: JournalIndex, onBack: () -> Unit, onMenu: (() -> Unit)?) {
+internal fun JournalCalendar(
+    initial: JournalIndex,
+    onBack: () -> Unit,
+    ledger: MealLedger? = null,
+    receipt: Long? = null,
+) {
     val today = LocalDate.now()
+    val context = LocalContext.current
+    fun notify(message: String) = Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    var index by remember { mutableStateOf(initial) }
     var page by rememberSaveable(stateSaver = PageSaver) {
-        mutableStateOf(JournalPage(YearMonth.from(today)))
+        mutableStateOf(receipt?.let { initial.receiptPage(it) } ?: JournalPage(YearMonth.from(today)))
     }
-    val exit = { page.back()?.let { page = it } ?: onBack() }
-    BackHandler(enabled = page.day != null) { exit() }
+    var editing by remember { mutableStateOf<JournalCorrection?>(null) }
+    var removed by rememberSaveable { mutableStateOf<Long?>(null) }
+    val exit = { page.back(fromWall = receipt != null)?.let { page = it } ?: onBack() }
+    BackHandler(enabled = editing == null) { exit() }
+    val dayScroll = key(page.day) {
+        val slot = page.day?.let { day -> initial.day(day).indexOfFirst { it.stamp == receipt } } ?: -1
+        rememberLazyListState(initialFirstVisibleItemIndex = slot.coerceAtLeast(0))
+    }
+    val monthScroll = key(page.month) { rememberLazyListState() }
+    val editor = editing
+    if (ledger != null && editor != null) {
+        CorrectionEditor(editor, ledger, { editing = it }) {
+            index = JournalIndex(ledger.history())
+            editing = null
+        }
+        return
+    }
     Box(Modifier.fillMaxSize().background(Pine), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 620.dp).fillMaxSize()
             .background(Brush.verticalGradient(listOf(Pine, Leaf))).statusBarsPadding()) {
-            JournalBar(page.day != null, exit, onMenu)
-            // 月历与日页用不同滚动状态。返回时保留读到的那一行；换月从第一周开始。
-            val monthScroll = key(page.month) { rememberLazyListState() }
-            AnimatedContent(page, modifier = Modifier.fillMaxSize(), label = "翻食历",
+            JournalBar(page.day != null && receipt == null, exit)
+            AnimatedContent(page, modifier = Modifier.weight(1f).fillMaxWidth(), label = "翻食历",
                 transitionSpec = {
                     val forward = targetState.day != null || targetState.month > initialState.month
                     val sign = if (forward) 1 else -1
@@ -82,7 +107,12 @@ internal fun JournalCalendar(index: JournalIndex, onBack: () -> Unit, onMenu: ((
                 val days = remember(index, month) { index.month(month) }
                 val meals = if (day == null) emptyList() else index.day(day)
                 val move = { n: Int -> if (page == showing) page = showing.move(n) }
-                val open = { date: LocalDate -> if (page == showing) page = showing.open(date) }
+                val open = { date: LocalDate ->
+                    if (page == showing) {
+                        val next = showing.select(date, index)
+                        if (next == showing) notify("这天还没记录") else page = next
+                    }
+                }
                 val touch = if (day == null) Modifier.pointerInput(month) {
                     var start = Offset.Zero
                     var last = Offset.Zero
@@ -104,16 +134,40 @@ internal fun JournalCalendar(index: JournalIndex, onBack: () -> Unit, onMenu: ((
                     val sheet = Modifier.fillMaxSize().clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
                         .background(Parchment).navigationBarsPadding()
                     if (day != null) {
-                        LazyColumn(sheet, contentPadding = PaddingValues(horizontal = 19.dp, vertical = 14.dp)) {
-                            if (meals.isEmpty()) item { BlankDay("这一天还没有食记") }
-                            items(meals) { meal -> MealReceipt(meal) }
+                        LazyColumn(sheet, state = dayScroll, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
+                            if (meals.isEmpty()) item { BlankDay("这天还没记录") }
+                            items(meals, key = { it.stamp }) { meal ->
+                                val draft = remember(index, meal.stamp) { ledger?.draft(meal.stamp) }
+                                MealReceipt(meal) {
+                                    if (ledger != null) {
+                                        RuleLine()
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            JournalButton("撤销记录", Modifier.weight(1f), VermilionInk) {
+                                                if (page == showing && editing == null) {
+                                                    if (ledger.remove(meal.stamp)) {
+                                                        removed = meal.stamp
+                                                        index = JournalIndex(ledger.history())
+                                                    } else notify("没能撤销，请重试")
+                                                }
+                                            }
+                                            JournalButton(if (draft == null) "更正" else "继续更正",
+                                                Modifier.weight(1f), Leaf, Color(0xFFE5F0E8)) {
+                                                if (page == showing && index.day(day).contains(meal)) {
+                                                    editing = beginCorrection(ledger, meal)
+                                                    if (editing == null) notify("没能保存更正草稿，请重试")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     } else {
                         LazyColumn(sheet, state = monthScroll, contentPadding = PaddingValues(bottom = 18.dp)) {
                             item {
                                 MonthNavigation(month, today, move) {
-                                    page = if (YearMonth.from(today) == month) showing.open(today)
-                                        else JournalPage(YearMonth.from(today))
+                                    if (YearMonth.from(today) == month) open(today)
+                                    else if (page == showing) page = JournalPage(YearMonth.from(today))
                                 }
                                 MonthGrid(showing.cells(), days, today, open)
                                 RuleLine()
@@ -124,7 +178,7 @@ internal fun JournalCalendar(index: JournalIndex, onBack: () -> Unit, onMenu: ((
                                 if (last != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                     Text("最近一餐  ·  ${last.year}年${last.label()}  ›", fontSize = 16.sp,
                                         color = VermilionInk, modifier = Modifier.clickable(role = Role.Button) {
-                                            page = showing.recent(last)
+                                            if (page == showing) page = showing.recent(last)
                                         }.padding(12.dp))
                                 }
                             } else {
@@ -136,12 +190,25 @@ internal fun JournalCalendar(index: JournalIndex, onBack: () -> Unit, onMenu: ((
                     }
                 }
             }
+            removed?.let { stamp ->
+                if (ledger != null) Row(Modifier.fillMaxWidth().navigationBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("已撤销一餐", color = Parchment, fontSize = 16.sp,
+                        modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
+                    JournalButton("恢复", Modifier.width(90.dp), Pine, Marzipan) {
+                        if (ledger.restore(stamp)) {
+                            index = JournalIndex(ledger.history())
+                            removed = null
+                        } else notify("没能恢复，请重试")
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun JournalBar(detail: Boolean, exit: () -> Unit, onMenu: (() -> Unit)?) {
+private fun JournalBar(detail: Boolean, exit: () -> Unit) {
     val context = LocalContext.current
     val heading = remember(context) {
         context.assets.open("feast/ink/book.png").use { BitmapFactory.decodeStream(it).asImageBitmap() }
@@ -156,13 +223,6 @@ private fun JournalBar(detail: Boolean, exit: () -> Unit, onMenu: (() -> Unit)?)
         }
         Image(heading, "食记", Modifier.align(Alignment.Center).size(78.dp, 34.dp),
             colorFilter = ColorFilter.tint(Parchment))
-        if (onMenu != null && !detail) Box(Modifier.align(Alignment.CenterEnd).height(48.dp)
-            .clickable(role = Role.Button, onClick = onMenu).padding(horizontal = 9.dp),
-            contentAlignment = Alignment.Center) {
-            Text("食单", color = Marzipan, fontSize = 15.sp,
-                modifier = Modifier.border(1.dp, Marzipan.copy(alpha = .6f), CircleShape)
-                    .padding(horizontal = 14.dp, vertical = 5.dp))
-        }
     }
 }
 
@@ -331,7 +391,7 @@ private fun BlankDay(text: String) {
 }
 
 @Composable
-private fun MealReceipt(meal: JournalMeal) {
+private fun MealReceipt(meal: JournalMeal, actions: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)
         .background(Color(0xFFFFFDFA), RoundedCornerShape(16.dp))
         .border(1.dp, Hairline, RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 15.dp)) {
@@ -361,5 +421,99 @@ private fun MealReceipt(meal: JournalMeal) {
                     fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
         }
+        Spacer(Modifier.height(8.dp))
+        actions()
     }
+}
+
+@Composable
+private fun JournalButton(
+    label: String, modifier: Modifier, ink: Color, paper: Color = Color.Transparent,
+    enabled: Boolean = true, onClick: () -> Unit,
+) {
+    Box(modifier.heightIn(min = 48.dp).clip(CircleShape)
+        .background(if (enabled) paper else Umber.copy(alpha = .15f))
+        .clickable(role = Role.Button, enabled = enabled, onClick = onClick)
+        .padding(horizontal = 6.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+        Text(label, color = if (enabled) ink else Umber, fontWeight = FontWeight.Medium, fontSize = 16.sp)
+    }
+}
+
+@Composable
+private fun CorrectionEditor(
+    edit: JournalCorrection, ledger: MealLedger, change: (JournalCorrection) -> Unit, close: () -> Unit,
+) {
+    val stamp = edit.meal.stamp
+    val keyboard = LocalSoftwareKeyboardController.current
+    var error by remember { mutableStateOf<String?>(null) }
+    fun finish(ok: Boolean) {
+        if (ok) {
+            keyboard?.hide()
+            close()
+        } else error = "没能保存，请重试"
+    }
+    val keyboardUp = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val leave = {
+        if (keyboardUp && keyboard != null) keyboard.hide()
+        else finish(ledger.draft(stamp) == edit.rows || ledger.saveDraft(stamp, edit.rows))
+    }
+    BackHandler { leave() }
+    Column(Modifier.fillMaxSize().background(Pine).safeDrawingPadding().imePadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            JournalButton("返回", Modifier.width(68.dp), Parchment, onClick = leave)
+            Text("更正食记", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Parchment,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.weight(1f).semantics { heading() })
+            Spacer(Modifier.width(68.dp))
+        }
+        Column(Modifier.weight(1f).fillMaxWidth().background(Parchment, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+            .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp)) {
+            val time = edit.meal.time
+            Text("${time.toLocalDate().label()}   ${time.format(ClockLabel)}   ·   ${edit.meal.pool.orEmpty()}",
+                fontSize = 16.sp, color = Umber)
+            edit.rows.forEachIndexed { i, dish ->
+                fun update(row: JournalDish) {
+                    val next = edit.replace(i, row)
+                    change(next)
+                    error = if (ledger.saveDraft(stamp, next.rows)) null else "草稿未保存，返回时将重试"
+                }
+                Column(Modifier.fillMaxWidth().padding(top = 12.dp).background(Color.White, RoundedCornerShape(16.dp))
+                    .border(1.dp, Hairline, RoundedCornerShape(16.dp)).padding(12.dp)) {
+                    Text("原记 · ${edit.meal.dishes[i].name}", color = VermilionInk, fontSize = 15.sp)
+                    ReceiptField("菜名", dish.name) { update(dish.copy(name = it)) }
+                    ReceiptField("分类", dish.category.orEmpty()) { update(dish.copy(category = it)) }
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("份数", color = Umber, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                        JournalButton("−", Modifier.width(48.dp).semantics { contentDescription = "减少份数" },
+                            Leaf, Parchment, dish.quantity > 1) { update(dish.copy(quantity = dish.quantity - 1)) }
+                        Text(dish.quantity.toString(), fontSize = 18.sp, color = Pine,
+                            modifier = Modifier.padding(horizontal = 14.dp))
+                        JournalButton("＋", Modifier.width(48.dp).semantics { contentDescription = "增加份数" },
+                            Leaf, Parchment, dish.quantity < edit.maxQuantity(i)) {
+                            update(dish.copy(quantity = dish.quantity + 1))
+                        }
+                    }
+                }
+            }
+        }
+        Column(Modifier.fillMaxWidth().background(Parchment).padding(horizontal = 15.dp, vertical = 9.dp)) {
+            error?.let { Text(it, color = VermilionInk, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                JournalButton("取消更正", Modifier.weight(1f), Leaf) { finish(ledger.cancelDraft(stamp)) }
+                JournalButton("保存更正", Modifier.weight(1.3f), Parchment, VermilionInk, edit.valid) {
+                    finish(ledger.correct(stamp, edit.rows))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReceiptField(label: String, value: String, change: (String) -> Unit) {
+    OutlinedTextField(value, onValueChange = change, singleLine = true,
+        modifier = Modifier.fillMaxWidth().padding(top = 5.dp), label = { Text(label) },
+        isError = !value.hasVisibleName(), shape = RoundedCornerShape(10.dp),
+        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Leaf, focusedLabelColor = Pine,
+            unfocusedBorderColor = Umber.copy(alpha = .45f), cursorColor = VermilionInk))
 }
