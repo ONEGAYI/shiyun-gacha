@@ -70,8 +70,24 @@ internal data class FamilyLobby(
     fun pickPreset(name: String?): FamilyLobby {
         val target = active ?: return this
         if (name != null && target.presets.none { it.name == name }) return this
-        return copy(menus = menus.map { if (it.id == target.id) it.copy(selected = name) else it },
-            tuning = tuning - target.id)
+        return updatePresets(target.copy(selected = name)).copy(tuning = tuning - target.id)
+    }
+
+    /** 首页只改动常用搭配。同步同一菜单的旧草稿时不回写菜品，也不抹掉临时份数。 */
+    fun updatePresets(next: MealMenu): FamilyLobby {
+        val previous = menus.first { it.id == next.id }
+        val updated = copy(menus = menus.map { if (it.id == next.id) next else it })
+        val draft = drafts[next.id] ?: return updated
+        val changes = next.presets.filterNot { it in previous.presets }
+        val removed = previous.presets.map { it.name } - next.presets.map { it.name }.toSet()
+        val keep = draft.menu.presets.filterNot { saved ->
+            saved.name in removed || changes.any { it.name == saved.name }
+        }
+        val merged = draft.menu.copy(presets = keep + changes, selected = next.selected)
+        val follows = draft.plan == previous.defaultCombination
+        val sync = draft.copy(menu = merged, plan = if (follows) merged.defaultCombination else draft.plan,
+            allowRepeat = !follows && draft.allowRepeat)
+        return updated.copy(drafts = drafts + (next.id to sync))
     }
 
     fun begin(newMenu: Boolean = false, id: String? = null): EditBasket {

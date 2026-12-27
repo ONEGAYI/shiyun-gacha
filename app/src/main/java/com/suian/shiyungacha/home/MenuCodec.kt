@@ -137,8 +137,16 @@ internal object MenuCodec {
 
 private const val HOME = "family.menu.3"
 
-internal fun persistedLobby(context: Context): FamilyLobby? =
-    context.getSharedPreferences("kitchen", Context.MODE_PRIVATE).getString(HOME, null)?.let(MenuCodec::decode)
+/** 早期家庭包可以只留下食记而从未手动保存菜单，两者迁移互不作为前置条件。 */
+internal fun migratedLobby(
+    source: String?, hour: Int, catalog: List<Food>, unknown: Set<Int>?, legacy: Int?,
+    migrate: (MenuBook, List<MealMenu>, Int) -> List<MealMenu>,
+): FamilyLobby {
+    val book = MenuBook.decode(source)
+    val initial = if (source == null) FamilyLobby(meal = currentMeal(hour))
+        else FamilyLobby.upgrade(book, catalog, unknown)
+    return initial.copy(menus = migrate(book, initial.menus, legacy ?: book.pools.size))
+}
 
 internal class HomeStore(context: Context, private val dining: DiningRoom?) {
     private val prefs = context.getSharedPreferences("kitchen", Context.MODE_PRIVATE)
@@ -147,17 +155,16 @@ internal class HomeStore(context: Context, private val dining: DiningRoom?) {
         prefs.getString(HOME, null)?.let { return MenuCodec.decode(it) }
         // 首次空装只预览场景。升级不覆盖旧数据；若待选快照迁移失败则保留整个旧库供重试。
         val source = prefs.getString("menu.v1", null)
-            ?: return FamilyLobby(meal = currentMeal(LocalTime.now().hour))
-        val book = MenuBook.decode(source)
         val unknown = prefs.getStringSet("family.unreviewed", null)?.mapNotNull { it.toIntOrNull() }?.toSet()
-        val initial = FamilyLobby.upgrade(book, dining?.catalog.orEmpty(), unknown)
-        val legacy = prefs.getInt("family.legacyCount", book.pools.size)
-        val next = initial.copy(menus = dining?.migrate(book, initial.menus, legacy) ?: initial.menus)
+        val legacy = if (prefs.contains("family.legacyCount")) prefs.getInt("family.legacyCount", 0) else null
+        val next = migratedLobby(source, LocalTime.now().hour, dining?.catalog.orEmpty(), unknown, legacy) {
+            book, menus, total -> dining?.migrate(book, menus, total) ?: menus
+        }
         if (!write(next, true)) throw IOException("菜单升级尚未写入")
         return next
     }
 
-    /** 确认菜单必须在切换页面前落盘；滑动、改草稿和输入文字交由系统排队写。 */
+    /** 保存菜单必须在切换页面前落盘；滑动、改草稿和输入文字交由系统排队写。 */
     fun write(next: FamilyLobby, durable: Boolean): Boolean {
         val change = prefs.edit().putString(HOME, MenuCodec.encode(next))
         if (!durable) {
