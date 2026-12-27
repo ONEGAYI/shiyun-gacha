@@ -16,9 +16,17 @@
 
 选菜参考：[上海早餐](https://english.shanghai.gov.cn/en-GlobalTasteinShanghai2026-LocalFlavors/20260515/83c642503a5049a68673b4d85c677222.html)、[汉味早点](https://www.wuchang.gov.cn/zjwc/wcly/chi/hwzd/202103/t20210324_1655434.html)、[广州早茶](https://sw.gz.gov.cn/swzx/gnmy/content/post_11016191.html)。[肉末蒸水蛋实拍](https://omnivorescookbook.com/steamed-egg-with-minced-pork/)用来观察肉粒、油光和酱汁的边界。图录里的食物和器皿均由模型渲染，没有把参考照片贴到几何上。
 
-## V19 食签墙 · 生成透明食器
+## V19.1 食签墙 · 三维食器
 
-原型复用餐单十八道的三维配方，并加入原片茶叶蛋和独立的青花杯豆浆。每份都带着盛器，由 Blender 从 25° 到 37° 每隔 2° 取一个俯角。手机按实际倾角选取相邻投影实时合成入格动作，不用随包携带 Blender 场景或二十份独立影片。
+在[交互原型](../../README.md)的独立工作树运行 `.\gradlew.bat --offline -Ptriptych -Pfeast :app:assembleAnimatic`。依赖尚未缓存时去掉 `--offline`。使用下方的 Android、Python 和 Blender 环境，不需要 npm、Chrome 或先跑 V19 棚拍；如果 Blender 未在 PATH 内，先设置 `$env:BLENDER`。
+
+- [实模导出](tray_mesh.py)复用十八道早餐、茶叶蛋与杯装豆浆，为食物与食器烘焙法线、颜色和环境遮蔽。纹理图集只负责青花纹与蛋纹。每个 `.tray` 的原点在底足，直径为一单位，分开记录刚性部分和可轻移的食物。渲染时由同一相机投影食物、盛器和落影。
+- [漆面与拟音](feast_worktop.py)输出青漆桌面和起盘、落盘两段拟音，声音取自项目已有的 `art/audio/foley.wav`。这些与模型都在构建目录生成，不放进源码。
+- 构建后用 `python -B tools/breakfast/test_tray_mesh.py app/build/generated/feast-trays/assets/feast/mesh` 核对 20 份成品的顶点、索引、法线、活动部位和图集。只重建模型可把 Gradle 任务换为 `:app:prepareFeastPlates`。
+
+## 回看 V19 · 生成透明食器
+
+旧原型复用餐单十八道的三维配方，并加入原片茶叶蛋和独立的青花杯豆浆。每份都带着盛器，由 Blender 从 25° 到 37° 每隔 2° 取一个俯角。手机按实际倾角选取相邻投影实时合成入格动作，不用随包携带 Blender 场景或二十份独立影片。
 
 从仓库根目录执行下列命令，输出到一个新目录。只做签墙时不需要 Node.js、Chrome 或图录的 npm 依赖：
 

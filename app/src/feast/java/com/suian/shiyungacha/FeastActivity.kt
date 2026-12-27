@@ -1,16 +1,10 @@
 package com.suian.shiyungacha
 
 import android.app.Activity
-import android.graphics.*
 import android.media.MediaPlayer
 import android.os.Bundle
-import android.os.SystemClock
-import android.util.Log
 import android.view.*
 import android.widget.FrameLayout
-import android.app.AlertDialog
-import kotlin.math.*
-import kotlin.random.Random
 
 /** V19：同一扇实时摄影窗口，上层只绘制菜品、动效和可交互食签。 */
 class FeastActivity : Activity() {
@@ -18,7 +12,7 @@ class FeastActivity : Activity() {
     private lateinit var audio:MediaPlayer
     private lateinit var desk:FeastDesk
     private val prefs by lazy { getSharedPreferences("feast19",MODE_PRIVATE) }
-    private val state = FeastSession()
+    private val state by lazy { FeastSession.forScreening(java.io.File(cacheDir,"feast.seed")) }
     private var resumeSound=false
     private val scene=BoardChoice.MORNING
     override fun onCreate(saved:Bundle?) {
@@ -36,7 +30,7 @@ class FeastActivity : Activity() {
         }
         val windowFrame=FrameLayout(this)
         backdrop=BoardTexture(this,clock,null,PrizePlate(0,0){_,_->},null,null,PathMode.BASE,
-            { f -> if(!desk.ready && f==desk.atRest()) { desk.ready=true; desk.invalidate() } },
+            { f -> if(!desk.sceneFault && !desk.ready && f==desk.atRest()) { desk.ready=true; desk.invalidate() } },
             {}, { desk.sceneFault=true; desk.invalidate() })
         windowFrame.addView(backdrop.target)
         desk=FeastDesk(this,state,backdrop,audio)
@@ -71,6 +65,7 @@ class FeastActivity : Activity() {
     @Deprecated("prototype back navigation")
     override fun onBackPressed() { if(!desk.back()) finish() }
     override fun onDestroy(){
+        desk.release()
         backdrop.release()
         audio.release()
         super.onDestroy()

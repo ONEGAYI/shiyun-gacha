@@ -7,6 +7,15 @@ internal data class Food(val key:String, val title:String)
 internal data class FoodGroup(val label:String, val dishes:List<String>)
 
 internal class FeastSession(private val random:Random = Random.Default) {
+    companion object {
+        /** 仅审片包私有缓存可指定一次随机源；仍由正式抽取与换菜路径配齐整餐。 */
+        fun forScreening(marker:java.io.File):FeastSession {
+            if (!marker.isFile) return FeastSession()
+            val seed=marker.readText().trim().toIntOrNull()
+            check(marker.delete())
+            return if(seed==null) FeastSession() else FeastSession(Random(seed))
+        }
+    }
     val items=listOf(
         Food("shaomai","糯米烧卖"),
         Food("huajuan","葱香花卷"),
