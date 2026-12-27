@@ -26,6 +26,15 @@ import java.io.IOException
 /** 整次编辑共用一份缩略图；勾选、滚动、往返菜品库不再解码。 */
 @Composable
 internal fun rememberDishPreviews(catalog: List<Food>): Map<String, ImageBitmap> {
+    val models = rememberModelPreviews(catalog)
+    return remember(catalog, models) {
+        buildMap { for (food in catalog) models[food.key]?.let { put(food.title, it) } }
+    }
+}
+
+/** 新菜单以模型键查图；旧入口仍按旧协议取得以标题为键的映射。 */
+@Composable
+internal fun rememberModelPreviews(catalog: List<Food>): Map<String, ImageBitmap> {
     if (catalog.isEmpty()) return emptyMap()
     val assets = LocalContext.current.assets
     val images by produceState(emptyMap<String, ImageBitmap>(), assets, catalog) {
@@ -37,7 +46,7 @@ internal fun rememberDishPreviews(catalog: List<Food>): Map<String, ImageBitmap>
                     } catch (_: IOException) {
                         null // 个别缩略图缺失时仍可按菜名选。
                     }
-                    if (bitmap != null) put(food.title, bitmap.asImageBitmap())
+                    if (bitmap != null) put(food.key, bitmap.asImageBitmap())
                 }
             }
         }

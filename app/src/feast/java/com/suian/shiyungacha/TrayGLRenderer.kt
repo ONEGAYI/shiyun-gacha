@@ -1,6 +1,6 @@
 package com.suian.shiyungacha
 
-import android.content.res.AssetManager
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.opengl.GLES30.*
@@ -8,7 +8,7 @@ import android.opengl.GLUtils
 import com.suian.shiyungacha.TrayGLShaders as Shaders
 
 /** 所有资源只属于窗口的独立 EGLContext；销毁上下文一并释放，重接不复用旧名字。 */
-internal class TrayGLRenderer(private val assets: AssetManager) {
+internal class TrayGLRenderer(private val context: Context) {
     private val id = IntArray(1)
     private val scratch = IntArray(1)
     private val target = TrayGLResolve()
@@ -51,11 +51,16 @@ internal class TrayGLRenderer(private val assets: AssetManager) {
 
     fun prepare(key: String) {
         if (loaded(key)) return
-        val title = DishCard.title(key)
-        val model = if (title != null) {
-            card.copy(atlas = atlas(DishCardFace.draw(title)))
+        val face = DishCard.face(key)
+        val model = if (face != null) {
+            val photo = DishPhoto.read(context, face.photo)
+            try {
+                card.copy(atlas = atlas(DishCardFace.draw(face.title, photo)))
+            } finally {
+                photo?.recycle()
+            }
         } else {
-            val bytes = assets.open("feast/mesh/$key.tray").use { it.readBytes() }
+            val bytes = context.assets.open("feast/mesh/$key.tray").use { it.readBytes() }
             val mesh = TrayGLMesh.read(bytes)
             val plain = upload(mesh)
             if (mesh.textureOffset == bytes.size) plain else plain.copy(atlas = atlas(bytes, mesh.textureOffset))
