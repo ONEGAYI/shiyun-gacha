@@ -125,7 +125,7 @@ internal fun ArchiveSheet(home: HomeControl) {
         home.book.oldMenus.forEach { old ->
             val names = home.room?.pending(old.id).orEmpty()
             Text(old.name, style = ink(20))
-            Text(old.dishes.joinToString("、").ifEmpty { "还没加菜" },
+            Text(old.dishes.joinToString("、") { it.name }.ifEmpty { "还没加菜" },
                 Modifier.padding(vertical = 7.dp), style = ink(16, Ochre))
             if (names.isNotEmpty()) {
                 Text("待选 · " + names.joinToString("、"), style = ink(16, Vermilion))
