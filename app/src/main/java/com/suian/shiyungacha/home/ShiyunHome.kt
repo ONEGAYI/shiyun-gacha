@@ -54,6 +54,24 @@ private val roundSaver = listSaver<Round, Any>(
 
 data class MarketFrame(val pools: List<Meal>, val position: Float, val quality: Quality)
 
+/** 首页和被系统直接恢复的食记都先打开存档。读取失败时不创建空档覆盖原文件。 */
+@Composable
+internal fun <T : Any> readFamilyData(owner: Any, label: String, read: () -> T): T? {
+    var reload by remember(owner) { mutableIntStateOf(0) }
+    val data = remember(owner, reload) {
+        try { read() } catch (_: Exception) { null }
+    }
+    if (data == null) {
+        Column(Modifier.fillMaxSize().background(Night).safeDrawingPadding().padding(24.dp),
+            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("暂时无法读取" + label, style = goldText(21), textAlign = TextAlign.Center)
+            Text("已保留原来的数据", Modifier.padding(vertical = 18.dp), style = goldText(17))
+            LacquerButton("重新读取", true) { reload++ }
+        }
+    }
+    return data
+}
+
 @Composable
 fun ShiyunHome(
     stage: @Composable (MarketFrame, Draw?, Boolean, (Long) -> Unit) -> Unit,
@@ -62,17 +80,7 @@ fun ShiyunHome(
     val context = LocalContext.current
     val room = context.applicationContext as? DiningRoom
     val store = remember(context) { HomeStore(context, room) }
-    var reload by remember { mutableIntStateOf(0) }
-    val initial = remember(store, reload) { runCatching { store.open() }.getOrNull() }
-    if (initial == null) {
-        Column(Modifier.fillMaxSize().background(Night).safeDrawingPadding().padding(24.dp),
-            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("暂时无法读取菜单", style = goldText(23))
-            Text("已保留原来的数据", Modifier.padding(vertical = 18.dp), style = goldText(17))
-            LacquerButton("重新读取", true) { reload++ }
-        }
-        return
-    }
+    val initial = readFamilyData(store, "菜单、待选餐或食记", store::open) ?: return
     var round by rememberSaveable(stateSaver = roundSaver) { mutableStateOf(Round()) }
     var latestId by rememberSaveable { mutableLongStateOf(0L) }
     fun draw(menu: MealMenu, quality: Quality, from: Long? = null) {

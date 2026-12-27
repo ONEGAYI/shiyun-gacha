@@ -153,6 +153,8 @@ internal class HomeStore(context: Context, private val dining: DiningRoom?) {
     private val prefs = context.getSharedPreferences("kitchen", Context.MODE_PRIVATE)
 
     fun open(): FamilyLobby {
+        // 即使新菜单已存在，也必须在展示任何入口之前读取待选与食记。
+        dining?.openRecords()
         prefs.getString(HOME, null)?.let { return MenuCodec.decode(it) }
         // 首次空装只预览场景。升级不覆盖旧数据；若待选快照迁移失败则保留整个旧库供重试。
         val source = prefs.getString("menu.v1", null)
