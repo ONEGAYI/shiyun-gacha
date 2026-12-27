@@ -6,6 +6,7 @@ plugins {
 
 def feast = providers.gradleProperty('feast').isPresent()
 def triple = providers.gradleProperty('triptych').isPresent()
+if (feast && !triple) throw new GradleException('请同时使用 -Ptriptych -Pfeast')
 
 android {
     namespace 'com.suian.shiyungacha'
@@ -29,7 +30,7 @@ android {
             manifestPlaceholders = [boardName: feast ? '食运 · 开席' : triple ? '食运 · 天外一筷' : '食运 · 分镜 15']
             debuggable true
         }
-        // 独立性能包，无调试器；不使用正式版身份与签名。
+        // 家庭试演沿用原包名和本机签名，保留升级安装时的菜单。
         probe {
             initWith release
             signingConfig signingConfigs.debug
@@ -45,6 +46,23 @@ android {
     kotlinOptions { jvmTarget = '17' }
     androidResources { noCompress += ['glb','filamat','rg8','rgba','bin','ogg'] }
     sourceSets.main.assets.srcDir(layout.buildDirectory.dir('stage-materials'))
+    // 只借用放映代码，不借用会替换 MainActivity 的审片清单。
+    sourceSets.probe.java.srcDirs('src/animatic/java', 'src/feast/java')
+    sourceSets.testProbe.java.srcDir('src/feastTest/java')
+    if (feast) {
+        sourceSets.animatic.java.srcDir('src/feast/java')
+        sourceSets.testAnimatic.java.srcDir('src/feastTest/java')
+        sourceSets.animatic.manifest.srcFile('src/feast/AndroidManifest.xml')
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType('probe')) { variant ->
+        variant.outputs.each {
+            it.versionCode.set(6)
+            it.versionName.set('0.5.0')
+        }
+    }
 }
 
 apply from: 'art.gradle'
@@ -97,90 +115,99 @@ def specials = ['banquet.mat', 'special.mat']
 def stageSources = fileTree('src/main/materials') { include '**/*.mat'; exclude specials }
 def compileStage = compileMaterials('compileStage', layout.buildDirectory.dir('stage-materials/materials'), stageSources)
 tasks.named('preBuild').configure { dependsOn compileStage }
-if (triple) {
-    def extra = layout.buildDirectory.dir('three-materials')
-    def films = fileTree('src/main/materials') { include specials }
-    def lens = compileMaterials('compileThreeMaterials', extra.map { it.dir('materials') }, films)
-    android.sourceSets.animatic.assets.srcDir(extra)
-    tasks.matching { it.name == 'preAnimaticBuild' }.configureEach { dependsOn lens }
+def extra = layout.buildDirectory.dir('three-materials')
+def films = fileTree('src/main/materials') { include specials }
+def lens = compileMaterials('compileThreeMaterials', extra.map { it.dir('materials') }, films)
+
+// 同一套食器只导出一次。默认从家庭包读 DishMesh，独立开席审片仍从自身读取。
+def host = feast ? 'animatic' : 'probe'
+def compileHost = "compile${host.capitalize()}Kotlin"
+// 与 V19 的七视角资源物理隔离；在旧工作目录增量编译也不打入残留的 140 张贴图。
+def generated = layout.buildDirectory.dir('generated/feast-trays/assets')
+def surfaces = layout.buildDirectory.dir('generated/feast-table/assets')
+def table = tasks.register('prepareFeastTable',Exec) {
+    workingDir rootProject.projectDir
+    inputs.files(rootProject.files('tools/breakfast/feast_worktop.py','tools/art/sound/mix.py','art/audio/foley.wav'))
+    outputs.dir(surfaces)
+    commandLine providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python'), '-B',
+        'tools/breakfast/feast_worktop.py',surfaces.get().asFile
+}
+// 模型直接从菜谱和本变体的 Kotlin 几何导出。仅合并资产时需要，不让编译依赖自己的结果。
+def mesh = tasks.register('prepareFeastPlates') {
+    def source=rootProject.file('tools/breakfast')
+    def actor=layout.buildDirectory.dir('generated/shiyun/assets/stage/acting')
+    def output=generated.map { it.dir('feast/mesh') }
+    def blender=providers.environmentVariable('BLENDER').getOrElse('blender')
+    group = 'art'
+    dependsOn compileHost, 'generateStage'
+    inputs.property('blender',blender)
+    inputs.files(fileTree(source) {
+        include '*.py','WritePlates.java'
+        exclude 'test_*','feast_type.py','feast_worktop.py'
+    }).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(actor.map { it.asFileTree.matching { include 'acting.bin','egg.glb','plate.glb' } })
+    outputs.dir(output)
+    doLast {
+        def kotlin=tasks.named(compileHost).get().destinationDirectory.get().asFile
+        def runtime=configurations["${host}CompileClasspath"].filter { it.name.startsWith('kotlin-stdlib-') }
+        def shapes=new File(temporaryDir,'shapes')
+        def seats=new File(temporaryDir,'seats')
+        project.delete(seats)
+        project.exec {
+            commandLine new File(System.getProperty('java.home'),'bin/java'),'-cp',
+                project.files(kotlin,runtime).asPath,new File(source,'WritePlates.java'),shapes
+        }
+        project.exec {
+            workingDir rootProject.projectDir
+            environment 'PYTHONDONTWRITEBYTECODE','1'
+            environment 'PYTHONUTF8','1'
+            environment 'TEMP',temporaryDir.absolutePath
+            environment 'TMP',temporaryDir.absolutePath
+            commandLine blender, '--background','--factory-startup','--disable-autoexec','-t','8',
+                '--python-exit-code','1','-P',new File(source,'tray_mesh.py'),'--',
+                seats,shapes,actor.get().asFile
+        }
+        def files=fileTree(seats){ include '*.tray' }
+        if (files.files.size()!=20) throw new GradleException('食器实模清单不完整')
+        project.sync { from files; into output }
+    }
+}
+afterEvaluate {
+    def compiled=tasks.named(compileHost)
+    mesh.configure {
+        inputs.files(compiled.map { it.destinationDirectory.get().asFileTree.matching {
+            include '**/DishMesh*.class'
+        } }).withPathSensitivity(PathSensitivity.RELATIVE)
+    }
+}
+def signs = layout.buildDirectory.dir('generated/feast-signs/assets')
+def stampTask = tasks.register('prepareFeastInk', Exec) {
+    workingDir rootProject.projectDir
+    inputs.files(rootProject.file('tools/breakfast/feast_type.py'),rootProject.file('tools/breakfast/recipes.py'))
+    inputs.property('font',providers.environmentVariable('SHIYUN_CALLIGRAPHY').getOrElse('simkai.ttf'))
+    outputs.dir(signs)
+    commandLine providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python'), '-B',
+        'tools/breakfast/feast_type.py', signs.get().asFile
 }
 
-// 交互原型单独安装，复用已校准的晨光摄影与《云上来客》，不修改旧审片入口。
-if (feast) {
-    if (!triple) throw new GradleException('请同时使用 -Ptriptych -Pfeast')
-    // 与 V19 的七视角资源物理隔离；在旧工作目录增量编译也不打入残留的 140 张贴图。
-    def generated = layout.buildDirectory.dir('generated/feast-trays/assets')
-    def surfaces = layout.buildDirectory.dir('generated/feast-table/assets')
-    def table = tasks.register('prepareFeastTable',Exec) {
-        workingDir rootProject.projectDir
-        inputs.files(rootProject.files('tools/breakfast/feast_worktop.py','tools/art/sound/mix.py','art/audio/foley.wav'))
-        outputs.dir(surfaces)
-        commandLine providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python'), '-B',
-            'tools/breakfast/feast_worktop.py',surfaces.get().asFile
+// 变体开关只控制独立审片包。普通分镜和三菜审片都无需准备食器。
+['probe', 'animatic'].each { name ->
+    def assets = android.sourceSets[name].assets
+    def pre = "pre${name.capitalize()}Build"
+    if (name == 'probe' || triple) {
+        assets.srcDir(extra)
+        tasks.matching { it.name == pre }.configureEach { dependsOn lens }
     }
-    android.sourceSets.animatic.assets.srcDir(surfaces)
-    // 模型直接从菜谱和本变体的 Kotlin 几何导出。仅合并资产时需要，不让编译依赖自己的结果。
-    def mesh = tasks.register('prepareFeastPlates') {
-        def source=rootProject.file('tools/breakfast')
-        def actor=layout.buildDirectory.dir('generated/shiyun/assets/stage/acting')
-        def output=generated.map { it.dir('feast/mesh') }
-        def blender=providers.environmentVariable('BLENDER').getOrElse('blender')
-        group = 'art'
-        dependsOn 'compileAnimaticKotlin', 'generateStage'
-        inputs.property('blender',blender)
-        inputs.files(fileTree(source) {
-            include '*.py','WritePlates.java'
-            exclude 'test_*','feast_type.py','feast_worktop.py'
-        }).withPathSensitivity(PathSensitivity.RELATIVE)
-        inputs.files(actor.map { it.asFileTree.matching { include 'acting.bin','egg.glb','plate.glb' } })
-        outputs.dir(output)
-        doLast {
-            def kotlin=tasks.named('compileAnimaticKotlin').get().destinationDirectory.get().asFile
-            def runtime=configurations.animaticCompileClasspath.filter { it.name.startsWith('kotlin-stdlib-') }
-            def shapes=new File(temporaryDir,'shapes')
-            def seats=new File(temporaryDir,'seats')
-            project.delete(seats)
-            project.exec {
-                commandLine new File(System.getProperty('java.home'),'bin/java'),'-cp',
-                    project.files(kotlin,runtime).asPath,new File(source,'WritePlates.java'),shapes
-            }
-            project.exec {
-                workingDir rootProject.projectDir
-                environment 'PYTHONDONTWRITEBYTECODE','1'
-                environment 'PYTHONUTF8','1'
-                environment 'TEMP',temporaryDir.absolutePath
-                environment 'TMP',temporaryDir.absolutePath
-                commandLine blender, '--background','--factory-startup','--disable-autoexec','-t','8',
-                    '--python-exit-code','1','-P',new File(source,'tray_mesh.py'),'--',
-                    seats,shapes,actor.get().asFile
-            }
-            def files=fileTree(seats){ include '*.tray' }
-            if (files.files.size()!=20) throw new GradleException('食器实模清单不完整')
-            project.sync { from files; into output }
-        }
+    if (name == 'probe' || feast) {
+        assets.srcDirs(surfaces, signs, generated)
+        tasks.matching { it.name == pre }.configureEach { dependsOn table, stampTask }
+        tasks.matching { it.name == "merge${name.capitalize()}Assets" }.configureEach { dependsOn mesh }
     }
-    afterEvaluate {
-        def compiled=tasks.named('compileAnimaticKotlin')
-        mesh.configure {
-            inputs.files(compiled.map { it.destinationDirectory.get().asFileTree.matching {
-                include '**/DishMesh*.class'
-            } }).withPathSensitivity(PathSensitivity.RELATIVE)
-        }
-    }
-    tasks.matching { it.name=='mergeAnimaticAssets' }.configureEach { dependsOn mesh }
-    def signs = layout.buildDirectory.dir('generated/feast-signs/assets')
-    def stampTask = tasks.register('prepareFeastInk', Exec) {
-        workingDir rootProject.projectDir
-        inputs.files(rootProject.file('tools/breakfast/feast_type.py'),rootProject.file('tools/breakfast/recipes.py'))
-        inputs.property('font',providers.environmentVariable('SHIYUN_CALLIGRAPHY').getOrElse('simkai.ttf'))
-        outputs.dir(signs)
-        commandLine providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python'), '-B',
-            'tools/breakfast/feast_type.py', signs.get().asFile
-    }
-    android.sourceSets.animatic.assets.srcDir(signs)
-    android.sourceSets.animatic.java.srcDir('src/feast/java')
-    android.sourceSets.animatic.manifest.srcFile('src/feast/AndroidManifest.xml')
-    android.sourceSets.animatic.assets.srcDir(generated)
-    android.sourceSets.testAnimatic.java.srcDir('src/feastTest/java')
-    tasks.matching { it.name == 'preAnimaticBuild' }.configureEach { dependsOn table, stampTask }
 }
+
+// Lint 直接读 probe 的资产源目录，不经过 mergeProbeAssets。不要挂到 preProbeBuild：
+// 食器导出需要先编译 Kotlin，且只跑单测时无需烘焙食器。
+tasks.matching {
+    it.name in ['generateProbeLintVitalReportModel', 'lintVitalAnalyzeProbe',
+                'generateProbeLintReportModel', 'lintAnalyzeProbe']
+}.configureEach { dependsOn mesh }

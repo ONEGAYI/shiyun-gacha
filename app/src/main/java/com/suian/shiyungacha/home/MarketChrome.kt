@@ -2,10 +2,12 @@ package com.suian.shiyungacha
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -13,7 +15,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -21,6 +23,80 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
+
+@Composable
+internal fun MarketTool(symbol: Symbol, label: String, enabled: Boolean, click: () -> Unit) {
+    val gear = symbol == Symbol.Gear
+    val shape = RoundedCornerShape(50)
+    Row(Modifier.height(49.dp).widthIn(min = 49.dp).clip(shape)
+        .background(Color(0xB20A211F))
+        .border(1.dp, Gold.copy(alpha = .34f), shape)
+        .clickable(enabled = enabled, role = Role.Button, onClick = click)
+        .semantics { if (gear) contentDescription = label }
+        .padding(horizontal = if (gear) 0.dp else 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center) {
+        Mark(symbol, Gold, if (gear) 27.dp else 19.dp)
+        if (!gear) {
+            Spacer(Modifier.width(6.dp))
+            Text(label, style = goldText(16), maxLines = 1)
+        }
+    }
+}
+
+@Composable
+internal fun MarketBar(
+    scroll: State<MarketScroll>, lobby: FamilyLobby, settled: Boolean, compact: Boolean,
+    choosePool: () -> Unit, adjust: () -> Unit,
+) {
+    val book = lobby.book
+    val plan = lobby.plan
+    val shape = RoundedCornerShape(18.dp)
+    Row(Modifier.fillMaxWidth().height(if (compact) 52.dp else 60.dp).clip(shape)
+        .background(Color(0xDC0F2927))
+        .border(1.dp, Gold.copy(alpha = .42f), shape),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(if (plan == null) 1f else .66f).fillMaxHeight()
+            .clickable(enabled = settled, role = Role.Button, onClickLabel = "选择奖池", onClick = choosePool)
+            .semantics {
+                contentDescription = book.active.name
+                stateDescription = "第 ${book.page + 1} 个奖池，共 ${book.pools.size} 个"
+                liveRegion = LiveRegionMode.Polite
+            }) {
+            PoolNames(scroll, book.pools)
+        }
+        Box(Modifier.width(1.dp).height(26.dp).background(Gold.copy(alpha = .5f)))
+        Row(Modifier.weight(1f).fillMaxHeight()
+            .clickable(enabled = settled, role = Role.Button, onClick = adjust)
+            .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center) {
+            if (plan == null) {
+                Mark(Symbol.Pen, Gold, 22.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("编辑奖池", style = goldText(19), maxLines = 1)
+            } else {
+                Text("搭配", style = goldText(15).copy(color = Color(0xFFEAC38A)), maxLines = 1)
+                Spacer(Modifier.width(6.dp))
+                // 离开本页时隐去其搭配，等新奖池停稳再显示，不把旧份数挂在邻摊上。
+                Row(Modifier.weight(1f, fill = false).graphicsLayer {
+                    alpha = (1f - 3f * abs(scroll.value.position - book.page)).coerceIn(0f, 1f)
+                }, verticalAlignment = Alignment.CenterVertically) {
+                    val empty = book.active.dishes.isEmpty()
+                    val name = if (empty) "暂无菜品" else plan.choice
+                    Text(name, Modifier.weight(1f, fill = false), style = goldText(18),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!empty && name != plan.drawCount) {
+                        Text("·", Modifier.padding(horizontal = 4.dp), style = goldText(14))
+                        Text(plan.drawCount, style = goldText(16), maxLines = 1)
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
+                Mark(Symbol.Down, Gold, 14.dp)
+            }
+        }
+    }
+}
 
 // 两端的字标原位不动。柱灯到达画面中央时收近、抬高，字底压一层暗金。
 private fun crossing(position: Float): Float {
@@ -98,10 +174,10 @@ internal fun PoolNames(scroll: State<MarketScroll>, pools: List<Pool>) {
     // 用整本菜单定槽宽，邻页名称长短不同也不会挤动箭头。
     val labelSize = remember(pools) { pools.maxOf { it.name.length * poolTypeSize(it.name) }.sp }
     val slot = with(LocalDensity.current) { labelSize.toDp() } + 4.dp
-    Row(Modifier.fillMaxSize().padding(horizontal = 10.dp).clearAndSetSemantics {},
+    Row(Modifier.fillMaxSize().padding(horizontal = 5.dp).clearAndSetSemantics {},
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center) {
-        Box(Modifier.weight(1f, fill = false).width(slot).fillMaxHeight()
+        BoxWithConstraints(Modifier.weight(1f, fill = false).width(slot).fillMaxHeight()
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithCache {
                 // 半程两行中心在 26% / 74%，仅槽口边缘快速渐隐，上沿略暗。
@@ -117,6 +193,10 @@ internal fun PoolNames(scroll: State<MarketScroll>, pools: List<Pool>) {
             }) {
             for (index in maxOf(0, nearest - 1)..minOf(pools.lastIndex, nearest + 1)) {
                 val name = pools[index].name
+                val typeSize = with(LocalDensity.current) {
+                    ((maxWidth - 1.dp) / name.length.coerceAtLeast(1)).toSp().value.toInt()
+                        .coerceIn(15, poolTypeSize(name))
+                }
                 key(index) {
                     Box(Modifier.fillMaxSize().graphicsLayer {
                         val offset = (index - scroll.value.position).coerceIn(-1f, 1f)
@@ -127,14 +207,14 @@ internal fun PoolNames(scroll: State<MarketScroll>, pools: List<Pool>) {
                         scaleX = 1f - .1f * depth
                         alpha = 1f - depth * depth * depth * depth
                     }, contentAlignment = Alignment.Center) {
-                        Text(name, style = goldText(poolTypeSize(name)),
+                        Text(name, style = goldText(typeSize),
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
         }
         // 固定箭头与外层整格热区对齐，不参与滚动。
-        Spacer(Modifier.width(9.dp))
-        Mark(Symbol.Down, Gold, 19.dp)
+        Spacer(Modifier.width(4.dp))
+        Mark(Symbol.Down, Gold, 14.dp)
     }
 }
