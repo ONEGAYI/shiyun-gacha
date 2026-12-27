@@ -63,6 +63,18 @@ class TrayTest(unittest.TestCase):
         v, _ = from_kitchen(k)
         self.assertTrue(((v[:, 11] == 0) == (v[:, 8] == 1)).all())
 
+    def test_dough_light_uses_named_parts_not_tint_or_roughness(self):
+        k = Kitchen()
+        names = ("鲜肉包1", "鲜肉包2", "鲜肉包3", "鲜肉小馄饨", "荷叶薄皮",
+                 "青釉 · 碟", "油润糯米馅", "蛋皮丝", "奶黄包", "鲜肉包酱汁")
+        weights = (.8, .8, .8, 1., 1., -1., -1., -1., -1., -1.)
+        for i, name in enumerate(names):
+            k.box(name, (0, 0, 2*i), (4, 4, 1), "47311f", rough=.12)
+        v, f = from_kitchen(k)
+        self.assertTrue((v[:, 12] == -1.).all())
+        np.testing.assert_array_equal(v[:, 13], np.repeat(weights, 36))
+        self.assertTrue((np.ptp(v[f, 13], axis=1) == 0.).all())
+
     def test_binary_layout(self):
         v = np.arange(42, dtype=">f8").reshape((3, 14))
         f = np.array([[2, 0, 1]], dtype=">i8")
@@ -144,6 +156,22 @@ class Assets(unittest.TestCase):
             else:
                 self.assertEqual(png, 0)
                 self.assertTrue((v[:, 12] < 0).all())
+            # 真实 UV 的纵坐标不是柔光；旧素材和其余菜仍为关闭状态。
+            soft = np.where(v[:, 12] < 0, v[:, 13], -1.)
+            self.assertTrue((np.ptp(soft[f], axis=1) == 0).all())
+            self.assertTrue((soft[v[:, 11] == 0] == -1.).all())
+            if slug == "buns":
+                self.assertTrue((soft[v[:, 11] == 1] == np.float32(.8)).all())
+            elif slug in ("shaomai", "wontons"):
+                skin = "荷叶薄皮" if slug == "shaomai" else "鲜肉小馄饨"
+                k = dish(next(r for r in MENU if r.slug == slug))
+                named = sum(len(p.verts) for p in k.parts if p.name == skin)
+                self.assertGreater(named, 0)
+                self.assertEqual(set(soft), {-1., 1.})
+                self.assertEqual(np.count_nonzero(soft == 1.), named)
+            else:
+                self.assertTrue((soft == -1.).all())
+            print(slug, np.count_nonzero(soft > 0), "soft vertices")
 
 
 if __name__ == "__main__":

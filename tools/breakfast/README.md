@@ -20,7 +20,7 @@
 
 在[交互原型](../../README.md)的独立工作树运行 `.\gradlew.bat --offline -Ptriptych -Pfeast :app:assembleAnimatic`。依赖尚未缓存时去掉 `--offline`。使用下方的 Android、Python 和 Blender 环境，不需要 npm、Chrome 或先跑 V19 棚拍；如果 Blender 未在 PATH 内，先设置 `$env:BLENDER`。
 
-- [实模导出](tray_mesh.py)复用十八道早餐、茶叶蛋与杯装豆浆，为食物与食器烘焙法线、颜色和环境遮蔽。纹理图集只负责青花纹与蛋纹。每个 `.tray` 的原点在底足，直径为一单位，分开记录刚性部分和可轻移的食物。渲染时由同一相机投影食物、盛器和落影。
+- [实模导出](tray_mesh.py)复用十八道早餐、茶叶蛋与杯装豆浆，为食物与食器烘焙法线、颜色和环境遮蔽。纹理图集只负责青花纹与蛋纹。TR01 的 `u < 0` 表示无纹理；这时 `v` 记录[面皮柔光](../../app/src/feast/java/com/suian/shiyungacha/TrayGLShaders.kt)的权重。仅为包子、馄饨皮和烧卖皮标记，其他部件为 `-1`，不按颜色猜材质。每个 `.tray` 的原点在底足，直径为一单位，分开记录刚性部分和可轻移的食物。渲染时由同一相机投影食物、盛器和落影。
 - [漆面与拟音](feast_worktop.py)输出青漆桌面和起盘、落盘两段拟音，声音取自项目已有的 `art/audio/foley.wav`。这些与模型都在构建目录生成，不放进源码。
 - 构建后用 `python -B tools/breakfast/test_tray_mesh.py app/build/generated/feast-trays/assets/feast/mesh` 核对 20 份成品的顶点、索引、法线、活动部位和图集。只重建模型可把 Gradle 任务换为 `:app:prepareFeastPlates`。
 

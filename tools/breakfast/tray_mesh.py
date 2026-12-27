@@ -22,6 +22,12 @@ RIGID = {
     "红油花", "香油花", "芝麻酱底",
 }
 
+# TR01 的 u < 0 表示无贴图，此时 v 存面皮柔光权重；有贴图的青花与茶纹仍用原 UV。
+DOUGH_LIGHT = {
+    "鲜肉包1": .80, "鲜肉包2": .80, "鲜肉包3": .80,
+    "鲜肉小馄饨": 1., "荷叶薄皮": 1.,
+}
+
 
 def _rows(points, rgb, rough, mobile):
     # 位置、法线、sRGB、粗糙度、环境可见度、惯性、UV。
@@ -89,6 +95,7 @@ def from_kitchen(kitchen):
     for part in kitchen.parts:
         mobile = part.name.split("·")[0].strip() not in RIGID
         v = _rows(part.verts, np.asarray(part.colors)/255., part.rough, mobile)
+        v[:, 13] = DOUGH_LIGHT.get(part.name, -1.)
         f = np.asarray(part.faces)
         if not part.smooth:
             v = v[f.ravel()]
