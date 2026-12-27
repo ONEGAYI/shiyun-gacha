@@ -7,4 +7,10 @@
         <item name="android:colorAccent">#C52B14</item>
         <item name="android:windowNoTitle">true</item>
     </style>
+    <style name="FeastChoiceDialog" parent="android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">#942D1C</item>
+        <item name="android:textColorPrimary">#36241B</item>
+        <item name="android:textColorSecondary">#664634</item>
+        <item name="android:colorBackground">#FFF1D8</item>
+    </style>
 </resources>

@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
@@ -33,6 +34,7 @@ internal fun LacquerButton(label: String, compact: Boolean, enabled: Boolean, cl
     val shape = RoundedCornerShape(20.dp)
     BoxWithConstraints(
         Modifier.padding(horizontal = 5.dp).fillMaxWidth().height(if (compact) 59.dp else 70.dp)
+            .alpha(if (enabled) 1f else .65f)
             .shadow(7.dp, shape).clip(shape)
             .background(Brush.verticalGradient(listOf(
                 Color(0xFFCF391D), Color(0xFFAD1F0C), Color(0xFF7F1005))))
@@ -40,7 +42,8 @@ internal fun LacquerButton(label: String, compact: Boolean, enabled: Boolean, cl
             .clickable(enabled = enabled, role = Role.Button, onClick = click),
         contentAlignment = Alignment.Center
     ) {
-        val fontSize = (maxWidth.value * .103f).coerceAtMost(if (compact) 29f else 34f)
+        val scale = if (label.length <= 2) .18f else .103f
+        val fontSize = (maxWidth.value * scale).coerceAtMost(if (compact) 29f else 34f)
         Canvas(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
             val width = size.width * .14f
             fun DrawScope.cloud() {
@@ -67,7 +70,7 @@ internal fun LacquerButton(label: String, compact: Boolean, enabled: Boolean, cl
     }
 }
 
-internal enum class Symbol { Pen, Gear, Again, Down, Close, Sunrise, Sun, Moon, Check, More }
+internal enum class Symbol { Pen, Journal, Gear, Again, Down, Close, Sunrise, Sun, Moon, Check, More }
 
 @Composable
 internal fun Mark(symbol: Symbol, tint: Color, side: Dp) {
@@ -86,6 +89,15 @@ internal fun Mark(symbol: Symbol, tint: Color, side: Dp) {
                         lineTo(10f, 28f); close()
                     }
                     line(20f, 6f, 26f, 12f); line(4f, 22f, 10f, 28f)
+                }
+                Symbol.Journal -> {
+                    path {
+                        moveTo(8f, 3f); lineTo(27f, 3f); lineTo(27f, 29f)
+                        lineTo(8f, 29f); quadraticTo(5f, 29f, 5f, 26f)
+                        lineTo(5f, 6f); quadraticTo(5f, 3f, 8f, 3f)
+                    }
+                    line(10f, 4f, 10f, 28f)
+                    line(15f, 9f, 22f, 9f); line(15f, 14f, 20f, 14f)
                 }
                 Symbol.Gear -> {
                     drawCircle(tint, 4.5f, c, style = pen)

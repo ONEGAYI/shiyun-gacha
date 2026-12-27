@@ -23,6 +23,8 @@ internal class TrayGLRenderer(private val assets: AssetManager) {
     private val dishPose = Transform(dish)
     private val shadowPose = Transform(shadow)
     private val cache = HashMap<String, Model>()
+    // 同一窗口内的折签共用瓷碟、签架、落影。只在第一道无模型菜品预热时创建。
+    private val card by lazy(LazyThreadSafetyMode.NONE) { upload(DishCardMesh.build()) }
 
     init {
         glGenFramebuffers(1, scratch, 0)
@@ -43,14 +45,27 @@ internal class TrayGLRenderer(private val assets: AssetManager) {
         }
     }
 
-    private class Model(val vao: Int, val count: Int, val footprint: Int, val atlas: Int)
+    private data class Model(val vao: Int, val count: Int, val footprint: Int, val atlas: Int = 0)
 
     fun loaded(key: String) = key in cache
 
     fun prepare(key: String) {
         if (loaded(key)) return
-        val bytes = assets.open("feast/mesh/$key.tray").use { it.readBytes() }
-        val mesh = TrayGLMesh.read(bytes)
+        val title = DishCard.title(key)
+        val model = if (title != null) {
+            card.copy(atlas = atlas(DishCardFace.draw(title)))
+        } else {
+            val bytes = assets.open("feast/mesh/$key.tray").use { it.readBytes() }
+            val mesh = TrayGLMesh.read(bytes)
+            val plain = upload(mesh)
+            if (mesh.textureOffset == bytes.size) plain else plain.copy(atlas = atlas(bytes, mesh.textureOffset))
+        }
+        val error = glGetError()
+        check(error == GL_NO_ERROR) { "上传 $key 失败：GL 0x${error.toString(16)}" }
+        cache[key] = model
+    }
+
+    private fun upload(mesh: TrayGLMesh): Model {
         glGenVertexArrays(1, id, 0)
         val vao = id[0]
         glBindVertexArray(vao)
@@ -70,10 +85,7 @@ internal class TrayGLRenderer(private val assets: AssetManager) {
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, mesh.indices.remaining(), mesh.indices, GL_STATIC_DRAW)
         val footprint = footprint(mesh.indexCount)
         glBindVertexArray(0)
-        val atlas = if (mesh.textureOffset == bytes.size) 0 else atlas(bytes, mesh.textureOffset)
-        val error = glGetError()
-        check(error == GL_NO_ERROR) { "上传 $key 失败：GL 0x${error.toString(16)}" }
-        cache[key] = Model(vao, mesh.indexCount, footprint, atlas)
+        return Model(vao, mesh.indexCount, footprint)
     }
 
     private fun texture(): Int {
@@ -91,7 +103,10 @@ internal class TrayGLRenderer(private val assets: AssetManager) {
             inPreferredConfig = Bitmap.Config.ARGB_8888
             inPremultiplied = false
         }
-        val image = checkNotNull(BitmapFactory.decodeByteArray(bytes, offset, bytes.size - offset, options))
+        return atlas(checkNotNull(BitmapFactory.decodeByteArray(bytes, offset, bytes.size - offset, options)))
+    }
+
+    private fun atlas(image: Bitmap): Int {
         try {
             val name = texture()
             // Bitmap 首行为 PNG 顶边；TR01 以此行作 v=0，不额外翻转。

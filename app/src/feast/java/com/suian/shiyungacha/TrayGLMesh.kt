@@ -3,9 +3,9 @@ package com.suian.shiyungacha
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** TR01 的两个视图与 PNG 共享一次资源读取；上传到 GPU 后不保留 CPU 副本。 */
-internal class TrayGLMesh private constructor(
-    val vertices: ByteBuffer, val indices: ByteBuffer, val textureOffset: Int
+/** 共用 TR01 顶点布局。文件网格的两个视图与 PNG 共享一次读取；现做的食签另配字面。 */
+internal class TrayGLMesh(
+    val vertices: ByteBuffer, val indices: ByteBuffer, val textureOffset: Int = 0
 ) {
     val indexCount = indices.remaining() / 4
 
