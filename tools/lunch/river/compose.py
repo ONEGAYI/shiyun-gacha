@@ -3,6 +3,7 @@ from pathlib import Path
 import os
 import sys
 import argparse
+import wave
 import subprocess
 
 for library in ('OPENBLAS_NUM_THREADS','NUMBA_NUM_THREADS','OMP_NUM_THREADS','MKL_NUM_THREADS'):
@@ -101,7 +102,7 @@ def ornaments(out):
 
 
 def track(shot):
-    # 本片没有加音乐。室内音是原项目的瓷器实录，峡口环境由相同气泡与风场塑形。
+    # 单独保留原拟音母线。室内音是原项目的瓷器实录，峡口环境由相同气泡与风场塑形。
     m=_Mix(DURATION,2201)
     _shore(m,6.2)
     room=m.bus.copy()
@@ -324,13 +325,43 @@ def frame(work,shot,i,studio):
     return ink
 
 
+def score():
+    """定稿的原始器乐录音，与 576 帧画面同长；不裁切或拉伸乐句。"""
+    with wave.open(str(BASE.parents[2]/'art/audio/river-light.wav'),'rb') as wav:
+        size=round(RATE*DURATION)
+        if (wav.getframerate(),wav.getnchannels(),wav.getsampwidth(),wav.getnframes())!=(RATE,2,2,size):
+            raise ValueError('午餐配乐需要等长 48 kHz、16 位双声道 PCM')
+        return np.frombuffer(wav.readframes(size),'<i2').reshape(size,2).astype('f')/32768.
+
+
+def mixdown(shot):
+    fx=track(shot)
+    if shot!='A':
+        return fx
+    # 笛子从釉面延续到实桌，瓷碰、归匙、漆盘停稳和落印时给近景拟音让位。
+    # 每行是时间（秒）、器乐与拟音相对于各自母带的 dB。
+    marks=np.array([
+        [0,1.6,-4], [.57,1.6,-4], [.72,-2.,-1.5], [.82,-2.,-1.5],
+        [1.18,1.8,-4.5], [3.48,1.5,-4.5], [3.92,1.5,-6.2],
+        [4.42,2.,-5.4], [4.65,-1.,-1.7], [4.77,-1.,-1.7],
+        [5.16,2.,-4.8], [6.48,2.7,-4.8], [6.81,-1.,-1.6], [6.94,-1.,-1.6],
+        [7.25,2.7,-4.5], [7.51,-1.,-1.7], [7.60,-1.,-1.7], [7.94,3.,-4.5]
+    ])
+    t=np.arange(len(fx))/RATE
+    def gain(db):
+        return np.power(10.,np.interp(t,marks[:,0],db)/20).astype('f')[:,None]
+    mix=score()*gain(marks[:,1])+fx*gain(marks[:,2])
+    mix[-1440:]*=np.linspace(1,0,1440)[:,None]**2
+    return mix
+
+
 def finish(work,shot):
     studio=Studio()
     folder=work/'delivery'
     folder.mkdir(parents=True,exist_ok=True)
     cut=CUTS[shot]
     encode(shot,folder,cut,lambda i:frame(work,shot,i,studio))
-    mux(shot,folder,cut,track(shot))
+    mux(shot,folder,cut,mixdown(shot))
 
 
 def render(exe,script,params):
@@ -342,11 +373,14 @@ def render(exe,script,params):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('work',type=Path)
-    p.add_argument('--step',choices=('all','prepare','film','model','finish'),default='all')
+    p.add_argument('--step',choices=('all','prepare','film','model','finish','music'),default='all')
     p.add_argument('--blender',default=os.environ.get('BLENDER','blender'))
     p.add_argument('--samples',type=int,default=28)
     opts=p.parse_args()
     work=opts.work.resolve()
+    if opts.step=='music':
+        mux('A',work/'delivery',CUTS['A'],mixdown('A'))
+        return
     atlas=work/'atlas'
     atlas.mkdir(parents=True,exist_ok=True)
     if opts.step in ('prepare','all'):
