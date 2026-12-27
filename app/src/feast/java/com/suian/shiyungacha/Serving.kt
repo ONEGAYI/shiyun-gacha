@@ -2,7 +2,7 @@ package com.suian.shiyungacha
 
 /** 所有画层共用同一份餐位快照。openingMs 为空即停在桌上：恢复、跳过和正常落定完全相同。 */
 internal class Serving(
-    wall: List<String>, height: Float, openingMs: Float?, userScroll: Float,
+    lens: BasketLens, wall: List<String>, height: Float, openingMs: Float?, userScroll: Float,
     swap: Int = -1, old: String = "", exchangeMs: Float = 0f
 ) {
     data class Place(
@@ -32,7 +32,10 @@ internal class Serving(
             val pose=when {
                 leaving -> checkNotNull(outgoing)
                 i==swap -> TableService.exchange(exchangeMs,false,x,y,w,height)
-                else -> TableService.serve(t,i,n,x,y,w,height)
+                else -> {
+                    val hand=TableService.serve(t,i,n,x,y,w,height)
+                    if(i==0 && openingMs!=null) lens.carry(t,height,hand) else hand
+                }
             }
             val item=if(pose.opacity>0f) TrayItem(if(leaving) old else wall[i],pose) else null
             visible.add(Place(i,seat,item,!leaving && (i==swap || openingMs!=null)))

@@ -33,7 +33,8 @@ class FeastActivity : Activity() {
             { f -> if(!desk.sceneFault && !desk.ready && f==desk.atRest()) { desk.ready=true; desk.invalidate() } },
             {}, { desk.sceneFault=true; desk.invalidate() })
         windowFrame.addView(backdrop.target)
-        desk=FeastDesk(this,state,backdrop,audio)
+        val rail=assets.open("stage/acting/acting.bin").use { Rail(it.readBytes(),240,471,Rail.ACTING) }
+        desk=FeastDesk(this,state,backdrop,audio,BasketLens(clock,rail))
         windowFrame.addView(desk)
         setContentView(windowFrame)
         backdrop.seek(desk.atRest())

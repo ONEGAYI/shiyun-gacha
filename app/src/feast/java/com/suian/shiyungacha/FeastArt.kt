@@ -325,7 +325,7 @@ internal class FeastArt(private val context:Context){
         val n=state.wall.size
         if(n==0)return
         tabletop(a)
-        val shot=Serving(state.wall,h,if(opening)ms else null,desk.scroll,
+        val shot=Serving(desk.lens,state.wall,h,if(opening)ms else null,desk.scroll,
             desk.swapIndex,desk.oldPlate,(now-desk.swapAt).toFloat())
         val limit=shot.layout.limit
         desk.limit=limit

@@ -11,7 +11,8 @@ internal class TrayGLCamera {
 
     fun set(p: TrayPose, height: Float) {
         // 两列稍有侧视差。同一机位的桌面只跟随盘子转向，不跟随它倾覆。
-        val side = ((p.x - 180f) / 18f).coerceIn(-12f, 12f)
+        val local = 1f - p.sceneWeight
+        val side = ((p.x - 180f) / 18f).coerceIn(-12f, 12f) * local
         eye.fill(0f)
         eye[0] = 1f
         eye[4] = 1f
@@ -29,9 +30,10 @@ internal class TrayGLCamera {
         val x = p.x / 180f - 1f
         val y = 1f - 2f * p.y / height
         clip[0] = p.width * d / 180f
-        clip[5] = 2f * p.width * d / height
-        clip[8] = -x
-        clip[9] = -y
+        // 笼内必须对齐 720×1600 背景的整幅投影和纵横比，不能以每只盘为透视中心。
+        clip[5] = 2f * p.width * d * (local / height + p.sceneWeight / 800f)
+        clip[8] = -x * local
+        clip[9] = -y * local
         clip[10] = 1f - d // 盘和食物在盘底半径 1 以内，近裁面 z = 1。
         clip[11] = -1f
         clip[12] = x * d
