@@ -51,7 +51,8 @@ class MarketScrollTest {
     }
 
     @Test fun directChoicePassesThroughNeighborsEvenWithRepeatedScenes() {
-        val book = MenuBook().save(3, Pool(Meal.DINNER, "夜宵", listOf("香菇粥")))
+        val existing = MenuBook.decode("0\tAUTO\nBREAKFAST\t早餐\nLUNCH\t午餐\nDINNER\t晚餐")
+        val book = existing.save(existing.pools.size, Pool(Meal.DINNER, "夜宵", listOf("香菇粥")))
         val move = MarketScroll(0).select(book.page)
         assertEquals(0f, move.position, 0f)
         val samples = (0..100).map { move.at(it / 100f).position }
@@ -94,11 +95,14 @@ class MarketScrollTest {
     }
 
     @Test fun staleResultCannotDismissANewDrawOrCancelPlayback() {
-        val first = Round().start(MenuBook(), null, 1)
+        val book = MenuBook().save(0, Pool(Meal.BREAKFAST, "早点", listOf("烧卖")))
+        val first = Round().start(book, null, 1)
+        assertTrue(first.playing)
         assertEquals(first, first.dismiss(1))
         val revealed = first.finish(1)
         assertEquals(Round(), revealed.dismiss(1))
-        val next = revealed.start(MenuBook(), 1, 2).finish(2)
+        val next = revealed.start(book, 1, 2).finish(2)
+        assertEquals(2L, next.draw!!.id)
         assertEquals(next, next.dismiss(1))
     }
 }

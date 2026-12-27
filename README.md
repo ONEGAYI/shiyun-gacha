@@ -1,22 +1,23 @@
 # 食运降临 · Shiyun Gacha
 
-给家人用的手机抽签器。左右滑到早餐、午餐或晚餐，点「今天吃什么」，让一道普通的菜享受五星登场的待遇。
+给家人用的手机抽签器。先把平时吃得到的菜放进自己的奖池，再点「今天吃什么」，让一道普通的菜享受五星登场的待遇。
 
-## 一次安装，从三餐选到食记 · 家庭版 0.5.0
+## 一次安装，从三餐选到食记 · 家庭版 0.6.0
 
 双击 [build.cmd](build.cmd) 后，把 `app/build/outputs/apk/probe/app-probe.apk` 传到 Android 手机安装「食运降临」。也可在工程根目录运行 `.\build.cmd --offline`（需有构建依赖缓存）。手机不用配置代理或登录，断网也能改菜单、开席和查食记。
 
-1. 左右滑动换摊，或点奖池名选择、新建奖池。点「编辑奖池」添加菜品并保存。不同奖池可以用同一个场景，菜单和搭配各自保存。
-2. 点搭配，选预设或用加减键指定每一类的份数。新装从早餐「日常」开始，主食、点心、饮品各一份。点「今天吃什么」，一次开完这一餐。早餐用《云上来客》和出笼跟镜；午餐、晚餐直接端盘。20 道早餐有专属模型，其余用三维瓷碟托着菜名签。
-3. 「跳过动画」直接到当前食签墙。「换一道」只换原格，只有一种可选时置灰。「整餐重抽」不重复长前奏。默认尽量不重复，缺额时先征得同意。
-4. 点「就吃这个」才会记下这一餐。暂时不想定，返回时选「留到稍后」，下次到这个奖池点「继续选餐」。明确放弃不会写食记。
-5. 点首页的「食记」。有记录的日期会标出餐数，月历下方按日列出菜名概要。左右滑或点两侧月份翻月，点日期或概要查看当天每一餐的时间、奖池、菜名、分类和份数。点「月历」回到刚才的月份，右上角「食单」仍可浏览当前奖池。
+1. 左右滑到早餐、午餐或晚餐，点「新建奖池」。三餐是可预览的场景，第一次打开还没有奖池。可以沿用场景名，也能改名。以后点奖池名可切换或再建一个，同一场景可以有多个奖池。
+2. 点「从菜品库选」，勾上想吃的几道，点「加入所选」。例如只选鲜肉包和豆浆，也能点「手写菜名」加上自家的菜。点「保存奖池」才会生效。20 道建好模型的早餐供选用，其余用瓷碟托着菜名签。食物的模型和摆盘不决定抽取机会。
+3. 点「搭配」选份数，再点「今天吃什么」。只从当前池中已保存的菜抽取。早餐用《云上来客》和出笼跟镜；午餐、晚餐直接端盘。奖池清空后会提示「添加菜品」，不会自动补回示例。
+4. 「跳过动画」直接到当前食签墙。「换一道」只换原格，只有一种可选时置灰。「整餐重抽」不重复长前奏。默认尽量不重复，缺额时先征得同意。
+5. 点「就吃这个」才会记下这一餐。暂时不想定，返回时选「留到稍后」，下次到这个奖池点「继续选餐」。明确放弃不会写食记。
+6. 点首页的「食记」。有记录的日期会标出餐数，月历下方按日列出菜名概要。左右滑或点两侧月份翻月，点日期或概要查看当天每一餐的时间、奖池、菜名、分类和份数。点「月历」回到刚才的月份，当前奖池已确认且有菜时，点「食单」能查看池内的菜。
 
 [食记月历](app/src/feast/java/com/suian/shiyungacha/JournalCalendar.kt)按手机当前时区归日。它只读[已确认的本机快照](app/src/feast/java/com/suian/shiyungacha/JournalIndex.kt)，不根据今天的菜单重建过去的一餐。
 
-**升级**：沿用家庭包 `com.suian.shiyungacha.probe` 和本机测试签名。直接覆盖安装，旧奖池、当前页和画质保留，旧菜在「未分类」，不会自动混入示例。要试完整早餐，点奖池名 →「＋ 添加早餐示例」，会另开「早市二十味」，保留自己的奖池。不要卸载或清除数据。独立审片包不是升级入口，原型的私有食记不自动迁移。
+**升级**：沿用家庭包 `com.suian.shiyungacha.probe` 和本机测试签名。通过覆盖安装保留已保存的奖池、当前页、画质、待选餐和食记。旧试演版的菜仍归「未分类」。旧版曾自动填菜：如果某个奖池仍与原出厂清单完全一致，点「确认奖池」，按需要编辑后点「保存奖池」即可。只查看或取消不会确认。若旧预设里还有待选餐，可以先吃这份、留到稍后或放弃；要换菜或重抽，请先结束这餐、确认奖池。不要卸载或清除数据。独立审片包不是升级入口，原型的私有食记不自动迁移。
 
-[家庭入口](app/src/main/java/com/suian/shiyungacha/home/FamilyLobby.kt) → [奖池搭配与待选餐](app/src/feast/java/com/suian/shiyungacha/FamilyMeals.kt) → [开席和食签墙](app/src/feast/java/com/suian/shiyungacha/FeastDesk.kt)。目前可调整预设份数；自建分类和预设、照片签面、更多重复策略、近期降权与食记更正仍是[玩法设计](CONTEXT.md)。
+[选菜与多选草稿](app/src/main/java/com/suian/shiyungacha/home/DishPicker.kt) · [家庭入口](app/src/main/java/com/suian/shiyungacha/home/FamilyLobby.kt) → [奖池搭配与待选餐](app/src/feast/java/com/suian/shiyungacha/FamilyMeals.kt) → [开席和食签墙](app/src/feast/java/com/suian/shiyungacha/FeastDesk.kt)。目前可调整预设份数；自建分类和预设、照片签面、更多重复策略、近期降权与食记更正仍是[玩法设计](CONTEXT.md)。
 
 ## 独立审片 · 出笼跟镜 V19.2
 
@@ -129,6 +130,6 @@ Windows 下在项目根目录双击 **build.cmd**，或在终端执行：
 
 - **制作原件**：[场景和相机校准](art/scene/)、[街景原画](art/illustrations/)、[握筷原画](art/celestial/hand.png)、[摊位配方](art/market/stalls.json)与[配乐和拟音原件](art/audio/)。这些输入保留在 Git 中。
 - **代码**：[Android](app/src/main/java/)、[着色器](app/src/main/materials/)、[美术生成器](tools/art/ART_DIRECTION.md)。[构建任务](app/art.gradle)分组跟踪输入，改菜名或 Kotlin 不重新烘焙竹笼。
-- **生成物**：分镜轨道、时钟副本和工作混音在 `app/build/generated/animatic/`。家庭版与三菜审片共用 `app/build/generated/three/` 和 `app/build/three-materials/`。`app/build/generated/shiyun/` 下的 `assets/stage/` 和 `res/` 是运行资源，包括从母带混出的 `res/raw/plunge.ogg`；`app/build/stage-materials/` 存放编译好的材质。它们和家庭版的 `app/build/generated/feast-*/`、APK、日志、预览、模拟器都不进 Git。
+- **生成物**：分镜轨道、时钟副本和工作混音在 `app/build/generated/animatic/`。家庭版与三菜审片共用 `app/build/generated/three/` 和 `app/build/three-materials/`。`app/build/generated/shiyun/` 下的 `assets/stage/` 和 `res/` 是运行资源，包括从母带混出的 `res/raw/plunge.ogg`；`app/build/stage-materials/` 存放编译好的材质。它们和家庭版的 `app/build/generated/feast-*/`（包括从三维食器网格[生成的目录小图](tools/breakfast/catalog_stills.py)）、APK、日志、预览、模拟器都不进 Git。
 
 [原轨与手机镜头取舍](docs/adr/0002-locked-optics.md) · [资产构建边界](docs/adr/0003-source-assets.md) · [领域用语](CONTEXT.md) · [协作约定](AGENTS.md)

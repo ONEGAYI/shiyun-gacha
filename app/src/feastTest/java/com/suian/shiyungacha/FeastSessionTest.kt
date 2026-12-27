@@ -5,12 +5,15 @@ import org.junit.Test
 import kotlin.random.Random
 
 class FeastSessionTest {
+    private fun screening(seed: Int) = FeastSession(FamilyMeals.screening, Random(seed))
+
     @Test fun theOriginalRecordingCanBeComparedWithoutReplacingItsDraws() {
         val f=java.io.File.createTempFile("service","shot")
         try {
             f.writeText("46488946")
             val meal=FeastSession.forScreening(f)
             assertFalse(f.exists())
+            assertEquals(FamilyMeals.catalog, FeastSession.forScreening(f).items)
             meal.select(1)
             meal.adjust(0,1)
             assertTrue(meal.open(false))
@@ -25,8 +28,10 @@ class FeastSessionTest {
     }
 
     @Test fun onePlacePerPortionAndAllTwentyAppearInMenus() {
-        val state=FeastSession(Random(8))
+        val state=screening(8)
+        assertEquals(FamilyMeals.catalog, state.items)
         assertEquals(20, state.items.map { it.key }.distinct().size)
+        assertEquals(20, state.items.map { it.title }.distinct().size)
         assertEquals(state.items.map { it.key }.toSet(),state.groups.flatMap { it.dishes }.toSet())
         state.select(0)
         assertEquals(1,state.size)
@@ -41,7 +46,7 @@ class FeastSessionTest {
     }
 
     @Test fun openingAlreadyCommitsTheWholeWallNeverTheJournal() {
-        val s=FeastSession(Random(42))
+        val s=screening(42)
         s.select(1)
         assertTrue(s.open(false))
         val first=s.wall.toList()
@@ -50,7 +55,7 @@ class FeastSessionTest {
         assertNotEquals(first[0],s.wall[0])
         assertEquals(first.drop(1),s.wall.drop(1))
         val pending=s.pack()
-        val t=FeastSession(Random(2))
+        val t=screening(2)
         t.restore(pending)
         assertEquals(s.wall,t.wall)
         assertEquals(s.counts.toList(),t.counts.toList())
@@ -63,7 +68,7 @@ class FeastSessionTest {
     }
 
     @Test fun manyPlatesRequirePermissionAndNoEmptyGrid() {
-        val s=FeastSession(Random(9))
+        val s=screening(9)
         s.select(0)
         repeat(23){s.adjust(0,1)}
         assertFalse(s.open(false))

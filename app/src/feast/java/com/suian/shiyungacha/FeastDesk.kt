@@ -183,7 +183,10 @@ internal class FeastDesk(
             val history=host.journal()
             book=ComposeView(host).apply {
                 setContent {
-                    JournalCalendar(history, host.integrated, onBack={ back() }, onMenu={ panel(Page.MENU) })
+                    JournalCalendar(history, onBack={ back() },
+                        onMenu=if (host.integrated && state.items.isNotEmpty()) {
+                            { panel(Page.MENU) }
+                        } else null)
                 }
             }
             addView(book,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))

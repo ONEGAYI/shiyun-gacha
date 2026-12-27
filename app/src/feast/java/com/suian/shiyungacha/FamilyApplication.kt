@@ -14,14 +14,12 @@ internal class FamilyApplication : Application(), FamilyDining {
         super.onCreate()
         if (!kitchen.contains("family.legacyCount")) {
             val old = kitchen.getString("menu.v1", null)
-            val editor = kitchen.edit()
-            if (old == null) editor.putString("menu.v1", initialBook().encode())
-            editor.putInt("family.legacyCount", if (old == null) 0 else MenuBook.decode(old).pools.size)
-            editor.apply()
+            val count = if (old == null) 0 else MenuBook.decode(old).pools.size
+            kitchen.edit().putInt("family.legacyCount", count).apply()
         }
     }
 
-    override fun initialBook() = FamilyMeals.initialBook()
+    override val catalog get() = FamilyMeals.catalog
     private fun legacy(page: Int) = page < kitchen.getInt("family.legacyCount", 0)
     private fun planKey(page: Int) = "plan.$page"
 
@@ -30,12 +28,13 @@ internal class FamilyApplication : Application(), FamilyDining {
 
     fun book(page: Int): MenuBook {
         val saved = MenuBook.decode(kitchen.getString("menu.v1", null))
-        return if (page in saved.pools.indices) saved.copy(page = page) else saved
+        return if (page in saved.pages.indices) saved.copy(page = page) else saved
     }
 
     override fun plan(book: MenuBook) = order(book).second.plan()
 
     override fun savePlan(book: MenuBook, selected: Int, counts: List<Int>) {
+        if (book.active.dishes.isEmpty()) return
         val state = order(book).second
         if (state.wall.isNotEmpty()) return
         state.configure(selected, counts)
@@ -49,7 +48,8 @@ internal class FamilyApplication : Application(), FamilyDining {
         // 分类有变化时不能按旧列号套份数；换页、改池名、调画质不重置搭配。
         val old = FamilyMeals.session(before.copy(page = after.page), legacy(after.page))
         val next = FamilyMeals.session(after, legacy(after.page))
-        if (old.plan().groups != next.plan().groups || old.presets != next.presets)
+        if (old.items.isEmpty() || next.items.isEmpty() ||
+            old.plan().groups != next.plan().groups || old.presets != next.presets)
             orders.edit().remove(planKey(after.page)).apply()
     }
 
