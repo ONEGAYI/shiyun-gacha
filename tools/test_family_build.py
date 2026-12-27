@@ -12,6 +12,7 @@ WRAPPER = ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
 PACKAGE = "com.suian.shiyungacha.probe"
 THREE = {"prepareThreeTakes", "compileThreeMaterials"}
 FEAST = {"prepareFeastTable", "prepareFeastPlates", "prepareFeastInk"}
+LUNCH = {"prepareLunch" + key for key in ("Canal", "Room", "Sound", "Camera")}
 
 # 读取 AGP 实际配置；仅看 APK 的任务名无法发现挂错 Manifest、资源目录或测试源集。
 INSPECT = """
@@ -85,11 +86,16 @@ class FamilyBuild(unittest.TestCase):
         self.assertEqual(PACKAGE, model["id"])
         self.assertEqual("debug", model["signing"])
         self.assertFalse(model["debuggable"])
-        self.assertGreater(model["code"], 5)
+        self.assertGreaterEqual(model["code"], 8)
         self.assertEqual("src/probe/AndroidManifest.xml", model["manifest"])
         self.assertIn("src/animatic/java", model["java"])
         self.assertNotIn("compileAnimaticKotlin", model["tasks"])
         self.assert_feast(model, "Probe")
+        for part in ("canal", "room", "sound", "camera"):
+            self.assertIn(f"build/generated/lunch-{part}/assets", model["assets"])
+        self.assertTrue((LUNCH | {"prepareFeastCatalog"}).issubset(model["tasks"]))
+        for name in LUNCH:
+            self.assertLess(model["tasks"].index(name), model["tasks"].index("mergeProbeAssets"))
         self.assertNotIn("testProbeUnitTest", model["plateConsumers"])
         self.assertIn("generateProbeLintVitalReportModel", model["plateConsumers"])
         self.assertIn("lintVitalAnalyzeProbe", model["plateConsumers"])
@@ -100,6 +106,9 @@ class FamilyBuild(unittest.TestCase):
         self.assertEqual("src/feast/AndroidManifest.xml", model["manifest"])
         self.assertNotIn("compileProbeKotlin", model["tasks"])
         self.assert_feast(model, "Animatic")
+        self.assertNotIn("prepareFeastCatalog", model["tasks"])
+        self.assertFalse(any("lunch-" in folder for folder in model["assets"]))
+        self.assertTrue((LUNCH - {"prepareLunchCamera"}).isdisjoint(model["tasks"]))
 
     def test_screenings_do_not_package_feast(self):
         for flags, suffix in [((), ".animatic"), (("-Ptriptych",), ".animatic.trio")]:
@@ -110,7 +119,7 @@ class FamilyBuild(unittest.TestCase):
                 self.assertNotIn("src/feast/java", model["java"])
                 self.assertNotIn("src/feastTest/java", model["tests"])
                 self.assertFalse(any("feast-" in path for path in model["assets"]))
-                self.assertTrue(FEAST.isdisjoint(model["tasks"]))
+                self.assertTrue((FEAST | LUNCH).isdisjoint(model["tasks"]))
                 self.assertEqual(THREE if flags else set(), THREE.intersection(model["tasks"]))
 
 
