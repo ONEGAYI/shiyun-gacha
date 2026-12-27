@@ -121,7 +121,7 @@ internal class TraySurface(context: Context, private val fail: (String) -> Unit)
                 val output = TrayGLWindow(surface)
                 window = output
                 output.open()
-                renderer = TrayGLRenderer(context.assets)
+                renderer = TrayGLRenderer(context.applicationContext)
             }
         }
     }
