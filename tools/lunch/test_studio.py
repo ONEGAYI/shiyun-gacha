@@ -15,6 +15,14 @@ class PublicCamera(unittest.TestCase):
         self.scene.spoon(no,417,910)
         self.assertTrue(np.array_equal(np.array(base),np.array(no)))
 
+    def test_spoon_takes_all_of_the_island_without_the_flowers(self):
+        from studio import MARKET, lunch_meshes, unpack
+        v, _, _, _ = unpack(MARKET/'atlunch.glb')
+        self.assertEqual(len(self.scene.scoop[0]),len(v)-2*8*17-2*8*15)
+        self.assertEqual(lunch_meshes(272+13*105+240),(272,272+13*105))
+        # 两个物件来自同一张釉色图集。分岛不再反复解析、解压大贴图。
+        self.assertIs(self.scene.chop[3],self.scene.scoop[3])
+
     def test_hero_is_repeatable_across_seeks(self):
         im=self.scene.final(.9)
         self.assertEqual(self.scene.final(2.15).size,im.size)
