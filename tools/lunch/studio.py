@@ -3,6 +3,7 @@ import math
 import os
 import struct
 import sys
+from typing import NamedTuple
 from pathlib import Path
 
 import cv2
@@ -147,6 +148,16 @@ def spark(im,x,y,s,alpha):
     d.ellipse((x-.14*s,y-.14*s,x+.14*s,y+.14*s),fill=(255,255,240,int(alpha*255)))
 
 
+class Placement(NamedTuple):
+    x: float
+    y: float
+    width: float
+    lift: float
+    pitch: float
+    yaw: float
+    roll: float
+
+
 class Studio:
     def __init__(self):
         self.noon=model(MARKET/'noon.glb')
@@ -285,6 +296,80 @@ class Studio:
         v=v.filter(ImageFilter.GaussianBlur(7)).resize((W,H))
         im.paste((251,252,232),(0,0,W,H),v)
 
+    @staticmethod
+    def serve_pose(t):
+        """碗中心是足圈中心；盘与影共用世界落点，惯性只作用于接触后的回摆。"""
+        approach = min(1., max(0., (t-5.90)/(6.70-5.90)))
+        arc = 1.-(1.-approach)**2.12
+        settle = max(0., t-6.70)
+        rebound = math.sin(33*settle)*math.exp(-13*settle)
+        drift = math.sin(17*settle)*math.exp(-8*settle)
+        rise = smooth(6.9, 8.35, t)
+        x = 835-565*arc-18*drift+18*math.sin(rise*math.pi)
+        y = 753+75*arc-54*rise
+        lift = 124*(1-approach**2.3)+15*max(0.,rebound)
+        width = 330+86*arc+29*math.sin(rise*math.pi)-41*rise
+        pitch = 17+12*arc+14*rise-3*rebound
+        return Placement(x, y, width, lift, pitch, 21-15*arc-9*rise-5*drift,
+                         -5*(1-arc)+2.0*rebound)
+
+    def lunch_table(self, t):
+        # 把远岸留在镜头上缘，视线最后才抬高，避免整张桌子平移。
+        pan = smooth(6., 6.83, t)
+        rise = smooth(6.9, 8.35, t)
+        j = max(0., t-6.70)
+        shake = 6*math.sin(j*33)*math.exp(-j*13)
+        return self.base(t, pan=-69*pan-37*rise, tilt=-122-237*pan-110*rise+shake,
+                         zoom=1.20+.23*pan+.40*rise, bowl=False, spoon=False, props=False)
+
+    def _on_lacquer(self, im, pose, rot, colors):
+        """桌面以足圈为镜面，碗朝下反射；相离越远反射越散。"""
+        p = pose
+        mirror = self.food[0].copy()
+        mirror[:,1] = -mirror[:,1]
+        reflected = Image.new('RGBA', im.size)
+        project(reflected, self.food, mirror@rot, colors, p.x, p.y+p.lift, p.width, -p.roll, 3.55)
+        # 漆纹吃掉了清晰的轮廓，仍能在落桌前看见器物的动势。
+        blurred = reflected.filter(ImageFilter.GaussianBlur(4+p.lift*.047))
+        alpha = np.asarray(blurred.getchannel('A'), dtype='f')
+        fade = np.clip(1.-np.maximum(0., self.y-p.y)/(.58*p.width), 0., 1.)
+        power = .30*math.exp(-p.lift/123.)
+        im.paste(blurred, (0,0), Image.fromarray((power*alpha*fade**1.3).astype('uint8')))
+        pool_shadow(im, p.x-8, p.y-p.lift, p.width*.38, p.width*.13, p.lift)
+        pool_shadow(im, p.x, p.y-p.lift, p.width*.215, p.width*.098, p.lift*1.6)
+
+    def serve(self, im, t):
+        p = self.serve_pose(t)
+        if p.x-.58*p.width > W:
+            return
+        # 先看见落在桌上的软影，再看见足圈靠近自己的影子。
+        rot = turn(p.yaw*RAD)@pitch_matrix(p.pitch*RAD)
+        vertices = self.food[0]@rot
+        attributes = self.food[2]
+        colors = light(attributes, rot)
+        n = attributes[:, :3] @ rot
+        # 斜窗的暖光掠过汤汁和白瓷：高光跟着法线而非跟着屏幕。
+        flash = np.maximum(0., n @ np.array([.40,.40,.822]))**54
+        band = np.clip(1.-abs(n[:,0]+.28)*10.,0.,1.)
+        edge = np.maximum(0., 1.-n[:,2])**3
+        colors += flash[:,None]*[38,32,22] + (band*edge)[:,None]*[10,17,21]
+        colors = np.clip(colors*[1.045,1.019,.996]+[4,2,1],0,255).astype(np.float32)
+        # 保留食物本色，瓷质区域有来自江面的冷反光和灶前窗格的暖光。
+        shell = (abs(attributes[:,6]-.245)<.001) & (attributes[:,1]<.2)
+        side = n[shell,0]
+        porcelain = colors[shell].astype(float)
+        edge_light = np.exp(-((side+.79)/.17)**2)
+        softbox = np.exp(-((side-.44)/.34)**2)
+        sky = np.clip(.5+n[shell,1]*.51, 0., 1.)
+        wall_tint = .68+.21*side+.48*sky+.14*edge_light+.18*softbox
+        porcelain = porcelain*wall_tint[:,None]+(1.-sky[:,None])*[0,17,24]
+        porcelain += (softbox*sky)[:,None]*[35,23,11]
+        colors[shell] = np.clip(porcelain,0.,255.)
+        self._on_lacquer(im, p, rot, colors)
+        project(im, self.food, vertices, colors, p.x, p.y-p.lift, p.width, p.roll, 3.55)
+        self._steam(im,p.x,p.y-p.lift-p.width*.32,p.width,t,.38+.6*smooth(6.24,6.95,t))
+        self._award(im, t-6.12)
+
     def final(self,s):
         # 摄影机先接落盘冲击，随后视线升高；食器的投影支点始终是碗底。
         t=max(0.,s)
@@ -313,6 +398,10 @@ class Studio:
             a=max(0.,math.sin(phase*15+s*3))*smooth(.25,.68,s)
             if a>0:
                 d.ellipse((px-1,py-1,px+1+z,py+1+z),fill=(255,228,147,int(132*a)))
+        self._award(im, t)
+        return im
+
+    def _award(self, im, t):
         mark=smooth(.76,1.10,t)
         if mark>0:
             d=ImageDraw.Draw(im,'RGBA')
@@ -336,4 +425,3 @@ class Studio:
                 top=round(330+(1-a)*18)
                 im.paste((32,31,20),(118,top+4,118+tw,top+th+4),mask)
                 im.paste((255,238,190),(116,top,116+tw,top+th),mask)
-        return im
