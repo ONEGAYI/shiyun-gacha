@@ -26,6 +26,7 @@ class FeastActivity : ComponentActivity() {
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        prepareDeskWindow(integrated)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         if (integrated && intent.getBooleanExtra(FamilyApplication.JOURNAL, false)) {
             // 从首页看食记不依赖菜单或场景是否可用。
@@ -44,9 +45,9 @@ class FeastActivity : ComponentActivity() {
             it.restore(prefs.getString("pending", null))
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.decorView.systemUiVisibility = 5894
 
         val frame = FrameLayout(this)
+        if (integrated) frame.fitFamilyDesk()
         val meal = order?.meal ?: Meal.BREAKFAST
         try {
             val lens = if (meal == Meal.BREAKFAST) prepareMorning(frame) else null
