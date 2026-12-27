@@ -39,6 +39,13 @@ CUTS = {
 }
 
 
+PAIR = {
+    "return_glaze": Cut("21.1", "滑釉归桌", 5.9, 9.),
+    "through_window": Cut("21.2", "借桥穿窗", 5.9, 9.),
+}
+EDITIONS = CUTS | PAIR
+
+
 def validate_frame(im):
     if not isinstance(im, Image.Image) or im.size != (W,H) or im.mode != 'RGB':
         raise ValueError(f"应输出 {W}×{H} 的 RGB PIL 画面，收到 {im!r}")
@@ -54,8 +61,12 @@ def stereo(samples, seconds):
 
 
 def film(name, folder, preview):
-    render = importlib.import_module(name).render
-    studio, cut = Studio(), CUTS[name]
+    if name in PAIR:
+        from glaze_pair import camera
+        render = camera(name)
+    else:
+        render = importlib.import_module(name).render
+    studio, cut = Studio(), EDITIONS[name]
     if preview:
         panel = Image.new('RGB',(6*162,2*360))
         for i,t in enumerate([.0,.87,1.72,2.7,3.48,4.23,4.95,cut.reveal-.34,
@@ -91,7 +102,7 @@ def film(name, folder, preview):
 
 def mix(name, folder):
     from foley import sound
-    cut = CUTS[name]
+    cut = EDITIONS[name]
     pcm = stereo(sound(name, RATE),cut.duration)
     wav = folder/(name+'.wav')
     with wave.open(str(wav),'wb') as stream:
@@ -136,7 +147,7 @@ def mix(name, folder):
 
 if __name__=='__main__':
     ap=argparse.ArgumentParser()
-    ap.add_argument('name',choices=CUTS)
+    ap.add_argument('name',choices=EDITIONS)
     ap.add_argument('destination',type=Path)
     ap.add_argument('--step',choices=['look','film','mix','all'],default='all')
     args=ap.parse_args()

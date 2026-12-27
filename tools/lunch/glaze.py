@@ -450,7 +450,12 @@ def flight(t):
 
 
 def petal(im, t):
-    x, y, width, angle, roll = flight(t)
+    k = max(1-ease(t, .2, .36), ease(t, 6.72, 7.22))
+    draw_petal(im, *flight(t), shadow=k)
+
+
+def draw_petal(im, x, y, width, angle, roll, shadow=0.):
+    """片中与桌上是同一片金叶；投影只在接近承托面时出现。"""
     r = round(width*.85)
     a = radians(angle)
     v, u = np.mgrid[-r:r, -r:r].astype("f")*2/width
@@ -465,8 +470,8 @@ def petal(im, t):
     color = byte(np.stack((246+tint*36, 107+tint*131, 2+154*clip(1.54*tint-.51)), -1))
     opacity = Image.fromarray(byte(255*clip(edge*width*.37+.17)))
     location = round(x)-r, round(y)-r
-    if t >= 6.72 or t <= .36:
-        k = max(1-ease(t, .2, .36), ease(t, 6.72, 7.22))
+    if shadow > 0:
+        k = min(1., shadow)
         shade = opacity.filter(ImageFilter.GaussianBlur(1+(1-k)*5)).point(lambda v: v*.76*k)
         im.paste((50, 34, 7), (location[0]-2, location[1]+3, location[0]+2*r-2,
                               location[1]+2*r+3), shade)
