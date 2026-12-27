@@ -54,9 +54,8 @@ internal fun PantryEditor(
         if (!menu.name.hasVisibleName() || (duplicate && old?.name != menu.name)) drawer = Drawer.RENAME
         else actions.save(draw)
     }
-    // 宿主用透明状态栏和白色图标，墨青底延伸至顶边；正文再避开其余系统区域。
-    Column(Modifier.fillMaxSize().background(Pantry.jade).statusBarsPadding()
-        .background(Pantry.paper).safeDrawingPadding()) {
+    // 透明状态栏和三键导航都使用白图标，纸色只铺在安全区内。
+    Column(Modifier.fillMaxSize().background(Pantry.jade).safeDrawingPadding().background(Pantry.paper)) {
         PantryRoof(menu, draft.hasInput, actions.back, { drawer = Drawer.MENUS }, hand)
         Box(Modifier.weight(1f)) {
             PickerBrowse(stock, images, picked, menu.categories, filters, { filters = it },
