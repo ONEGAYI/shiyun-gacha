@@ -59,8 +59,8 @@ android {
 androidComponents {
     onVariants(selector().withBuildType('probe')) { variant ->
         variant.outputs.each {
-            it.versionCode.set(6)
-            it.versionName.set('0.5.0')
+            it.versionCode.set(7)
+            it.versionName.set('0.6.0')
         }
     }
 }
@@ -124,6 +124,7 @@ def host = feast ? 'animatic' : 'probe'
 def compileHost = "compile${host.capitalize()}Kotlin"
 // 与 V19 的七视角资源物理隔离；在旧工作目录增量编译也不打入残留的 140 张贴图。
 def generated = layout.buildDirectory.dir('generated/feast-trays/assets')
+def trays = generated.map { it.dir('feast/mesh') }
 def surfaces = layout.buildDirectory.dir('generated/feast-table/assets')
 def table = tasks.register('prepareFeastTable',Exec) {
     workingDir rootProject.projectDir
@@ -136,17 +137,16 @@ def table = tasks.register('prepareFeastTable',Exec) {
 def mesh = tasks.register('prepareFeastPlates') {
     def source=rootProject.file('tools/breakfast')
     def actor=layout.buildDirectory.dir('generated/shiyun/assets/stage/acting')
-    def output=generated.map { it.dir('feast/mesh') }
     def blender=providers.environmentVariable('BLENDER').getOrElse('blender')
     group = 'art'
     dependsOn compileHost, 'generateStage'
     inputs.property('blender',blender)
     inputs.files(fileTree(source) {
         include '*.py','WritePlates.java'
-        exclude 'test_*','feast_type.py','feast_worktop.py'
+        exclude 'test_*','feast_type.py','feast_worktop.py','catalog_stills.py'
     }).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(actor.map { it.asFileTree.matching { include 'acting.bin','egg.glb','plate.glb' } })
-    outputs.dir(output)
+    outputs.dir(trays)
     doLast {
         def kotlin=tasks.named(compileHost).get().destinationDirectory.get().asFile
         def runtime=configurations["${host}CompileClasspath"].filter { it.name.startsWith('kotlin-stdlib-') }
@@ -169,7 +169,7 @@ def mesh = tasks.register('prepareFeastPlates') {
         }
         def files=fileTree(seats){ include '*.tray' }
         if (files.files.size()!=20) throw new GradleException('食器实模清单不完整')
-        project.sync { from files; into output }
+        project.sync { from files; into trays }
     }
 }
 afterEvaluate {
@@ -178,6 +178,28 @@ afterEvaluate {
         inputs.files(compiled.map { it.destinationDirectory.get().asFileTree.matching {
             include '**/DishMesh*.class'
         } }).withPathSensitivity(PathSensitivity.RELATIVE)
+    }
+}
+// 仅家庭版的选菜页需要静帧。直接读已烘焙的网格，调灯或改构图不重跑 Blender。
+def catalog = layout.buildDirectory.dir('generated/feast-catalog/assets')
+def catalogTask = tasks.register('prepareFeastCatalog') {
+    def script = rootProject.file('tools/breakfast/catalog_stills.py')
+    def python = providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python')
+    def output = catalog.map { it.dir('feast/catalog') }
+    group = 'art'
+    dependsOn mesh
+    inputs.property('python', python)
+    inputs.file(script)
+    inputs.dir(trays).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(output)
+    doLast {
+        def stills = new File(temporaryDir, 'stills')
+        project.delete(stills)
+        project.exec {
+            workingDir rootProject.projectDir
+            commandLine python, '-B', script, trays.get().asFile, stills
+        }
+        project.sync { from stills; into output }
     }
 }
 def signs = layout.buildDirectory.dir('generated/feast-signs/assets')
@@ -194,6 +216,7 @@ def stampTask = tasks.register('prepareFeastInk', Exec) {
 ['probe', 'animatic'].each { name ->
     def assets = android.sourceSets[name].assets
     def pre = "pre${name.capitalize()}Build"
+    if (name == 'probe') assets.srcDir(catalog)
     if (name == 'probe' || triple) {
         assets.srcDir(extra)
         tasks.matching { it.name == pre }.configureEach { dependsOn lens }
@@ -201,7 +224,8 @@ def stampTask = tasks.register('prepareFeastInk', Exec) {
     if (name == 'probe' || feast) {
         assets.srcDirs(surfaces, signs, generated)
         tasks.matching { it.name == pre }.configureEach { dependsOn table, stampTask }
-        tasks.matching { it.name == "merge${name.capitalize()}Assets" }.configureEach { dependsOn mesh }
+        def plates = name == 'probe' ? catalogTask : mesh
+        tasks.matching { it.name == "merge${name.capitalize()}Assets" }.configureEach { dependsOn plates }
     }
 }
 
@@ -210,4 +234,4 @@ def stampTask = tasks.register('prepareFeastInk', Exec) {
 tasks.matching {
     it.name in ['generateProbeLintVitalReportModel', 'lintVitalAnalyzeProbe',
                 'generateProbeLintReportModel', 'lintAnalyzeProbe']
-}.configureEach { dependsOn mesh }
+}.configureEach { dependsOn catalogTask }

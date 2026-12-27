@@ -51,6 +51,24 @@ internal fun MarketBar(
 ) {
     val book = lobby.book
     val plan = lobby.plan
+    if (book.pools.isEmpty()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clearAndSetSemantics {
+            contentDescription = "${book.active.meal.title}场景，左右滑动切换三餐"
+        }, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            val selected = scroll.value.position.roundToInt().coerceIn(book.pages.indices)
+            val meal = book.pages[selected].meal
+            Mark(when (meal) {
+                Meal.BREAKFAST -> Symbol.Sunrise
+                Meal.LUNCH -> Symbol.Sun
+                Meal.DINNER -> Symbol.Moon
+            }, Gold, 24.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(meal.title, style = goldText(22))
+            Text("  ·  ", style = goldText(18))
+            Text(if (lobby.catalog.isEmpty()) "写下爱吃的菜" else "选菜或手写菜名", style = goldText(16))
+        }
+        return
+    }
     val shape = RoundedCornerShape(18.dp)
     Row(Modifier.fillMaxWidth().height(if (compact) 52.dp else 60.dp).clip(shape)
         .background(Color(0xDC0F2927))
@@ -60,10 +78,11 @@ internal fun MarketBar(
             .clickable(enabled = settled, role = Role.Button, onClickLabel = "选择奖池", onClick = choosePool)
             .semantics {
                 contentDescription = book.active.name
-                stateDescription = "第 ${book.page + 1} 个奖池，共 ${book.pools.size} 个"
+                stateDescription = if (book.preview) "场景预览，尚未建池"
+                    else "第 ${book.page + 1} 个奖池，共 ${book.pools.size} 个"
                 liveRegion = LiveRegionMode.Polite
             }) {
-            PoolNames(scroll, book.pools)
+            PoolNames(scroll, book.pages)
         }
         Box(Modifier.width(1.dp).height(26.dp).background(Gold.copy(alpha = .5f)))
         Row(Modifier.weight(1f).fillMaxHeight()
@@ -71,7 +90,9 @@ internal fun MarketBar(
             .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center) {
-            if (plan == null) {
+            if (book.preview || lobby.action == FamilyLobby.Action.Review) {
+                Text(if (book.preview) "尚未建池" else "旧版预设", style = goldText(18), maxLines = 1)
+            } else if (plan == null) {
                 Mark(Symbol.Pen, Gold, 22.dp)
                 Spacer(Modifier.width(8.dp))
                 Text("编辑奖池", style = goldText(19), maxLines = 1)

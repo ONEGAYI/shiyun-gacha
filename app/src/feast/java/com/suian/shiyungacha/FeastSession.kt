@@ -2,21 +2,20 @@ package com.suian.shiyungacha
 
 import kotlin.random.Random
 
-/** 开席时一次决定；入格和跳过只消费结果。 */
-internal data class Food(val key:String, val title:String)
 internal data class FoodGroup(val label:String, val dishes:List<String>)
 
+/** 开席时一次决定；入格和跳过只消费结果。 */
 internal class FeastSession(
+    menu: FeastMenu,
     private val random: Random = Random.Default,
-    private val menu: FeastMenu = FamilyMeals.breakfast
 ) {
     companion object {
         /** 仅审片包私有缓存可指定一次随机源；仍由正式抽取与换菜路径配齐整餐。 */
-        fun forScreening(marker:java.io.File):FeastSession {
-            if (!marker.isFile) return FeastSession()
-            val seed=marker.readText().trim().toIntOrNull()
+        fun forScreening(marker: java.io.File): FeastSession {
+            if (!marker.isFile) return FeastSession(FamilyMeals.screening)
+            val seed = marker.readText().trim().toIntOrNull()
             check(marker.delete())
-            return if(seed==null) FeastSession() else FeastSession(Random(seed))
+            return FeastSession(FamilyMeals.screening, if (seed == null) Random.Default else Random(seed))
         }
     }
     val items = menu.foods
@@ -68,7 +67,7 @@ internal class FeastSession(
     fun accept()=wall.also { discard() }
     fun pack()=listOf(selected.toString(),counts.joinToString(","),wall.joinToString(",")).joinToString(":")
     fun restore(encoded:String?) {
-        if (encoded.isNullOrEmpty()) return
+        if (items.isEmpty() || encoded.isNullOrEmpty()) return
         val pieces=encoded.split(':')
         if (pieces.size!=3) return
         val sel=pieces[0].toIntOrNull()?.takeIf{it in presets.indices} ?: return

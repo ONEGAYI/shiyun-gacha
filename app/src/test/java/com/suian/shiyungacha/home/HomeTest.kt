@@ -18,17 +18,19 @@ class HomeTest {
         }
     }
 
-    @Test fun firstLaunchAndMealSwitchUseTheirOwnPools() {
-        val book = MenuBook()
-        val builtIn = listOf(Meal.BREAKFAST, Meal.LUNCH, Meal.DINNER)
-        assertEquals(builtIn, book.pools.map { it.meal })
-        assertEquals(listOf("茶叶蛋"), book.active.dishes)
+    @Test fun mealSwitchDrawsOnlyFromTheSelectedPool() {
+        val pools = listOf(
+            Pool(Meal.BREAKFAST, "早点", listOf("茶叶蛋")),
+            Pool(Meal.LUNCH, "家常", listOf("面条", "米饭")),
+            Pool(Meal.DINNER, "晚餐", listOf("蒸鱼", "豆腐")),
+        )
+        val book = MenuBook(pools)
         assertTrue(Round().start(book, null, 1).playing)
         listOf(1, 2).forEach { page ->
             val selected = book.copy(page = page, quality = Quality.SAVER)
             val round = Round().start(selected, null, 2) { it - 1 }
             assertFalse(round.playing)
-            assertEquals(Draw(2, builtIn[page], selected.active.dishes.last(), Quality.SAVER), round.draw)
+            assertEquals(Draw(2, pools[page].meal, pools[page].dishes.last(), Quality.SAVER), round.draw)
         }
     }
 
@@ -75,8 +77,8 @@ class HomeTest {
         val empty = MenuBook().save(0, Pool(Meal.BREAKFAST, "早点", emptyList()))
         assertEquals(Round(), Round().start(empty, null, 1) { fail(); 0 })
         val custom = Pool(Meal.DINNER, "加班夜宵", listOf("爸爸的拿手菜", "🍜 · 面|条,12"))
-        val book = empty.save(3, custom).copy(quality = Quality.FINE)
-        assertEquals(4, book.pools.size)
+        val book = empty.save(empty.pools.size, custom).copy(quality = Quality.FINE)
+        assertEquals(listOf(empty.active, custom), book.pools)
         assertEquals(custom, book.active)
         assertEquals(book, MenuBook.decode(book.encode()))
         assertEquals(empty.active, MenuBook.decode(book.encode()).pools[0])

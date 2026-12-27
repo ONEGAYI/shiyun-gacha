@@ -2,7 +2,7 @@ package com.suian.shiyungacha
 
 import kotlin.random.Random
 
-/** 默认早餐与独立审片共用同一套食器、分组和抽取顺序。 */
+/** 一次开席实际可选的菜，以及只由这些菜组成的分类和搭配。 */
 internal data class FeastMenu(
     val foods: List<Food>,
     val groups: List<FoodGroup>,
@@ -12,7 +12,7 @@ internal data class FeastMenu(
 )
 
 internal object FamilyMeals {
-    private val items=listOf(
+    val catalog = listOf(
         Food("shaomai","糯米烧卖"),
         Food("huajuan","葱香花卷"),
         Food("har_gow","水晶虾饺"),
@@ -41,15 +41,11 @@ internal object FamilyMeals {
         FoodGroup("饮品",listOf("soy_milk","yogurt","soy_cruller"))
     )
     private val presets=listOf("赶车","日常","周末")
-    private val plans=listOf(listOf(1,0,0),listOf(1,1,1),listOf(2,1,1))
+    private val models = catalog.associateBy { it.title }
 
-    val breakfast = FeastMenu(items, groups, presets, plans, 1)
-    private val models = items.associateBy { it.title }
-
-    fun initialBook(): MenuBook {
-        val defaults = MenuBook()
-        return defaults.save(0, defaults.active.copy(dishes = items.map { it.title }))
-    }
+    // 独立审片保持 V19.2 的固定候选顺序和搭配，不经过家庭奖池。
+    val screening get() = FeastMenu(catalog, groups, presets,
+        listOf(listOf(1, 0, 0), listOf(1, 1, 1), listOf(2, 1, 1)), 1)
 
     // menu.v1 的奖池只追加或原位编辑，不用可改名的池名、场景或当前菜名作索引。
     fun slot(page: Int) = "pending.$page"
@@ -71,7 +67,6 @@ internal object FamilyMeals {
             return FeastMenu(foods, listOf(FoodGroup(label, keys)),
                 listOf("单份", "双拼", "三味").take(portions.size), portions.map { listOf(it) }, 0)
         }
-        if (foods == items) return breakfast
         val active = groups.map { group -> group.copy(dishes = group.dishes.filter { it in keys }) }
             .filter { it.dishes.isNotEmpty() }.toMutableList()
         val assigned = active.flatMap(FoodGroup::dishes).toSet()
@@ -97,7 +92,8 @@ internal object FamilyMeals {
         state.pack() + "\n" + MenuBook(listOf(pool)).encode()
 
     fun resume(book: MenuBook, legacy: Boolean, plan: String?, pending: String?): Pair<Pool, FeastSession> {
-        if (pending != null && '\n' in pending) {
+        // 预览页只有场景，没有可以归属待选餐的奖池。
+        if (!book.preview && pending != null && '\n' in pending) {
             // 只有单池、首页和有效格子构成完整快照。损坏的待选餐不影响原奖池。
             val snapshot = runCatching { MenuBook.decode(pending.substringAfter('\n')) }.getOrNull()
             if (snapshot != null && snapshot.page == 0 && snapshot.pools.size == 1) {

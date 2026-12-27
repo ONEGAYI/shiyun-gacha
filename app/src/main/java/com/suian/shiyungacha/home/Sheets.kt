@@ -5,6 +5,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -12,6 +13,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,14 +30,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
-private val Paper = Color(0xFFFFF0DB)
-private val Rule = Color(0x548C6335)
-private fun ink(size: Int, tone: Color = Ink) = TextStyle(color = tone, fontSize = size.sp,
+internal val Paper = Color(0xFFFFF0DB)
+internal val Rule = Color(0x548C6335)
+internal fun ink(size: Int, tone: Color = Ink) = TextStyle(color = tone, fontSize = size.sp,
     fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
 
 @Composable
@@ -44,6 +45,7 @@ internal fun Sheet(
     close: () -> Unit,
     footer: @Composable () -> Unit,
     scroll: ScrollState = rememberScrollState(),
+    tally: String? = null,
     body: @Composable ColumnScope.() -> Unit,
 ) {
     Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -82,6 +84,10 @@ internal fun Sheet(
                     .padding(top = if (short) 4.dp else 13.dp, bottom = if (short) 6.dp else 24.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(title, Modifier.weight(1f).semantics { heading() }, style = ink(if (short) 25 else 30))
+                        if (tally != null) {
+                            Text(tally, Modifier.padding(end = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                                style = ink(17, Vermilion))
+                        }
                         Box(Modifier.size(48.dp).clip(CircleShape)
                             .clickable(role = Role.Button, onClick = close)
                             .semantics { contentDescription = "关闭" }, contentAlignment = Alignment.Center) {
@@ -113,22 +119,31 @@ private fun FlatAction(text: String, action: () -> Unit) {
 }
 
 @Composable
+internal fun SheetActions(cancel: () -> Unit, label: String, enabled: Boolean = true, confirm: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(72.dp)) { FlatAction("取消", cancel) }
+        Box(Modifier.weight(1f)) { LacquerButton(label, true, enabled, confirm) }
+    }
+}
+
+private val Meal.symbol get() = when (this) {
+    Meal.BREAKFAST -> Symbol.Sunrise
+    Meal.LUNCH -> Symbol.Sun
+    Meal.DINNER -> Symbol.Moon
+}
+
+@Composable
 private fun Option(label: String, selected: Boolean, action: () -> Unit, scene: Meal? = null, auto: Boolean = false) {
     Row(Modifier.fillMaxWidth().heightIn(min = 62.dp)
         .selectable(selected = selected, role = Role.RadioButton, onClick = action)
         .padding(horizontal = 9.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (scene != null) {
-            Mark(when (scene) {
-                Meal.BREAKFAST -> Symbol.Sunrise
-                Meal.LUNCH -> Symbol.Sun
-                Meal.DINNER -> Symbol.Moon
-            }, Ochre, 35.dp)
+            Mark(scene.symbol, Ochre, 35.dp)
             Spacer(Modifier.width(14.dp))
         }
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, Modifier.weight(1f, fill = false), style = ink(23),
-                overflow = TextOverflow.Ellipsis, maxLines = 2)
+            Text(label, Modifier.weight(1f, fill = false), style = ink(23))
             if (auto) Text("推荐", Modifier.padding(start = 14.dp), style = ink(16, Vermilion))
         }
         if (selected) Mark(Symbol.Check, Paper, 30.dp)
@@ -140,15 +155,9 @@ private fun Option(label: String, selected: Boolean, action: () -> Unit, scene: 
 @Composable
 internal fun SelectSheet(
     book: MenuBook, page: Int, close: () -> Unit, select: (Int) -> Unit,
-    add: () -> Unit, addExample: (() -> Unit)?,
+    add: () -> Unit,
 ) {
-    Sheet("选择奖池", close, {
-        if (addExample != null) {
-            FlatAction("＋ 添加早餐示例", addExample)
-            Divider()
-        }
-        FlatAction("＋ 新建奖池", add)
-    }) {
+    Sheet("选择奖池", close, { FlatAction("＋ 新建奖池", add) }) {
         book.pools.forEachIndexed { index, pool ->
             Option(pool.name, index == page, { select(index) }, pool.meal)
             Divider()
@@ -241,77 +250,98 @@ private fun Stepper(description: String, mark: String, enabled: Boolean, action:
 }
 
 private const val POOL_NAME = -1
+private const val PICK_DISHES = -2
+
+private val poolSaver = listSaver<Pool, String>(
+    save = { listOf(it.meal.name, it.name) + it.dishes },
+    restore = { Pool(Meal.valueOf(it[0]), it[1], it.drop(2)) },
+)
 
 @Composable
-internal fun EditSheet(book: MenuBook, index: Int, close: () -> Unit, save: (Pool) -> Unit) {
-    val original = book.pools.getOrNull(index)
-    var name by rememberSaveable { mutableStateOf(original?.name.orEmpty()) }
-    var meal by rememberSaveable { mutableStateOf(original?.meal ?: book.active.meal) }
-    var dishes by rememberSaveable { mutableStateOf(ArrayList(original?.dishes.orEmpty())) }
+internal fun EditSheet(
+    book: MenuBook, index: Int, catalog: List<Food>, close: () -> Unit, save: (Pool) -> Unit,
+) {
+    val creating = index == book.pools.size
+    var pool by rememberSaveable(index, stateSaver = poolSaver) { mutableStateOf(book.draft(index)) }
+    var suggested by rememberSaveable(index) { mutableStateOf(creating) }
+    var editing by rememberSaveable(index) { mutableStateOf<Int?>(null) }
+    val previews = rememberDishPreviews(catalog)
     val scroll = rememberScrollState()
-    var editing by rememberSaveable {
-        mutableStateOf<Int?>(if (original == null) POOL_NAME else null)
-    }
+    val back = { editing = null }
     val target = editing
+    if (target == PICK_DISHES) {
+        DishPicker(pool, catalog, previews, back) { pool = it; back() }
+        return
+    }
     if (target != null) {
         val rename = target == POOL_NAME
         val label = when {
             rename -> "奖池名称"
-            target == dishes.size -> "添加菜品"
+            target == pool.dishes.size -> "手写菜名"
             else -> "编辑菜品"
         }
-        val initial = if (rename) name else dishes.getOrNull(target).orEmpty()
-        val others = if (rename) book.pools.filterIndexed { i, _ -> i != index }.map { it.name }
-            else dishes.filterIndexed { i, _ -> i != target }
-        NameSheet(label, initial, others, rename, {
-            if (name.isEmpty()) close() else editing = null
-        }, if (!rename && target in dishes.indices) {
-            { dishes = ArrayList(dishes).apply { removeAt(target) }; editing = null }
+        val initial = if (rename) pool.name else pool.dishes.getOrNull(target).orEmpty()
+        NameSheet(label, initial, { value ->
+            if (rename) book.nameTaken(index, value) else pool.dishTaken(target, value)
+        }, rename, back, if (target in pool.dishes.indices) {
+            { pool = pool.editDish(target, null); back() }
         } else null) { value ->
-            when {
-                rename -> name = value
-                target == dishes.size -> dishes = ArrayList(dishes).apply { add(value) }
-                else -> dishes = ArrayList(dishes).apply { set(target, value) }
-            }
-            editing = null
+            if (rename) {
+                suggested = false
+                pool = pool.copy(name = value)
+            } else pool = pool.editDish(target, value)
+            back()
         }
         return
     }
-    Sheet(if (original == null) "新建奖池" else "编辑奖池", close, {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { FlatAction("＋ 添加菜品") { editing = dishes.size } }
-            Box(Modifier.weight(1f)) { LacquerButton("保存", true) { save(Pool(meal, name, dishes)) } }
+    val duplicate = book.nameTaken(index, pool.name)
+    val rename = { editing = POOL_NAME }
+    Sheet(if (creating) "新建奖池" else "编辑奖池", close, {
+        DishActions(catalog.isNotEmpty(), { editing = PICK_DISHES }, { editing = pool.dishes.size })
+        Spacer(Modifier.height(10.dp))
+        SheetActions(close, if (duplicate) "修改池名" else "保存奖池") {
+            if (duplicate) rename() else save(pool)
         }
-    }, scroll) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 62.dp)
-            .clickable(role = Role.Button, onClickLabel = "修改奖池名称") { editing = POOL_NAME },
+    }, scroll, "共 ${pool.dishes.size} 道") {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            .clickable(role = Role.Button, onClickLabel = "修改奖池名称", onClick = rename),
             verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(name, Modifier.weight(1f, fill = false), style = ink(26))
-                Spacer(Modifier.width(10.dp))
-                Mark(Symbol.Pen, Ochre, 24.dp)
+            Text("池名", style = ink(16, Ochre))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(pool.name, style = ink(24))
+                if (duplicate) Text("已有同名奖池，请改名", style = ink(16, Vermilion))
             }
-            Text("${dishes.size} 道菜", style = ink(16, Ochre))
+            Mark(Symbol.Pen, Vermilion, 23.dp)
         }
         if (book.canChooseScene(index)) {
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Meal.entries.forEach { scene ->
-                    val selected = meal == scene
-                    Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                        .background(if (selected) Vermilion else Rule)
-                        .selectable(selected, role = Role.RadioButton) { meal = scene }.height(48.dp),
-                        contentAlignment = Alignment.Center) {
+                    val selected = pool.meal == scene
+                    val shape = RoundedCornerShape(12.dp)
+                    Row(Modifier.weight(1f).clip(shape)
+                        .background(if (selected) Vermilion else Paper)
+                        .border(1.dp, if (selected) Vermilion else Rule, shape)
+                        .selectable(selected, role = Role.RadioButton) { pool = pool.changeScene(scene, suggested) }
+                        .heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center) {
+                        Mark(scene.symbol, if (selected) Gold else Ochre, 24.dp)
+                        Spacer(Modifier.width(5.dp))
                         Text(scene.title, style = ink(18, if (selected) Paper else Ink))
                     }
                 }
             }
         }
         Divider()
-        dishes.forEachIndexed { i, dish ->
+        pool.dishes.forEachIndexed { i, dish ->
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                .clickable(role = Role.Button, onClickLabel = "编辑菜品") { editing = i }
-                .padding(horizontal = 6.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                .clickable(role = Role.Button, onClickLabel = "改名或移除") { editing = i }
+                .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(dish, Modifier.weight(1f), style = ink(21))
+                previews[dish]?.let { Image(it, null, Modifier.size(60.dp, 48.dp)) }
+                Spacer(Modifier.width(8.dp))
                 Mark(Symbol.More, Ochre, 27.dp)
             }
             Divider()
@@ -323,7 +353,7 @@ internal fun EditSheet(book: MenuBook, index: Int, close: () -> Unit, save: (Poo
 private fun NameSheet(
     title: String,
     initial: String,
-    others: List<String>,
+    taken: (String) -> Boolean,
     rename: Boolean,
     close: () -> Unit,
     remove: (() -> Unit)?,
@@ -338,19 +368,19 @@ private fun NameSheet(
         error = when {
             !text.hasVisibleName() -> "请填写名称"
             text.length > limit -> "名称最多 $limit 个字"
-            text in others -> if (rename) "已有同名奖池" else "这道菜已经在奖池里了"
+            taken(text) -> if (rename) "已有同名奖池" else "这道菜已经在奖池里了"
             else -> ""
         }
         if (error.isEmpty()) accept(text)
     }
     Sheet(title, close, {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (remove != null) Box(Modifier.weight(1f)) { FlatAction("删除菜品", remove) }
+            if (remove != null) Box(Modifier.width(100.dp)) { FlatAction("移除菜品", remove) }
             Box(Modifier.weight(1f)) { LacquerButton("确定", true, confirm) }
         }
     }) {
         BasicTextField(value, { value = it.singleLineName(); error = "" },
-            modifier = Modifier.fillMaxWidth().focusRequester(focus)
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).focusRequester(focus)
                 .semantics { contentDescription = title }.padding(vertical = 12.dp),
             textStyle = ink(22), singleLine = true, cursorBrush = SolidColor(Vermilion),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),

@@ -6,57 +6,66 @@ internal const val POOL_NAME_LIMIT = 8
 internal class FamilyLobby private constructor(
     val book: MenuBook,
     private val dining: FamilyDining?,
-    private val write: (String) -> Unit,
+    private val unreviewed: Set<Int>,
+    private val write: (String, Set<Int>) -> Unit,
 ) {
-    val plan = dining?.plan(book)
+    val family = dining != null
+    val catalog get() = dining?.catalog.orEmpty()
+    val plan = if (book.preview) null else dining?.plan(book)
 
     enum class Action(val label: String) {
-        Add("添加菜品"), Draw("今天吃什么"), Continue("继续选餐")
+        Create("新建奖池"), Review("确认奖池"), Add("添加菜品"), Draw("今天吃什么"), Continue("继续选餐")
     }
 
     val action = when {
+        book.preview -> Action.Create
         plan?.pending == true -> Action.Continue
+        book.page in unreviewed -> Action.Review
         book.active.dishes.isEmpty() -> Action.Add
         else -> Action.Draw
     }
 
-    fun refresh() = if (dining == null) this else FamilyLobby(book, dining, write)
+    fun refresh() = if (!family) this else FamilyLobby(book, dining, unreviewed, write)
 
-    /** 仅在选池时准备候选，点了添加才保存。追加新页不改变原有待选餐的页号。 */
-    fun withBreakfastExample(): MenuBook? {
-        val example = dining?.initialBook()?.active ?: return null
-        if (book.pools.any { it.meal == example.meal && it.dishes.containsAll(example.dishes) }) return null
-        val names = book.pools.mapTo(mutableSetOf()) { it.name }
-        val base = "早市二十味"
-        var label = base
-        var next = 2
-        while (label in names) {
-            val suffix = (next++).toString()
-            label = base.take(POOL_NAME_LIMIT - suffix.length) + suffix
-        }
-        return book.save(book.pools.size, example.copy(name = label))
-    }
-
-    fun save(next: MenuBook): FamilyLobby {
-        if (next == book) return this
-        if (plan?.pending == true && next.pools[book.page] != book.active) return this
-        write(next.encode())
-        dining?.changed(book, next)
-        return FamilyLobby(next, dining, write)
+    /** 换页、改画质不代表同意旧例菜；只有从编辑器保存才解除该池的确认要求。 */
+    fun save(next: MenuBook, fromEditor: Boolean = false): FamilyLobby {
+        if (plan?.pending == true && next.pools.getOrNull(book.page) != book.active) return this
+        val remaining = if (fromEditor) unreviewed - next.page else unreviewed
+        if (next == book && remaining == unreviewed) return this
+        write(next.encode(), remaining)
+        if (next != book) dining?.changed(book, next)
+        return FamilyLobby(next, dining, remaining, write)
     }
 
     fun configure(selected: Int, counts: List<Int>): FamilyLobby {
-        if (plan == null || plan.pending || book.active.dishes.isEmpty() || counts.sum() == 0) return this
+        if (plan == null || action != Action.Draw || counts.sum() == 0) return this
         dining?.savePlan(book, selected, counts)
         return refresh()
     }
 
     companion object {
-        fun open(raw: String?, dining: FamilyDining?, write: (String) -> Unit): FamilyLobby {
-            val book = if (raw == null && dining != null) {
-                dining.initialBook().also { write(it.encode()) }
-            } else MenuBook.decode(raw)
-            return FamilyLobby(book, dining, write)
+        fun open(
+            raw: String?, dining: FamilyDining?, unreviewed: Set<Int>? = null,
+            write: (String, Set<Int>) -> Unit,
+        ): FamilyLobby {
+            val book = MenuBook.decode(raw)
+            return FamilyLobby(book, dining, unreviewed ?: originalExamples(book, dining), write)
+        }
+
+        // 旧版自动写入和用户手填没有来源标记。只提示原位、原名、原顺序完全吻合的出厂行；
+        // 不删内容，不改变已有页号与待选快照。新建的同名同菜奖池不进入这条升级路径。
+        private fun originalExamples(book: MenuBook, dining: FamilyDining?): Set<Int> {
+            val modeled = dining?.catalog?.map { it.title }.orEmpty()
+            return book.pools.indices.filterTo(mutableSetOf()) { i ->
+                val pool = book.pools[i]
+                !book.canChooseScene(i) && pool.name == pool.meal.title && when (i) {
+                    0 -> pool.meal == Meal.BREAKFAST && (pool.dishes == listOf("茶叶蛋") ||
+                        modeled.size == 20 && pool.dishes == modeled)
+                    1 -> pool == Pool(Meal.LUNCH, "午餐", listOf("番茄鸡蛋面", "红烧牛肉饭", "三鲜饺子"))
+                    2 -> pool == Pool(Meal.DINNER, "晚餐", listOf("清蒸鲈鱼", "宫保鸡丁", "砂锅豆腐"))
+                    else -> false
+                }
+            }
         }
     }
 }

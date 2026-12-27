@@ -63,8 +63,11 @@ fun ShiyunHome(
     val dining = context.applicationContext as? FamilyDining
     val prefs = remember(context) { context.getSharedPreferences("kitchen", Context.MODE_PRIVATE) }
     var lobby by remember(prefs, dining) {
-        mutableStateOf(FamilyLobby.open(prefs.getString("menu.v1", null), dining) {
-            prefs.edit().putString("menu.v1", it).apply()
+        val reviewKey = "family.unreviewed"
+        val oldPages = prefs.getStringSet(reviewKey, null)?.map { it.toInt() }?.toSet()
+        mutableStateOf(FamilyLobby.open(prefs.getString("menu.v1", null), dining, oldPages) { raw, pages ->
+            prefs.edit().putString("menu.v1", raw)
+                .putStringSet(reviewKey, pages.map { it.toString() }.toSet()).apply()
         })
     }
     var entering by remember { mutableStateOf(false) }
@@ -106,6 +109,7 @@ fun ShiyunHome(
 
     fun enter(journal: Boolean) {
         if (entering || !scroll.value.ready(book.page)) return
+        if (!journal && lobby.action !in listOf(FamilyLobby.Action.Draw, FamilyLobby.Action.Continue)) return
         if (dining == null) {
             draw(null)
         } else {
@@ -115,14 +119,13 @@ fun ShiyunHome(
     }
 
     val current = round.draw
-    val meals = remember(book.pools) { book.pools.map { it.meal } }
+    val meals = remember(book.pages) { book.pages.map { it.meal } }
     val market = MarketFrame(meals, scroll.value.position, book.quality)
     val onFinish: (Long) -> Unit = remember { { id -> round = round.finish(id) } }
     Box(Modifier.fillMaxSize().background(Night)) {
         stage(market, round.draw, round.playing, onFinish)
         if (current == null) {
-            Lobby(lobby, scroll, move, { lobby = lobby.save(it) },
-                { preset, counts -> lobby = lobby.configure(preset, counts) }, ::enter, onReport)
+            Lobby(lobby, scroll, move, { lobby = it }, ::enter, onReport)
         } else if (!round.playing) {
             val done = { round = round.dismiss(current.id) }
             BackHandler(onBack = done)
@@ -140,8 +143,7 @@ private fun Lobby(
     lobby: FamilyLobby,
     scroll: State<MarketScroll>,
     move: (MarketScroll) -> Unit,
-    save: (MenuBook) -> Unit,
-    configure: (Int, List<Int>) -> Unit,
+    publish: (FamilyLobby) -> Unit,
     enter: (journal: Boolean) -> Unit,
     report: () -> Unit,
 ) {
@@ -151,7 +153,7 @@ private fun Lobby(
     val plan = lobby.plan
     val current = book.page
     val pool = book.active
-    val last = book.pools.lastIndex
+    val last = book.pages.lastIndex
     val settled by remember(scroll, current) { derivedStateOf { scroll.value.ready(current) } }
     val gliding by remember(scroll) { derivedStateOf { scroll.value.glide != null } }
     fun ready() = panel == null && scroll.value.ready(current)
@@ -159,13 +161,15 @@ private fun Lobby(
         if (!ready()) return
         panel = when {
             plan?.pending == true -> Panel.Pending
-            pool.dishes.isEmpty() -> Panel.Edit
+            book.preview -> Panel.Add
+            lobby.action == FamilyLobby.Action.Review || pool.dishes.isEmpty() -> Panel.Edit
             else -> target
         }
     }
     fun saveAndSelect(next: MenuBook) {
-        save(next)
-        move(scroll.value.select(next.page))
+        publish(lobby.save(next, fromEditor = true))
+        // 从预览建池时页号可能前移。场景没换就留在原机位，不穿过无关摊位。
+        move(if (next.active.meal == pool.meal) MarketScroll(next.page) else scroll.value.select(next.page))
         dismiss()
     }
     fun step(direction: Int): Boolean {
@@ -209,7 +213,7 @@ private fun Lobby(
                     MarketTool(Symbol.Pen, "编辑奖池", settled) { edit(Panel.Edit) }
                 }
                 Spacer(Modifier.weight(1f))
-                if (plan != null) {
+                if (lobby.family) {
                     MarketTool(Symbol.Journal, "食记", settled) { if (ready()) enter(true) }
                     Spacer(Modifier.width(8.dp))
                 }
@@ -224,11 +228,15 @@ private fun Lobby(
             MarketTitle(scroll, Modifier.align(Alignment.TopCenter).then(title)
                 .heightIn(max = maxHeight * .15f))
 
-            val choosePool = { if (ready()) panel = Panel.Choose }
+            val choosePool = { if (ready()) panel = if (book.pools.isEmpty()) Panel.Add else Panel.Choose }
             val adjust = { edit(if (plan == null) Panel.Edit else Panel.Plan) }
             val start = {
                 if (ready()) {
-                    if (lobby.action == FamilyLobby.Action.Add) panel = Panel.Edit else enter(false)
+                    when (lobby.action) {
+                        FamilyLobby.Action.Create -> panel = Panel.Add
+                        FamilyLobby.Action.Add, FamilyLobby.Action.Review -> panel = Panel.Edit
+                        FamilyLobby.Action.Draw, FamilyLobby.Action.Continue -> enter(false)
+                    }
                 }
             }
             Column(
@@ -237,7 +245,7 @@ private fun Lobby(
                     .padding(bottom = if (compact) 8.dp else 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                PoolIndicator(scroll, book.pools.size)
+                PoolIndicator(scroll, book.pages.size)
                 Spacer(Modifier.height(10.dp))
                 if (wide) {
                     // 横屏给摊位让出中段，搭配条与主按钮并排。
@@ -261,22 +269,17 @@ private fun Lobby(
 
     when (panel) {
         Panel.Plan -> if (plan != null) PlanSheet(plan, dismiss) { preset, counts ->
-            configure(preset, counts)
+            publish(lobby.configure(preset, counts))
             dismiss()
         }
         Panel.Pending -> PendingSheet(pool.name, dismiss) { dismiss(); enter(false) }
         Panel.Settings -> QualitySheet(book.quality, dismiss,
-            { save(book.copy(quality = it)) }, { dismiss(); report() })
-        Panel.Choose -> {
-            val example = remember(lobby) { lobby.withBreakfastExample() }
-            SelectSheet(book, current, dismiss,
-                { index -> dismiss(); move(scroll.value.select(index)) },
-                { panel = Panel.Add },
-                example?.let { next -> { saveAndSelect(next) } })
-        }
+            { publish(lobby.save(book.copy(quality = it))) }, { dismiss(); report() })
+        Panel.Choose -> SelectSheet(book, current, dismiss,
+            { index -> dismiss(); move(scroll.value.select(index)) }, { panel = Panel.Add })
         Panel.Add, Panel.Edit -> {
             val index = if (panel == Panel.Add) book.pools.size else current
-            EditSheet(book, index, dismiss) { saveAndSelect(book.save(index, it)) }
+            EditSheet(book, index, lobby.catalog, dismiss) { saveAndSelect(book.save(index, it)) }
         }
         null -> Unit
     }

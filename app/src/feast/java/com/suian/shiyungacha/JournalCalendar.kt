@@ -57,7 +57,7 @@ private fun List<JournalMeal>.summary() = joinToString("  /  ") { meal ->
 }
 
 @Composable
-internal fun JournalCalendar(index: JournalIndex, integrated: Boolean, onBack: () -> Unit, onMenu: () -> Unit) {
+internal fun JournalCalendar(index: JournalIndex, onBack: () -> Unit, onMenu: (() -> Unit)?) {
     val today = LocalDate.now()
     var page by rememberSaveable(stateSaver = PageSaver) {
         mutableStateOf(JournalPage(YearMonth.from(today)))
@@ -67,7 +67,7 @@ internal fun JournalCalendar(index: JournalIndex, integrated: Boolean, onBack: (
     Box(Modifier.fillMaxSize().background(Pine), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 620.dp).fillMaxSize()
             .background(Brush.verticalGradient(listOf(Pine, Leaf))).statusBarsPadding()) {
-            JournalBar(page.day != null, exit, if (integrated) onMenu else null)
+            JournalBar(page.day != null, exit, onMenu)
             // 月历与日页用不同滚动状态。返回时保留读到的那一行；换月从第一周开始。
             val monthScroll = key(page.month) { rememberLazyListState() }
             AnimatedContent(page, modifier = Modifier.fillMaxSize(), label = "翻食历",
