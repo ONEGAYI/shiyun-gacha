@@ -10,7 +10,7 @@ material {
     parameters : [
         { type : float, name : part },
         { type : float4, name : shot, precision : high },
-        { type : float3, name : lift },
+        { type : float3, name : origin, precision : high },
         { type : sampler2d, name : grain }
     ]
 }
@@ -20,49 +20,51 @@ vertex {
         highp vec2 q=(fract(uv)-.5)/.49;
         highp vec3 g=vec3(q.x,1.-abs(q.x)-abs(q.y),q.y);
         if(g.y<0.) g.xz=sign(g.xz)*(1.-abs(g.zx));
-        g.y/=length(getWorldFromModelMatrix()[1].xyz);
-        m.surface=vec4(normalize(g),floor(uv.x)/32.);
+        g.y*=length(getWorldFromModelMatrix()[0].xyz)/length(getWorldFromModelMatrix()[1].xyz);
         m.local=getPosition();
+        m.surface=vec4(normalize(g),floor(uv.x)/32.);
     }
 }
 fragment {
     float bell(highp float x) { return exp(-x*x); }
 
     float contact(vec2 p,float lift) {
-        float h=lift*7.;
-        float foot=1.-smoothstep(.097,.167+h*.038,length(p));
-        float penumbra=length((p-vec2(.044,.017)*(1.+h))*vec2(4.,5.1));
-        return .57*foot*(1.-h)+.43*bell(penumbra)*(1.-.55*h);
+        float h=clamp(lift*7.,0.,1.);
+        float foot=1.-smoothstep(.109,.169+h*.038,length(p));
+        float penumbra=length((p-vec2(.053,-.014)*(1.+h))*vec2(4.,5.1));
+        return .63*foot*(1.-h)+.37*bell(penumbra)*(1.-.55*h);
     }
 
     vec4 shadow(vec2 p) {
-        vec3 lift=materialParams.lift;
+        vec3 lift=vec3(materialParams.origin.y);
         float a=contact(p-vec2(-.043,.209),lift.x);
         float b=contact(p-vec2(-.161,-.145),lift.y);
         float c=contact(p-vec2(.204,-.065),lift.z);
         float opacity=.92*(1.-(1.-a)*(1.-b)*(1.-c))*(1.-smoothstep(.38,.45,length(p)));
+        opacity*=1.-smoothstep(.02,.36,lift.x);
         return vec4(vec3(.23,.125,.092)*opacity,opacity);
     }
 
     vec3 dough(vec3 p,vec3 g,vec3 v,float occlusion) {
-        // 三面投影，避免小孔在包肚转折处被拉成长条。
+        // 三面投影。用盘上各自的落点错开面纹，不随弹跳和压扁滑动。
         vec3 st=variable_local.xyz*1.73;
+        st.xz+=1.31*(p.xz-variable_local.xz);
         vec3 weight=g*g;
         vec4 pore=weight.x*texture(materialParams_grain,st.zy)
                  +weight.y*texture(materialParams_grain,st.xz)
                  +weight.z*texture(materialParams_grain,st.xy);
         vec3 flour=texture(materialParams_grain,.17*(st.xz-st.y)).rgb-.46;
-        float hole=smoothstep(.67,.9,pore.g);
-        g=normalize(g+.081*(pore.rgb-.46)+.064*flour);
+        float hole=smoothstep(.63,.85,pore.a);
+        g=normalize(g+.072*(pore.bag-.5)+.046*flour);
         float key=clamp(.48+.53*dot(g,vec3(-.64,.74,.2)),0.,1.);
         float warm=smoothstep(.2,.88,dot(g,vec3(.64,.46,-.62)));
         float rim=1.-max(0.,dot(g,v));
-        vec3 color=mix(vec3(.61,.385,.23),vec3(1.025,.947,.799),key);
+        vec3 color=mix(vec3(.61,.385,.23),vec3(1.005,.956,.834),key);
         color+=vec3(.06,.12,.17)*max(0.,-g.y);
         color+=vec3(.24,.18,.075)*warm*(.38+rim*rim);
         color+=vec3(.14,.12,.073)*rim*rim*max(0.,g.y);
-        color+=.055*flour.x+.084*(pore.x-.43)-.105*hole;
-        color*=1.-vec3(.61,.73,.77)*occlusion;
+        color+=.039*flour.x+.061*(pore.b-.5)-.052*hole;
+        color*=1.-vec3(.60,.74,.82)*occlusion;
         float floorLight=smoothstep(.894,1.007,p.y);
         color*=mix(vec3(.53,.43,.38),vec3(1.),floorLight);
         // 另外两只包子挡住窗口的漫反射，背光处保留透进面皮的金色。
@@ -70,10 +72,10 @@ fragment {
         float b=length(p.xz-vec2(-.161,-.145));
         float c=length(p.xz-vec2(.204,-.065));
         float nearOther=min(max(a,b),max(min(a,b),c));
-        color*=1.-.24*(1.-smoothstep(.179,.298,nearOther))*(1.-smoothstep(1.,1.127,p.y));
+        color*=1.-.31*(1.-smoothstep(.179,.298,nearOther))*(1.-smoothstep(1.,1.127,p.y));
         vec3 h=normalize(v+vec3(-.62,.74,-.24));
-        float gloss=pow(max(0.,dot(g,h)),39.)*(.37+.52*pore.b);
-        return mix(color,vec3(1.,.997,.958),.59*gloss);
+        float gloss=pow(max(.5,dot(g,h)),28.)*(.37+.52*pore.b);
+        return mix(color,vec3(1.,.997,.958),.40*gloss*(1.-occlusion));
     }
 
     // 釉下双弦纹和手绘缠枝。内外两侧都能透出钴蓝。
@@ -81,8 +83,8 @@ fragment {
         highp float a=atan(p.z,p.x);
         vec3 grain=texture(materialParams_grain,vec2(3.*a,5.*p.y)).rgb-.47;
         highp float y=p.y+.00082*grain.x+.00031*sin(17.*a);
-        float line=bell((y-1.148)*345.)+.82*bell((y-1.128)*480.)+
-                   bell((y-1.116)*310.)+.9*bell((y-.967)*268.)+bell((y-.98)*450.);
+        float line=bell((y-1.143)*260.)+.88*bell((y-1.129)*570.)+
+                   .9*bell((y-.967)*268.)+bell((y-.98)*450.);
         float t=12.*a+.014*grain.y;
         float b=(y-1.05)*18.;
         float vine=bell((b-.39*sin(t))*11.);
@@ -95,61 +97,88 @@ fragment {
         vec3 china=mix(vec3(.49,.56,.65),vec3(1.,.992,.934),light);
         vec3 cobalt=mix(vec3(.055,.117,.28),vec3(.098,.37,.609),light);
         vec3 color=mix(china,cobalt,pigment*(.96+.13*grain.z));
+        float lip=bell((y-1.154)*720.);
+        color=mix(color,vec3(.89,.612,.239)*(.68+.32*light),lip);
+        // 碗内的蛋黄暖反光和靠液面的小片暗部，只落在内壁。
+        float inside=smoothstep(.15,.37,-dot(g.xz,p.xz));
+        color*=1.-inside*vec3(.21,.28,.43)*(1.-smoothstep(1.105,1.136,y));
         float edge=1.-max(0.,dot(v,g));
         vec3 reflectV=reflect(-v,g);
         float window=bell((reflectV.x+.41)*8.)*bell((reflectV.y-.25)*2.);
         float glint=bell((reflectV.x-.79)*19.)*bell((reflectV.y-.45)*4.);
         color+=vec3(.69,.46,.22)*glint+vec3(.29,.32,.34)*window;
-        color+=vec3(.26,.191,.11)*edge*edge;
+        color+=vec3(.26,.191,.11)*edge*edge+vec3(.26,.21,.10)*lip*window;
         return color*mix(.45,1.,smoothstep(.86,1.,p.y));
     }
 
-    vec3 custard(highp vec2 p,vec3 g,vec3 v,highp float n) {
-        float r=length(p);
-        highp float t=max(0.,n-420.);
-        float front=r-.06-.0105*t;
-        float wave=sin(front*99.)*bell(front*12.)*exp(-.047*t)*smoothstep(0.,2.,t);
-        float settle=sin(54.*r-.69*n)*.018*bell((n-402.)*.13);
-        vec4 freckles=texture(materialParams_grain,p*1.64);
-        vec3 cream=texture(materialParams_grain,p*.157).rgb-.45;
-        g=normalize(g+vec3(p.x,.0,p.y)*(.159*wave+settle)/max(.06,r)+.018*cream);
-        // 半透明酱油沿碗边晕开，几滴香油成小凸透镜。
-        highp float a=atan(p.y,p.x);
-        float wash=.024*cream.x+.013*sin(6.*a)+.008*sin(13.*a)+.004*sin(23.*a);
-        float soy=smoothstep(.317,.378,r+wash)*(.67+.23*sin(a*4.));
-        soy+=.35*bell((r+.85*wash-.282)*52.)*smoothstep(-.5,.78,sin(2.*a+.9));
-        vec3 color=mix(vec3(1.,.839,.381),vec3(1.,.919,.612),.48-.94*p.x+.12*cream.y);
-        color=mix(color,vec3(.62,.23,.035),soy);
-        color+=.04*cream.x+.018*(freckles.r-.44);
-        color*=1.-.22*smoothstep(.34,.396,r);
-        vec2 cell=floor(21.*p);
-        vec4 seed=textureLod(materialParams_grain,(cell+.5)/512.,0.);
-        vec2 lens=fract(21.*p)-.5+.42*(seed.rg-.5);
-        float radius=.051+.20*seed.b;
-        float ring=length(lens)/radius;
-        float oil=smoothstep(.48,.7,seed.a)*smoothstep(.075,.28,r);
-        color+=oil*(vec3(.116,.011,-.344)*(1.-smoothstep(.86,1.,ring))-.149*bell((ring-1.)*6.));
-        color+=vec3(.45,.55,.67)*oil*bell(length(lens/radius+vec2(.38,.51))*3.);
-        float landing=step(420.,n);
-        color*=1.-landing*(.31*bell((length(p-vec2(.004,.003))-.061)*61.)+.15*bell(r*11.));
-        vec3 ref=reflect(-v,g);
-        float window=bell((ref.x+.256)*5.4)*bell((ref.z+.694)*13.);
-        float glow=.16+.56*smoothstep(.49,.67,ref.y);
-        float gleam=bell((ref.x+.328)*14.)*bell((ref.z+.646)*41.);
-        float shine=window*(.45+.64*gleam)*glow+.41*abs(wave);
-        color+=vec3(.098,.081,.046)*wave;
-        return mix(color,vec3(1.,1.,.97),min(1.,shine));
+    // 肉汁在蛋面浅洼里聚成一片。两条细流沿不同方向延伸，清亮边只在迎光侧闪现。
+    float gravy(highp vec2 p,vec3 cream) {
+        highp vec2 q=p+.016*cream.xy+.011*vec2(sin(44.*p.y),cos(36.*p.x));
+        q.y+=.13*q.x;
+        float pool=length(q*vec2(.83,1.14))-.148;
+        vec2 trail=q+vec2(.128,.018);
+        trail.y+=.36*trail.x;
+        float left=length(trail*vec2(.27,1.))-.028;
+        vec2 trickle=q-vec2(.099,.062);
+        trickle.x+=.31*trickle.y;
+        float front=length(trickle*vec2(1.,.35))-.031;
+        return min(pool,min(left,front))+.014*cream.z;
     }
 
-    vec3 scallion(vec3 p,vec3 g,vec3 v) {
-        float a=atan(p.z,p.x);
-        float r=length(p.xz);
-        float fibres=.5+.5*sin(a*62.+.51*sin(7.*a));
-        vec3 skin=mix(vec3(.75,.914,.39),vec3(.192,.612,.139),smoothstep(.048,.072,r));
-        vec3 color=mix(skin,vec3(.64,.89,.245),max(0.,g.y)*.58);
-        color*=.85+.24*dot(g,vec3(-.68,.69,.22))+.052*fibres;
-        color+=.23*bell((r-.054)*620.)+.41*pow(max(0.,dot(g,normalize(v+vec3(-.41,.82,-.41)))),47.);
-        return color;
+    vec3 custard(highp vec2 p,vec3 g,vec3 v) {
+        float r=length(p);
+        vec4 freckles=texture(materialParams_grain,p*1.64);
+        vec3 cream=texture(materialParams_grain,p*.157).rgb-.5;
+        g=normalize(g+.023*cream);
+        vec3 color=mix(vec3(1.,.792,.287),vec3(1.,.922,.549),.48-.94*p.x+.18*cream.x);
+        color+=.045*cream.y+.017*(freckles.r-.48);
+        color*=1.-.10*smoothstep(.368,.396,r);
+
+        float edge=gravy(p,cream);
+        float strength=1.-smoothstep(-.005,.011,edge);
+        float depth=smoothstep(-.012,.069,-edge+.008*freckles.b);
+        vec3 broth=mix(vec3(.894,.51,.141),vec3(.62,.243,.067),depth);
+        color=mix(color,broth+vec3(.093,.062,.024)*cream.y,strength);
+        float lightEdge=bell((edge+.003)*335.)*smoothstep(.016,.22,cream.x-.53*p.x);
+        color+=vec3(.17,.16,.11)*lightEdge;
+
+        // 香油铺成薄膜，膜缘散开一些扁平小滴，粗细与光泽都随油量变化。
+        float film=smoothstep(.02,.24,cream.x+.29*cream.y+.12*strength)*smoothstep(.07,.26,r);
+        vec2 grid=vec2(18.,22.)*p+.38*cream.xy;
+        vec4 seed=textureLod(materialParams_grain,(floor(grid)*37.+.5)/512.,0.);
+        vec2 lens=fract(grid)-.5+.48*(seed.ag-.5);
+        float radius=.04+.21*seed.b*seed.b;
+        vec2 drop=lens/radius;
+        float ring=length(drop);
+        float oil=smoothstep(.49,.66,seed.r)*smoothstep(.08,.19,r);
+        float coat=oil*(1.-smoothstep(.79,1.08,ring));
+        color+=vec3(.026,-.078,-.19)*(.60*film+coat);
+        color-=vec3(.05,.085,.12)*oil*bell((ring-1.)*4.);
+        color+=vec3(.23,.28,.37)*oil*bell(length(drop+vec2(.41,.38))*2.4);
+
+        vec3 ref=reflect(-v,g);
+        float window=bell((ref.x+.292)*10.)*bell((ref.z+.682)*13.);
+        float gleam=bell((ref.x+.317)*28.)*bell((ref.z+.657)*62.);
+        float fringe=bell((ref.x+.306)*35.)*bell((ref.z+.702)*118.);
+        float shine=window*(.22+.14*film+.56*gleam+.37*fringe);
+        color=mix(color,vec3(1.,1.,.97),min(1.,shine));
+        return color*(1.-vec3(.19,.24,.26)*variable_surface.w);
+    }
+
+    vec3 pork(vec3 g,vec3 v) {
+        vec3 p=variable_local.xyz;
+        vec3 grain=texture(materialParams_grain,p.xz*1.21+p.y*vec2(.57,-1.82)).rgb-.5;
+        g=normalize(g+.36*grain.bgr);
+        float ao=variable_surface.w;
+        float key=clamp(.51+.53*dot(g,vec3(-.64,.74,.2)),0.,1.);
+        float lean=clamp(1.-1.83*ao+.85*grain.x+.38*grain.z,0.,1.);
+        vec3 color=mix(vec3(.412,.165,.071),vec3(.773,.427,.188),lean);
+        float fat=1.-smoothstep(.07,.11,ao);
+        color=mix(color,vec3(.929,.686,.439),fat);
+        color*=mix(vec3(.62,.46,.33),vec3(1.,.97,.91),key)*(1.-.39*ao);
+        vec3 h=normalize(v+vec3(-.53,.78,-.31));
+        float oil=pow(max(.5,dot(g,h)),58.)*(.30+.61*grain.y+.09*fat);
+        return mix(color,vec3(1.,.905,.664),oil*(1.-ao));
     }
 
     void material(inout MaterialInputs m) {
@@ -160,13 +189,13 @@ fragment {
         vec3 g=normalize(variable_surface.xyz);
         float part=materialParams.part;
         if(part<.5) {
-            m.baseColor=shadow(p.xz);
+            m.baseColor=shadow(variable_local.xz);
         } else {
             vec3 color;
-            if(part<1.5) color=dough(p,g,v,variable_surface.w);
-            else if(part<2.5) color=porcelain(p,g,v);
-            else if(part<3.5) color=custard(p.xz,g,v,shot.w);
-            else color=scallion(p,g,v);
+            if(part<1.5) color=dough(p-vec3(materialParams.origin.x,0.,materialParams.origin.z),g,v,variable_surface.w);
+            else if(part<2.5) color=porcelain(variable_local.xyz,g,v);
+            else if(part<3.5) color=custard(variable_local.xz,g,v);
+            else color=pork(g,v);
             m.baseColor=vec4(clamp(color,0.,1.),1.);
         }
     }

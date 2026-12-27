@@ -52,7 +52,7 @@ def arrange(desk, timing, take):
         put((5.304, 5.37, 5.3256), n, db, .87, pan)
         put(TIP, n + .14, db - 4, 1, pan, (1700, 8200))
 
-    # 手上第一声：墩齐两端 / 干脆试夹 / 小心收住一滴水。
+    # 手上第一声：墩齐两端 / 干脆试夹 / 空筷轻合。
     if take == 1:
         pair(46, -9, .15)
         put((0, 1.62, 0), 50, -11, .53, eq=(70, 3400), fade=(.12, .54), source=score)
@@ -62,7 +62,7 @@ def arrange(desk, timing, take):
         put((0, 1.85, 0), 59, -9, .68, fade=(.1, .28), source=score)
     else:
         put((3.65, 4.72, 3.65), 22, -14, .34, eq=(65, 1150), fade=(.52, .8), source=score)
-        bead(46, -11, .12)
+        put(STICK, 46, -11, .92, .12)
 
     # 从掌风到云腹，横过声场。望见岛时把风和弦同时收远，追下去才开全频。
     put(STEAM, 34, -27, .41, .34, (310, 4000), (.18, .68), air)
@@ -76,7 +76,7 @@ def arrange(desk, timing, take):
     shape((22, 0), (30, 1), (111, 1), (131, .13), (168, .085), (179, 1),
           (208, 1.34), (226, .19), (237, .035), (248, .035), (252, 1))
 
-    # 提梁：轻挑、偷撬、用背侧硬勾。第二支在弹飞和撞镜两处各给一记重音。
+    # 提梁：轻挑、偷撬、反腕勾起。第二支在弹飞和撞镜两处各给一记重音。
     if take == 1:
         put(TIP, 240, -9, .86)
         put(GRIP, 246, -17, -.62, -.13)
@@ -105,7 +105,7 @@ def arrange(desk, timing, take):
     put(GUST, 374, -12, .83, -.09, (86, 2700), (.14, .25), air)
     put(STEAM, 378, -19, .73, 0, (620, 7200), (.04, .54), air)
 
-    # 各自剪入尾奏。第一支从落盘开始铺开，第二支短而亮，第三支等葱落水才起。
+    # 各自剪入尾奏。第一支从落盘开始铺开，第二支短而亮，第三支瓷碗亮相后留白。
     if take == 1:
         put((3.65, 6.55, 4.987), 456, -9, .78, fade=(.19, .5), source=score)
         put(BOUNCE, 402, -8)
@@ -118,10 +118,7 @@ def arrange(desk, timing, take):
             put((8.16, 8.28, 8.1923), n, db, .74, pan, (90, 1800))
     else:
         put(BOUNCE, 402, -12, .68, 0, (92, 2300))
-        put(STICK, 402, -14, .89)
-        put(TIP, 414, -20, .97, .09)
-        bead(420, -7, 0)
-        put((5.36, 5.58, 5.4628), 426, -19, .52, 0, (220, 3300), (.12, .2))
+        # 蒸蛋是成品，只有落碗轻响。给窗光和蒸汽留出静场，不再补一声落料。
         put((4.40, 6.33, 4.987), 456, -8, .91, fade=(.15, .54), source=score)
 
     # 五星逐颗点亮，末颗收重；菜名由母带尾奏托起，不另配落印。
@@ -161,6 +158,7 @@ def main():
     parser.add_argument("--root", type=Path, default=HERE.parents[1])
     parser.add_argument("--timings", type=Path, default=HERE)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--first-only", action="store_true", help="只读 take1.csv，生成第一支 t1.ogg")
     edition = parser.add_mutually_exclusive_group()
     edition.add_argument("--morning", dest="edition", action="store_const", const="morning",
                          help="第一条使用晨光版")
@@ -175,7 +173,8 @@ def main():
     desk = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(desk)
     args.out.mkdir(parents=True, exist_ok=True)
-    for take in (1, 2, 3):
+    takes = (1,) if args.first_only else (1, 2, 3)
+    for take in takes:
         timing = args.timings / f"take{take}.csv"
         gain = "highpass=f=38,volume=3dB,alimiter=limit=0.79:attack=3:release=65:level=0:latency=1"
         tags = []

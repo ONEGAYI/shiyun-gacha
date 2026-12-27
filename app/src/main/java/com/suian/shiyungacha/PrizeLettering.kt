@@ -90,8 +90,9 @@ internal class PrizePlate(val title:Int,val stars:Int,val press:DrawScope.(Float
 @Composable
 internal fun rememberPrizePlate(dish:String,w:Int,h:Int, ink:ImageBitmap?=null): PrizePlate {
     if (SealCue.matches(dish, ink!=null)) {
-        return remember {
-            val printer=SealPrinter()
+        if (ink != null) PrepareSeal(dish, ink)
+        return remember(dish, ink) {
+            val printer = SealPrinter(dish, ink?.asAndroidBitmap())
             PrizePlate(title=456,stars=452) { source,frame -> printer.print(this,source,frame) }
         }
     }
@@ -105,11 +106,11 @@ internal fun rememberPrizePlate(dish:String,w:Int,h:Int, ink:ImageBitmap?=null):
     val unit = minOf(w / 720f, h / 1280f)
     val height = h / unit
     val layout = remember(height) { PrizeLayout(height) }
-    val custom = remember(measurer, dish, layout, ink) {
-        if (dish == "茶叶蛋" || ink!=null) null else measurer.typeset(dish, layout)
+    val custom = remember(measurer, dish, layout) {
+        if (dish == "茶叶蛋") null else measurer.typeset(dish, layout)
     }
     val face = remember(custom) { custom?.let { gold(it.size.height.toFloat()) } }
-    return remember(dies,custom,layout,unit,face,ink) {
+    return remember(dies,custom,layout,unit,face) {
         PrizePlate(word.cue,dies[4].cue) { n, _ ->
             val revealed = n >= word.cue
             withTransform({
@@ -127,16 +128,7 @@ internal fun rememberPrizePlate(dish:String,w:Int,h:Int, ink:ImageBitmap?=null):
                         translate(-star.box.width / 2, -star.box.height / 2)
                     }) { strike(star, n) }
                 }
-                if (revealed && ink!=null) {
-                    // 固定片名与茶叶蛋采用同一字号和弹性，整幅字版含四倍采样的留边。
-                    val k=layout.fit(ink.width/4f,ink.height/4f)*impression(n,word.cue)/4f
-                    withTransform({
-                        translate(0f,layout.titleY)
-                        scale(k,k,Offset.Zero)
-                        translate(-ink.width/2f,-ink.height/2f)
-                    }) { drawImage(ink,srcOffset=androidx.compose.ui.unit.IntOffset.Zero,
-                        srcSize=androidx.compose.ui.unit.IntSize(ink.width,ink.height),filterQuality=FilterQuality.High) }
-                } else if (revealed) {
+                if (revealed) {
                     val w = custom?.size?.width?.toFloat() ?: word.box.width
                     val h = custom?.size?.height?.toFloat() ?: word.box.height
                     val k = layout.fit(w, h) * impression(n, word.cue)

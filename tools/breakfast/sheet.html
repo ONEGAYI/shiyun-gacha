@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>早市十八味 · 早餐餐单</title>
+<style>
+*{box-sizing:border-box}
+:root{--red:#a23920;--ink:#203b37;--paper:#faf6e9;--rule:#c8c3ab;--serif:STZhongsong,'Songti SC',SimSun,serif;--kai:STKaiti,kaiti,serif}
+html{background:var(--paper)}
+body{color:var(--ink);margin:0;width:1200px;height:1697px;padding:33px 50px 27px;position:relative;font-family:var(--serif);background:var(--paper)}
+body:before{content:"";pointer-events:none;position:absolute;inset:16px;border:1.4px solid #b8b293}
+header,footer,.mark,section,.dish,.rail,.special .dish{display:flex;align-items:center}
+header{height:146px;justify-content:space-between;border-bottom:4px double var(--ink)}
+.mark{gap:19px}
+.mark svg{color:var(--red);width:78px;height:78px;flex-shrink:0}
+.mark b{font-size:27px;font-family:var(--kai);letter-spacing:.1em;display:block}
+.mark span{font-size:15px;letter-spacing:.29em;font-family:Georgia,serif;color:#8c543c;display:block;margin-top:6px}
+h1,h2,h3,p{margin:0}
+h1{font:78px/1.2 STXingkai,STKaiti,KaiTi,serif;letter-spacing:.11em;white-space:nowrap}
+.ticket{width:210px;display:flex;align-items:center;justify-content:flex-end;gap:20px}
+.sun{width:97px;height:74px;color:#bb8048}
+.seal{width:56px;height:62px;padding-top:6px;background:var(--red);border:1px solid var(--red);outline:1px solid #edb994;outline-offset:-5px;color:var(--paper);font:700 22px/1.07 var(--kai);text-align:center;transform:rotate(3deg)}
+section{display:grid;grid-template-columns:70px repeat(4,minmax(0,1fr));height:300px;column-gap:18px;border-bottom:1px solid var(--rule)}
+section.special{grid-template-columns:70px 1fr 1fr;height:232px}
+.rail{height:100%;flex-direction:column;justify-content:center;gap:14px}
+.badge{display:grid;place-items:center;border:1.4px solid var(--red);width:33px;height:34px;font:700 23px var(--kai);color:var(--red)}
+.rail h2{font-size:26px;font-weight:500;line-height:1.26;letter-spacing:.19em;writing-mode:vertical-rl;color:#264e48}
+.dish{flex-direction:column;justify-content:center;gap:11px;min-width:0}
+.dish img{width:100%;aspect-ratio:1.22;object-fit:cover;display:block;border-radius:4px}
+.dish-copy{text-align:center;width:100%}
+h3{font-size:25px;letter-spacing:.06em;line-height:1.25;font-weight:600;white-space:nowrap}
+.dish p{color:#625e4c;font:17px/1.35 var(--kai);letter-spacing:.01em;margin-top:5px;white-space:nowrap}
+.special{border-bottom:1.5px solid #b49b72}
+.special .badge{color:var(--paper);background:var(--red)}
+.special .dish{flex-direction:row;gap:17px;align-items:center}
+.special .dish img{width:232px;height:188px;border-radius:50% / 50%}
+.special .dish-copy{width:220px}
+.special h3{font:normal 46px/1.35 STXingkai,var(--kai)}
+.special p{font-size:18px;color:#79553c}
+footer{height:59px;justify-content:space-between;font:20px/1 var(--kai);color:#51665a;letter-spacing:.12em}
+footer .line{flex:1;height:1px;background:var(--rule);margin:0 20px}
+footer b{font-size:19px;color:var(--red);font-weight:500}
+footer .steam{font:italic 20px Georgia;letter-spacing:.13em}
+@page{size:A4;margin:0}
+@media print{
+  html{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  body{zoom:.659}
+}
+</style>
+<header>
+  <div class="mark">
+    <svg viewBox="0 0 84 84" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round">
+      <path d="M11 40v23c0 17 62 17 62 0V40M11 51c1 16 61 16 62 0"/>
+      <ellipse cx="42" cy="40" rx="31" ry="12"/>
+      <path d="M34 39q7-8 16 0M27 20c6-7-5-8 1-13m13 12c7-8-6-10 1-16m13 17c6-7-5-8 1-13"/>
+    </svg>
+    <div><b>食运降临</b><span>SHIYUN</span></div>
+  </div>
+  <h1>早市十八味</h1>
+  <div class="ticket">
+    <svg class="sun" viewBox="0 0 105 76" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8">
+      <circle cx="54" cy="32" r="23" fill="#e7ae63" stroke="none"/>
+      <path d="M2 38h32q13-19 28-4h18q4-11 17-3M8 47h31m9 0h46M21 55h38m9 0h34M38 64h40" stroke="#9a7d4b"/>
+    </svg>
+    <div class="seal">早餐<br>食单</div>
+  </div>
+</header>
+<main></main>
+<footer><span>今天吃什么？</span><span class="line"></span><b>一笼热气，趁早开席</b><span class="line"></span><span class="steam">01 — 18</span></footer>
+</html>
