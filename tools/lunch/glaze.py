@@ -260,9 +260,9 @@ def shores(scene, t, cx, horizon, eye, height, near, far):
                       5.28*p, 6.1*p, side > 0)
 
 
-def underpass(scene, t, cx, horizon, eye, height, near):
+def underpass(scene, t, cx, horizon, eye, height, near, *, depth=3.94):
     """射线和筒拱相交。水面下按虚像延拓，券石的明暗随出洞距离变化。"""
-    if near < -3.94:
+    if near < -depth:
         return
     u, v = (X[:, ::2]-cx)/F, (horizon-Y[::2])/F
     a, b = u*u+v*v+1e-7, eye*u+height*v
@@ -275,7 +275,7 @@ def underpass(scene, t, cx, horizon, eye, height, near):
     light += 76*clip((z-near-2.1)*.54)**2-21*clip(1-seam*16)
     light += 17*clip(1-abs(seam-.085)*22)
     light += 13*np.sin(z*8+np.cos(theta*1.6+t*4)+t*4)**8
-    mask = clip((near+3.94-z)*48)*clip((z-near)*48)*ease(t, 1.66, 2.44)
+    mask = clip((near+depth-z)*48)*clip((z-near)*48)*ease(t, 1.66, 2.44)
     scene.paste(Image.fromarray(byte(light)).resize((W, H), BILINEAR), (0, 0),
                 Image.fromarray(byte(mask*255)).resize((W, H), BILINEAR))
 
@@ -314,11 +314,11 @@ def reflections(scene, t, horizon, shadow):
     return result
 
 
-def canal(t):
+def canal(t, *, shift=0., rise=0., print_ink=False, depth=3.94):
     near = 1.4+(3.66-t)*5.75
     shadow = ease(t, 3.27, 3.86) * (1-ease(t, 4., 4.42))
-    horizon = 532+35*sin(3*t-8)+94*ease(t, 3.88, 4.58)+910*ease(t, 4.55, 5.83)
-    cx = 270+28*sin((t-1.68)*3.25)
+    horizon = rise+532+35*sin(3*t-8)+94*ease(t, 3.88, 4.58)+910*ease(t, 4.55, 5.83)
+    cx = 270+shift+28*sin((t-1.68)*3.25)
     eye = .56*sin((t-1.68)*2.35)*ease(t, 1.7, 2.16)
     height = 1.34-.54*ease(t, 1.78, 3.)+.25*sin(3.5*t)
     scene = sky(t, cx, horizon)
@@ -331,7 +331,8 @@ def canal(t):
 
     fringe(-1, 4.5)
     fringe(1, 6.2)
-    underpass(scene, t, cx, horizon, eye, height, near)
+    if not print_ink:
+        underpass(scene, t, cx, horizon, eye, height, near, depth=depth)
     if near > .65:
         p = F/near
         for sign in (1, -1):
@@ -454,7 +455,7 @@ def petal(im, t):
     draw_petal(im, *flight(t), shadow=k)
 
 
-def draw_petal(im, x, y, width, angle, roll, shadow=0.):
+def draw_petal(im, x, y, width, angle, roll, shadow=0., *, relief=0., warm=0.):
     """片中与桌上是同一片金叶；投影只在接近承托面时出现。"""
     r = round(width*.85)
     a = radians(angle)
@@ -462,12 +463,21 @@ def draw_petal(im, x, y, width, angle, roll, shadow=0.):
     s = u*cos(a)+v*sin(a)
     h = np.sqrt(clip(1-s*s))*(.48+.241*s)*roll
     axis = .19*(1-s*s)*sin(a+1.3) + .13*s*s
+    if relief:
+        # 纸上的薄瓣向上弯起来，两侧截面渐近微距叶舟；同一条中脉不换位。
+        h += relief*(clip(1-s*s)**.65*(.51+.15*s)*roll-h)
+        axis += relief*(.145*s*s-.048-axis)
     q = (-u*sin(a)+v*cos(a)-axis)/(h+.002)
-    edge = np.minimum((1-abs(q))*h, 1-abs(s)-.151*np.exp(-(q/.32)**2)*clip(s))
+    edge = np.minimum((1-abs(q))*h, 1-abs(s)-.151*(1-relief)*np.exp(-(q/.32)**2)*clip(s))
     tint = clip(.29+s*.3-q*.22+.35*abs(q)+.2*np.cos(4*q+a))
     tint += .11*np.sin(q*29+4*s+a)+.37*clip(1-abs(q)*14)+.16*np.cos(q*8-s*3)
     tint += .36*clip(1-edge*16)
     color = byte(np.stack((246+tint*36, 107+tint*131, 2+154*clip(1.54*tint-.51)), -1))
+    if relief:
+        highlight = .14*s+.34*abs(q)**2+.40*clip(1-abs(q)*7)+.06*np.cos(7*q)
+        leaf = np.stack((223+25*highlight+10*warm, 146+62*highlight+8*warm,
+                         73+42*highlight+31*warm),-1)
+        color = byte(color+(leaf-color)*relief)
     opacity = Image.fromarray(byte(255*clip(edge*width*.37+.17)))
     location = round(x)-r, round(y)-r
     if shadow > 0:
@@ -475,7 +485,7 @@ def draw_petal(im, x, y, width, angle, roll, shadow=0.):
         shade = opacity.filter(ImageFilter.GaussianBlur(1+(1-k)*5)).point(lambda v: v*.76*k)
         im.paste((50, 34, 7), (location[0]-2, location[1]+3, location[0]+2*r-2,
                               location[1]+2*r+3), shade)
-    glow = np.exp(-3.2*(u*u+v*v))*(64+49*roll)
+    glow = np.exp(-3.2*(u*u+v*v))*(64+49*roll)*(1.-relief)
     im.paste((255, 197, 35), (*location, location[0]+2*r, location[1]+2*r),
              Image.fromarray(byte(glow)))
     im.paste(Image.fromarray(color), location, opacity)
