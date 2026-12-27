@@ -113,6 +113,27 @@ class Sources(unittest.TestCase):
 
 
 class Catalogue(unittest.TestCase):
+    def test_trays_have_their_own_take_and_synchronous_comparison(self):
+        main = history.describe(history.clip_key("v19_1", "animatic/V19.1-端上桌.mp4"), 40)
+        pair = history.describe(history.clip_key("v19_1", "animatic/V19.1-端盘对照.mp4"), 21)
+        old = history.describe(history.clip_key("v19", "animatic/V19-开席入格.mp4"), 35)
+        self.assertEqual(("V19.1", "实录", True), (main["version"], main["kind"], main["primary"]))
+        self.assertTrue(old["primary"])
+        self.assertEqual(("V19.1", "对照"), (pair["version"], pair["kind"]))
+        self.assertGreater(main["order"], old["order"])
+        self.assertGreaterEqual(main["order"], pair["order"])
+        chapters = main["chapters"]
+        self.assertEqual(["搭配", "开席", "入格", "换一道", "整餐重抽", "食单"], [c["label"] for c in chapters])
+        self.assertAlmostEqual(main["anchor"], chapters[1]["t"]+4.5)
+        self.assertIn("云上来客", main["note"])
+        self.assertIn("烧卖", pair["note"])
+        self.assertEqual(["连抽入格", "换一道", "整餐重抽", "半速看换菜"], [c["label"] for c in pair["chapters"]])
+        self.assertIsNone(pair["anchor"])
+        for clip in (main, pair):
+            beats = clip["chapters"]
+            self.assertTrue(all(c["t"] <= c["still"] for c in beats))
+            self.assertTrue(all(a["still"] < b["t"] for a, b in zip(beats, beats[1:])))
+
     def test_feast_is_an_interactive_recording_with_separate_replacement_and_redraw(self):
         key = history.clip_key("v19", "animatic/V19-开席入格.mp4")
         clip = history.describe(key, 40.0)
