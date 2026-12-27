@@ -154,4 +154,26 @@ class FamilyLobbyTest {
         assertEquals("赶车", user.active!!.name)
         assertEquals("今天吃什么",user.action)
     }
+
+    @Test fun upgradesHistoryEvenIfThereWasNeverAMenuPreference() {
+        var calls = 0
+        val unopened = migratedLobby(null, 13, dishes, null, null) { old, rows, count ->
+            calls++
+            assertTrue(old.pools.isEmpty())
+            assertTrue(rows.isEmpty())
+            assertEquals(0, count)
+            rows
+        }
+        assertEquals(1, calls)
+        assertEquals(Meal.LUNCH, unopened.meal)
+        assertTrue(unopened.menus.isEmpty())
+        assertEquals("挑几道午餐", unopened.action)
+        val prior = MenuBook(listOf(Pool(Meal.DINNER, "晚饭", listOf("奶茶"))))
+        val migrated = migratedLobby(prior.encode(), 9, dishes, emptySet(), 0) { _, rows, count ->
+            assertEquals(0, count)
+            rows.map { it.copy(presets = listOf(daily)) }
+        }
+        assertEquals(Meal.DINNER, migrated.meal)
+        assertEquals(daily, migrated.active!!.presets.single())
+    }
 }

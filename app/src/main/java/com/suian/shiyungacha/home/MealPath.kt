@@ -71,8 +71,7 @@ internal data class MealPath(
     private fun replacePresets(next: MealMenu): MealPath {
         if (basket != null) return change(basket.copy(menu = next))
         // 只写预设，不覆盖用户在菜单页留存的菜品草稿。
-        val updated = lobby.copy(menus = lobby.menus.map { if (it.id == next.id) next else it })
-        return copy(lobby = updated)
+        return copy(lobby = lobby.updatePresets(next))
     }
 
     fun keepPreset(): MealPath {

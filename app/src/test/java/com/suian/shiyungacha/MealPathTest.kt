@@ -87,4 +87,16 @@ class MealPathTest {
         assertEquals(more, removed.lobby.active!!.presets.single())
         assertEquals(home, home.edit().measure().tune(two.copy(name="早班")).keepPreset().closePanel().cancel())
     }
+
+    @Test fun newPresetsAndSelectionSurviveSavingAnOlderDishDraft() {
+        val working = home.edit().change(EditBasket(menu.copy(name = "周一门口"), more)).back()
+        val open = working.measure().tune(two.copy(name = "夜班")).keepPreset().closePanel()
+        val saved = open.edit().save()
+        assertEquals("周一门口", saved.lobby.active!!.name)
+        assertEquals(listOf("赶车", "夜班"), saved.lobby.active!!.presets.map { it.name })
+        assertEquals("夜班", saved.lobby.active!!.selected)
+        val other = working.lobby.pickPreset(null)
+        assertNull(MealPath(other).edit().save().lobby.active!!.selected)
+        assertTrue(working.measure().removePreset("赶车").closePanel().edit().save().lobby.active!!.presets.isEmpty())
+    }
 }
