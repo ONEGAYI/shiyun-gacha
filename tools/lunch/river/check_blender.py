@@ -83,6 +83,26 @@ def check_inkboat(atlas):
     previous=boat.leaf.location.copy()
     boat.animate(258,'B')
     assert not boat.leaf.hide_render and (boat.leaf.location-previous).length<9
+    # 微距不能突然放大叶片，或在落稳时像飞离水面。以叶脉和铺开的叶面实算投影。
+    poses=[]
+    xyz=np.array([tuple(v.co) for v in boat.leaf.data.vertices])
+    for f in range(258,325):
+        boat.animate(f,'A')
+        v=boat.leaf
+        cam=rig('A',f/FPS)
+        pos=(xyz*np.array(v.scale)) @ np.array(v.rotation_quaternion.to_matrix()).T
+        pos+=np.asarray(v.location)-cam.eye
+        eye=pos @ cam.basis().T
+        proj=eye[:,:2]*(cam.lens*15/-eye[:,2])[:,None]
+        axis=proj[-9]-proj[8]
+        size=np.linalg.norm(axis)
+        tall=np.ptp(proj @ np.array([-axis[1],axis[0]])/size)
+        poses.append((size,tall))
+    lengths,heights=np.array(poses).T
+    print('A 匙心投影长宽，隔 5 帧',np.round(poses[::5],1))
+    assert 80<lengths[0]<87 and lengths.max()<87
+    assert heights[:25].max()<30 and np.diff(heights).max()<1.1
+    assert lengths[-1]<70 and heights[0]>17
     # 真实空间里叶片不应越过镜头后忽大忽小，也不能盖住观众在窗外已看见的饭碗。
     lengths=[]
     separations=[]
@@ -120,10 +140,10 @@ def check_inkboat(atlas):
             loc,rot,size=inkboat.pose(t,branch)
             inv=Matrix.Rotation(-delivery(t)[1],3,'Z')
             centre=inv @ Vector(loc-mount(t,SPOON))
-            turn=inv @ rot.to_matrix()
+            turn=inv @ rot.to_matrix() @ Matrix.Diagonal(inkboat.dimensions(branch,t,size))
             min_gap=1e3
             for v in boat.leaf.data.vertices:
-                point=centre + turn @ (v.co * size)
+                point=centre + turn @ v.co
                 hit=bvh.ray_cast((point.x,point.y,10.),(0,0,-1.))[0]
                 if hit:
                     min_gap=min(min_gap,point.z-hit.z-.0055*size)

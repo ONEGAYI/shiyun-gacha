@@ -104,7 +104,7 @@ def camera_frame(cam, shot, t):
     boat=to_spoon@look
     if shot=='A':
         focus=max(2.,boat)+(hero-max(2.,boat))*ease(t,5.55,6.52)
-        stop=.32-.239*ease(t,4.44,5.78)
+        stop=.32-.239*ease(t,4.44,5.78)+.50*(1-ease(t,4.53,4.92))
     else:
         focus=dist+(boat-dist)*ease(t,5.36,6.12)
         focus+=(hero-focus)*ease(t,6.10,6.52)

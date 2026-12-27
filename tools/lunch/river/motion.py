@@ -137,7 +137,9 @@ _HERO = np.array([
 
 def rig(shot,t):
     if shot=='A':
-        a=path(t,_BASIN).copy()
+        # 让白瓷弧边在小舟收势中就从上沿出现，最后回到原来的端盘时刻。
+        lead=.096*ease(t,4.30,4.45)*(1-ease(t,4.45,4.99))
+        a=path(t+lead,_BASIN).copy()
         a[:3]+=mount(t,SPOON)
         a[3:6]+=mount(t,SPOON)
     elif shot=='B':
