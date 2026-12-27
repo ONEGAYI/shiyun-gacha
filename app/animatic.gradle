@@ -1,4 +1,4 @@
-// 只在预演变体中生成新摄影机、时钟和工作声轨；正式试演不依赖这些文件。
+// 家庭试演与独立审片共用摄影机、时钟和工作声轨。
 def repo = rootProject.projectDir
 def tools = new File(repo, 'tools/animatic')
 def python = providers.environmentVariable('SHIYUN_PYTHON').getOrElse(
@@ -36,9 +36,6 @@ def mix = tasks.register('mixAnimatic', Exec) {
     commandLine python, '-B', 'tools/animatic/sound.py', '--out', new File(dest,'board_mix.ogg')
     doFirst { dest.mkdirs() }
 }
-android.sourceSets.animatic.assets.srcDir(assets)
-android.sourceSets.animatic.res.srcDir(resources)
-tasks.matching { it.name == 'preAnimaticBuild' }.configureEach { dependsOn shoot, mix }
 tasks.withType(Test).configureEach {
     if (name == 'testAnimaticUnitTest') {
         dependsOn shoot
@@ -47,45 +44,54 @@ tasks.withType(Test).configureEach {
 }
 
 // 早市晴光场景共用一张放映表和《云上来客》音轨，保留握筷原画及各自的题字。
-if (providers.gradleProperty('triptych').isPresent()) {
-    def cuts = new File(repo, 'tools/triptych')
-    def dest = layout.buildDirectory.dir('generated/three/assets')
-    def assembleTakes = tasks.register('prepareThreeTakes') {
-        group = 'art'
-        inputs.files(fileTree(cuts) { include 'take1.csv', 'mix.py', 'skyguest.py', 'morning.py', 'bamboo.py', 'titles.py' },
-                     new File(repo,'tools/art/sound/mix.py'), new File(repo,'art/celestial/hand.png'))
-        inputs.files(fileTree(new File(repo,'art/audio')) { include 'air.wav', 'foley.wav', 'skyguest.wav' })
-        def font = providers.environmentVariable('SHIYUN_CALLIGRAPHY').getOrElse(
-            System.getProperty('os.name').startsWith('Windows') ?
-                new File(System.getenv('WINDIR'),'Fonts/simkai.ttf').absolutePath : 'simkai.ttf')
-        inputs.file(file(font))
-        inputs.properties(python:python, ffmpeg:providers.environmentVariable('FFMPEG').getOrElse('ffmpeg'))
-        def folder = dest.get().dir('triptych').asFile
-        // 旧版生成物可能在上次构建后才被放回；只清理这四个文件。
-        def obsolete = ['take2.csv', 'take3.csv', 't2.ogg', 't3.ogg'].collect { new File(folder, it) }
-        outputs.dir(folder)
-        outputs.upToDateWhen { !obsolete.any { it.isFile() } }
-        doLast {
-            folder.mkdirs()
-            obsolete.findAll { it.isFile() }.each { java.nio.file.Files.delete(it.toPath()) }
-            new File(folder,'take1.csv').bytes = new File(cuts,'take1.csv').bytes
-            new File(folder,'hand.png').bytes = new File(repo,'art/celestial/hand.png').bytes
-            project.exec {
-                workingDir repo
-                environment 'PYTHONUTF8','1'
-                environment 'TMP',temporaryDir.absolutePath
-                environment 'TEMP',temporaryDir.absolutePath
-                commandLine python,'-B',new File(cuts,'titles.py'),'--out',folder,'--font',font
-            }
-            project.exec {
-                workingDir repo
-                environment 'PYTHONUTF8','1'
-                environment 'TMP',temporaryDir.absolutePath
-                environment 'TEMP',temporaryDir.absolutePath
-                commandLine python,'-B',new File(cuts,'mix.py'),'--skyguest','--first-only','--out',folder
-            }
+def cuts = new File(repo, 'tools/triptych')
+def takes = layout.buildDirectory.dir('generated/three/assets')
+def assembleTakes = tasks.register('prepareThreeTakes') {
+    group = 'art'
+    inputs.files(fileTree(cuts) { include 'take1.csv', 'mix.py', 'skyguest.py', 'morning.py', 'bamboo.py', 'titles.py' },
+                 new File(repo,'tools/art/sound/mix.py'), new File(repo,'art/celestial/hand.png'))
+    inputs.files(fileTree(new File(repo,'art/audio')) { include 'air.wav', 'foley.wav', 'skyguest.wav' })
+    def font = providers.environmentVariable('SHIYUN_CALLIGRAPHY').getOrElse(
+        System.getProperty('os.name').startsWith('Windows') ?
+            new File(System.getenv('WINDIR'),'Fonts/simkai.ttf').absolutePath : 'simkai.ttf')
+    inputs.file(file(font))
+    inputs.properties(python:python, ffmpeg:providers.environmentVariable('FFMPEG').getOrElse('ffmpeg'))
+    def folder = takes.get().dir('triptych').asFile
+    // 旧版生成物可能在上次构建后才被放回；只清理这四个文件。
+    def obsolete = ['take2.csv', 'take3.csv', 't2.ogg', 't3.ogg'].collect { new File(folder, it) }
+    outputs.dir(folder)
+    outputs.upToDateWhen { !obsolete.any { it.isFile() } }
+    doLast {
+        folder.mkdirs()
+        obsolete.findAll { it.isFile() }.each { java.nio.file.Files.delete(it.toPath()) }
+        new File(folder,'take1.csv').bytes = new File(cuts,'take1.csv').bytes
+        new File(folder,'hand.png').bytes = new File(repo,'art/celestial/hand.png').bytes
+        project.exec {
+            workingDir repo
+            environment 'PYTHONUTF8','1'
+            environment 'TMP',temporaryDir.absolutePath
+            environment 'TEMP',temporaryDir.absolutePath
+            commandLine python,'-B',new File(cuts,'titles.py'),'--out',folder,'--font',font
+        }
+        project.exec {
+            workingDir repo
+            environment 'PYTHONUTF8','1'
+            environment 'TMP',temporaryDir.absolutePath
+            environment 'TEMP',temporaryDir.absolutePath
+            commandLine python,'-B',new File(cuts,'mix.py'),'--skyguest','--first-only','--out',folder
         }
     }
-    android.sourceSets.animatic.assets.srcDir(dest)
-    tasks.matching { it.name == 'preAnimaticBuild' }.configureEach { dependsOn assembleTakes }
+}
+
+def triple = providers.gradleProperty('triptych').isPresent()
+['probe', 'animatic'].each { name ->
+    def sources = android.sourceSets[name]
+    def pre = "pre${name.capitalize()}Build"
+    sources.assets.srcDir(assets)
+    sources.res.srcDir(resources)
+    tasks.matching { it.name == pre }.configureEach { dependsOn shoot, mix }
+    if (name == 'probe' || triple) {
+        sources.assets.srcDir(takes)
+        tasks.matching { it.name == pre }.configureEach { dependsOn assembleTakes }
+    }
 }
