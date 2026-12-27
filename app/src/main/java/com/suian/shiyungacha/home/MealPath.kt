@@ -1,0 +1,94 @@
+package com.suian.shiyungacha
+
+/** 搭配面板的来源决定完成和关闭时的去向。补菜时原面板退到编辑器后面。 */
+internal data class Measure(
+    val key: String,
+    val amount: PortionEdit,
+    val fromWall: Boolean,
+)
+
+internal data class MealPath(
+    val lobby: FamilyLobby,
+    val basket: EditBasket? = null,
+    val panel: Measure? = null,
+    val supplying: Boolean = false,
+) {
+    val menu get() = basket?.menu ?: lobby.active
+    val lostGroups get() = panel?.amount?.counts.orEmpty().keys - menu?.categories.orEmpty().map { it.id }
+
+    fun edit(id: String? = null, create: Boolean = false): MealPath {
+        val next = if (id == null) lobby else lobby.choose(id)
+        return MealPath(next, next.begin(create, id))
+    }
+
+    fun change(value: EditBasket): MealPath {
+        require(basket?.menu?.id == value.menu.id)
+        return copy(lobby = lobby.edit(value), basket = value)
+    }
+
+    fun back() = copy(basket = null, supplying = false)
+    fun cancel() = back().copy(lobby = lobby.cancel(requireNotNull(basket).menu.id))
+
+    fun save(): MealPath {
+        val draft = requireNotNull(basket)
+        val next = lobby.save(draft.menu)
+        if (!supplying) return MealPath(next.tune(draft.menu.id, null))
+        val original = requireNotNull(panel).amount
+        // 补菜时若删了分类，编辑器内明确选择的份数迁移也要带回。
+        val adjusted = if (draft.plan == original.combination) original else PortionEdit.from(draft.plan)
+        return back().copy(lobby = next).tune(adjusted)
+    }
+
+    fun measure(wall: Combination? = null): MealPath {
+        val target = requireNotNull(menu)
+        val key = if (basket != null) FamilyLobby.editorKey(target.id) else target.id
+        val initial = wall?.let { PortionEdit.from(it) } ?: lobby.tuning[key]
+            ?: PortionEdit.from(basket?.plan ?: target.defaultCombination, basket?.allowRepeat ?: false)
+        return copy(panel = Measure(key, initial, wall != null))
+    }
+
+    fun tune(amount: PortionEdit): MealPath {
+        val current = requireNotNull(panel)
+        return copy(lobby = lobby.tune(current.key, amount), panel = current.copy(amount = amount))
+    }
+
+    fun closePanel() = copy(lobby = lobby.tune(requireNotNull(panel).key, null), panel = null)
+
+    fun toEditor(): MealPath {
+        val amount = requireNotNull(panel).amount
+        val draft = requireNotNull(basket)
+        val selection = amount.combination
+        return closePanel().change(draft.copy(plan = selection, allowRepeat = amount.allowRepeat))
+    }
+
+    fun supply(): MealPath {
+        if (basket != null) return toEditor()
+        val plan = requireNotNull(panel).amount
+        val target = lobby.begin().copy(plan = plan.combination, allowRepeat = false)
+        return copy(basket = target, supplying = true)
+    }
+
+    private fun replacePresets(next: MealMenu): MealPath {
+        if (basket != null) return change(basket.copy(menu = next))
+        // 只写预设，不覆盖用户在菜单页留存的菜品草稿。
+        val updated = lobby.copy(menus = lobby.menus.map { if (it.id == next.id) next else it })
+        return copy(lobby = updated)
+    }
+
+    fun keepPreset(): MealPath {
+        val target = requireNotNull(menu)
+        val portion = requireNotNull(panel).amount
+        val name = portion.name.singleLineName().trim()
+        if (!name.hasVisibleName() || portion.amount == 0 || lostGroups.isNotEmpty()) return this
+        val named = portion.combination.copy(name = name)
+        val saved = if (target.presets.any { it.name == name })
+            target.presets.map { if (it.name == name) named else it } else target.presets + named
+        return replacePresets(target.copy(presets = saved, selected = name)).tune(portion.copy(name = ""))
+    }
+
+    fun removePreset(name: String): MealPath {
+        val target = requireNotNull(menu)
+        return replacePresets(target.copy(presets = target.presets.filterNot { it.name == name },
+            selected = target.selected.takeUnless { it == name }))
+    }
+}

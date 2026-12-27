@@ -1,168 +1,157 @@
 package com.suian.shiyungacha
 
-import android.content.Context
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class FamilyLobbyTest {
-    private class Dining : FamilyDining {
-        override val catalog = List(20) { Food("dish$it", "早餐$it") }
-        val changes = mutableListOf<Pair<MenuBook, MenuBook>>()
-        val pending = mutableSetOf<Int>()
-        val saved = mutableMapOf<Int, MealPlan>()
+    private val dishes = List(20) { Food("m$it", "菜$it") }
+    private val rolls = MenuDish("m0", "菜0", "m0", setOf("主食", "点心"))
+    private val milk = MenuDish("m1", "菜1", "m1", setOf("饮品"))
+    private val daily = Combination("周末", linkedMapOf("主食" to 2, "饮品" to 1))
+    private val house = MealMenu("home", Meal.BREAKFAST, "楼下", categoriesFor(Meal.BREAKFAST),
+        listOf(rolls, milk), listOf(daily))
+    private val noon = MealMenu("n", Meal.LUNCH, "食堂", categoriesFor(Meal.LUNCH),
+        listOf(MenuDish("h0", "牛肉粉", groups = setOf("主食"))))
+    private fun reload(state: FamilyLobby) = MenuCodec.decode(MenuCodec.encode(state))
+    private val home = FamilyLobby().save(house)
 
-        override fun plan(book: MenuBook) = (saved[book.page] ?: MealPlan(
-            groups = listOf("主食", "饮品"),
-            presets = listOf("赶车", "日常"),
-            portions = listOf(listOf(1, 0), listOf(1, 1)),
-            selected = 1, counts = listOf(1, 1), pending = false,
-        )).copy(pending = book.page in pending)
-
-        override fun changed(before: MenuBook, after: MenuBook) {
-            changes.add(before to after)
+    @Test fun firstUseHasThreeScenesButNotOneDishOrImplicitServing() {
+        for (meal in Meal.entries) {
+            val state = FamilyLobby(meal = meal)
+            assertEquals(3, state.scenes.size)
+            assertEquals(Meal.entries.toList(), state.scenes)
+            assertNull(state.active)
+            assertEquals("挑几道" + meal.title, state.action)
+            val basket = state.begin()
+            assertEquals(meal, basket.menu.meal)
+            assertTrue(basket.menu.dishes.isEmpty())
+            assertTrue(reload(state).menus.isEmpty())
         }
-        override fun savePlan(book: MenuBook, selected: Int, counts: List<Int>) {
-            saved[book.page] = plan(book).copy(selected = selected, counts = counts)
+        assertEquals(Meal.BREAKFAST, currentMeal(9))
+        assertEquals(Meal.LUNCH, currentMeal(14))
+        assertEquals(Meal.DINNER, currentMeal(19))
+    }
+
+    @Test fun openingOnlyReadsSavedDishesAndNeverRequiresASecondConfirmation() {
+        assertEquals("今天吃什么", home.action)
+        assertEquals(Combination(), home.active!!.defaultCombination)
+        assertEquals(1, home.active!!.defaultCombination.portions)
+        assertEquals(house, reload(home).active)
+        val empty = home.save(house.copy(dishes = emptyList()))
+        assertEquals("挑几道早餐", empty.action)
+        assertTrue(reload(empty).active!!.dishes.isEmpty())
+    }
+
+    @Test fun aDraftAndAnExistingTableCannotLockSavedMenusOrRewriteThem() {
+        val draft = EditBasket(house.copy(name = "周五", dishes = listOf(rolls)), daily,
+            writing = "新 口味🍵", fields = mapOf("flavor" to "鲜甜"))
+        val mid = reload(home.edit(draft))
+        assertEquals("今天吃什么", mid.action)
+        assertEquals(draft, mid.begin())
+        assertEquals(house, mid.active)
+        assertEquals(house, mid.cancel(house.id).active)
+        assertTrue(mid.cancel(house.id).drafts.isEmpty())
+        assertEquals(draft.menu, mid.save(draft.menu).active)
+        assertTrue(mid.save(draft.menu).drafts.isEmpty())
+    }
+
+    @Test fun switchingBetweenTwoBreakfastMenusDoesNotCreateAFourthSceneOrLoseDrafts() {
+        val bus = house.copy(id = "bus", name = "赶车", dishes = listOf(milk))
+        val book = home.edit(EditBasket(house.copy(name = "在改"), daily)).save(bus).save(noon)
+        val opened = reload(book.copy(meal = Meal.BREAKFAST))
+        assertEquals(3, opened.scenes.size)
+        assertEquals(bus, opened.active)
+        assertEquals("在改", opened.choose(house.id).begin().menu.name)
+        assertEquals(noon, opened.copy(meal = Meal.LUNCH).active)
+        assertEquals(house, opened.delete(bus.id).active)
+        assertEquals(listOf(house, noon), reload(opened.delete(bus.id)).menus)
+        assertNull(opened.copy(meal = Meal.DINNER).active)
+    }
+
+    @Test fun noAccidentalMenuCreationOnBackAndClear() {
+        val start = FamilyLobby(meal = Meal.DINNER)
+        val draft = start.begin()
+        val edited = draft.copy(menu = draft.menu.copy(dishes = listOf(milk)))
+        val mid = reload(start.edit(edited))
+        assertNull(mid.active)
+        assertEquals(edited, mid.begin())
+        assertTrue(mid.cancel(edited.menu.id).drafts.isEmpty())
+        assertTrue(mid.cancel(edited.menu.id).menus.isEmpty())
+        assertEquals(1, mid.save(edited.menu).menus.size)
+        val another = home.begin(newMenu = true)
+        assertNotEquals(house.id, another.menu.id)
+        assertEquals(house, home.edit(another).active)
+        assertEquals(another, reload(home.edit(another)).latestDraft)
+    }
+
+    @Test fun presetAndTemporaryAdjustmentDoNotOverwriteEachOther() {
+        val named = home.pickPreset("周末")
+        val tweak = PortionEdit(false, mapOf("主食" to 12, "点心" to 1), true, "夜班")
+        val recovered = reload(named.tune(house.id, tweak))
+        assertEquals(tweak, recovered.tuning[house.id])
+        assertEquals(daily, recovered.active!!.defaultCombination)
+        assertEquals(13, tweak.combination.portions)
+        assertEquals(3, recovered.active!!.defaultCombination.portions)
+        assertEquals(named, recovered.tune(house.id, null))
+        assertEquals(1, named.pickPreset(null).active!!.defaultCombination.portions)
+        val temporary = recovered.edit(EditBasket(house, Combination()))
+        assertNotNull(temporary.drafts[house.id])
+        assertEquals(tweak, temporary.tuning[house.id])
+    }
+
+    @Test fun settingsAndLabelsWithPunctuationRoundTripOffline() {
+        val custom = MenuDish("sp", "🥛、乳酪 · A:B", groups = setOf("点心", "主食"),
+            flavors = setOf("咸", "奶香"), methods = setOf("烤"), ingredients = setOf("蛋"),
+            photo = "face-photo.jpg")
+        val sample = home.save(house.copy(dishes = house.dishes + custom))
+        for (mode in RepeatRule.entries) {
+            val book = sample.copy(rules = TableRules(mode, true, 8, 32, false, true), quality = Quality.SAVER)
+            assertEquals(book, reload(book))
+            assertEquals(book.active, MenuCodec.menu(MenuCodec.menu(book.active!!)))
         }
-        override fun enter(context: Context, book: MenuBook, journal: Boolean) = Unit
+        assertEquals(RepeatRule.ASK, home.rules.repeat)
+        assertFalse(home.rules.recent)
+        assertEquals(3, home.rules.days)
+        assertEquals(50, home.rules.reduction)
+        assertEquals(TableRules(), MenuCodec.rules(JSONObject()))
     }
 
-    @Test fun freshUserMustCreateAPoolBeforeDrawing() {
-        val writes = mutableListOf<String>()
-        val fresh = FamilyLobby.open(null, Dining()) { raw, _ -> writes.add(raw) }
-        assertTrue("没有用户确认，不应提前建池或发一张示例菜单", fresh.book.pools.isEmpty())
-        assertTrue(writes.isEmpty())
-        assertEquals("新建奖池", fresh.action.label)
-        assertNull(fresh.plan)
-    }
-
-    private fun ownMenu() = MenuBook(listOf(
-        Pool(Meal.BREAKFAST, "早点", listOf("包子", "豆浆")),
-        Pool(Meal.LUNCH, "午餐", listOf("面")),
-        Pool(Meal.DINNER, "晚餐", listOf("鱼")),
-    ))
-
-    @Test fun catalogIsReadOnlyUntilTheUserSavesTheChosenDishes() {
-        val dining = Dining()
-        val writes = mutableListOf<String>()
-        val fresh = FamilyLobby.open(null, dining) { raw, _ -> writes.add(raw) }
-        assertEquals(20, fresh.catalog.size)
-        assertTrue(fresh.refresh().book.pools.isEmpty())
-        assertTrue(writes.isEmpty())
-        val noon = fresh.save(fresh.book.copy(page = 1, quality = Quality.FINE))
-        assertTrue(MenuBook.decode(writes.single()).pools.isEmpty())
-        assertNull(noon.plan)
-        assertSame(noon, noon.configure(0, listOf(1)))
-        val selected = Pool(Meal.LUNCH, "带饭", listOf(noon.catalog[3].title, "炒青菜"))
-        val added = noon.save(noon.book.save(0, selected), fromEditor = true)
-        assertEquals("今天吃什么", added.action.label)
-        val reopened = FamilyLobby.open(writes.last(), dining) { _, _ -> fail() }
-        assertEquals(listOf(selected), reopened.book.pools)
-        assertEquals(Quality.FINE, reopened.book.quality)
-        val cleared = added.save(added.book.save(0, selected.copy(dishes = emptyList())), fromEditor = true)
-        assertEquals("添加菜品", cleared.action.label)
-        assertTrue(FamilyLobby.open(writes.last(), dining) { _, _ -> fail() }.book.active.dishes.isEmpty())
-        assertEquals(20, cleared.catalog.size)
-        assertTrue(FamilyLobby.open(null, null) { _, _ -> fail() }.catalog.isEmpty())
-    }
-
-    @Test fun aPendingMealFollowsItsOwnPoolAcrossNavigationAndResume() {
-        val dining = Dining()
-        val writes = mutableListOf<String>()
-        val book = ownMenu()
-        val home = FamilyLobby.open(book.encode(), dining) { raw, _ -> writes.add(raw) }
-        assertEquals("今天吃什么", home.action.label)
-        dining.pending.add(0)
-        val back = home.refresh()
-        assertEquals("继续选餐", back.action.label)
-        val lunch = book.copy(page = 1)
-        val other = back.save(lunch)
-        assertEquals("今天吃什么", other.action.label)
-        val empty = lunch.save(1, lunch.active.copy(dishes = emptyList()))
-        val edited = other.save(empty)
-        assertEquals("添加菜品", edited.action.label)
-        assertSame(edited, edited.save(empty))
-        val breakfast = empty.copy(page = 0, quality = Quality.FINE)
-        val again = edited.save(breakfast)
-        assertEquals("继续选餐", again.action.label)
-        dining.pending.clear()
-        assertEquals("今天吃什么", again.refresh().action.label)
-        assertEquals(listOf(book to lunch, lunch to empty, empty to breakfast), dining.changes)
-        assertEquals(listOf(lunch, empty, breakfast), writes.map { MenuBook.decode(it) })
-    }
-
-    @Test fun planEditsAreLocalAndPresetsRemainReusableAfterCustomDraws() {
-        val dining = Dining()
-        val book = ownMenu()
-        val home = FamilyLobby.open(book.encode(), dining) { _, _ -> }
-        val plan = home.plan!!
-        val single = home.configure(0, plan.portions[0])
-        val rush = single.plan!!
-        assertEquals("赶车", rush.choice)
-        assertEquals("单抽", rush.drawCount)
-        val custom = single.configure(0, listOf(10, 2))
-        val breakfast = custom.plan!!
-        assertEquals("自选", breakfast.choice)
-        assertEquals("12连抽", breakfast.drawCount)
-        assertEquals(listOf(1, 0), breakfast.portions[0])
-        val lunch = custom.save(book.copy(page = 1))
-        val standard = lunch.plan!!
-        assertEquals("日常", standard.choice)
-        assertEquals("2连抽", standard.drawCount)
-        assertEquals(breakfast, lunch.save(book).plan)
-        assertEquals(setOf(0), dining.saved.keys)
-    }
-
-    @Test fun pendingLocksBothMenuAndPlanWithoutBlockingOtherPools() {
-        val dining = Dining()
-        val book = ownMenu()
-        val home = FamilyLobby.open(book.encode(), dining) { _, _ -> }
-        assertSame(home, home.configure(0, listOf(0, 0)))
-        dining.pending.add(0)
-        val busy = home.refresh()
-        assertSame(busy, busy.configure(0, listOf(1, 0)))
-        assertTrue(dining.saved.isEmpty())
-        assertSame(busy, busy.save(book.save(0, book.active.copy(dishes = emptyList()))))
-        assertTrue(dining.changes.isEmpty())
-        val other = busy.save(book.save(3, Pool(Meal.BREAKFAST, "夜宵", listOf("粥"))))
-        assertEquals("今天吃什么", other.action.label)
-        assertEquals(3, other.book.page)
-    }
-
-    @Test fun oldFactoryListsMustBeReviewedBeforeDrawingButPersonalMenusStillOpen() {
+    @Test fun oldFactoryRowsAreKeptApartWithoutAnyReviewGate() {
         val raw = "0\tFINE\nBREAKFAST\t早餐\t茶叶蛋\nLUNCH\t午餐\t番茄鸡蛋面\t红烧牛肉饭\t三鲜饺子\nDINNER\t我家\t青椒肉丝"
-        val first = FamilyLobby.open(raw, Dining()) { _, _ -> fail("只打开旧餐单不改动原文") }
-        assertEquals("确认奖池", first.action.label)
-        assertEquals(raw, first.book.encode())
-        val mine = FamilyLobby.open(raw.replaceFirst("0", "2"), Dining()) { _, _ -> fail() }
-        assertEquals("今天吃什么", mine.action.label)
+        val book = FamilyLobby.upgrade(MenuBook.decode(raw), dishes, null)
+        assertEquals(Quality.FINE, book.quality)
+        assertEquals(3, book.menus.size)
+        assertEquals(setOf("legacy-0", "legacy-1"), book.archive)
+        assertEquals("挑几道早餐", book.action)
+        assertTrue(book.begin().menu.dishes.isEmpty())
+        assertEquals(listOf("茶叶蛋"), book.menus[0].dishes.map { it.name })
+        val mine = reload(book).copy(meal = Meal.DINNER)
+        assertEquals("今天吃什么", mine.action)
+        assertEquals(setOf("未分类"), mine.active!!.dishes.single().groups)
+        assertEquals("青椒肉丝", mine.active!!.dishes.single().name)
+        val direct = FamilyLobby.upgrade(MenuBook.decode(raw), dishes, emptySet())
+        assertEquals("今天吃什么", direct.action)
+        assertTrue(direct.archive.isEmpty())
+        assertEquals("今天吃什么", FamilyLobby.upgrade(MenuBook.decode(raw.replaceFirst("早餐","家里")), dishes, null).action)
     }
 
-    @Test fun oldBreakfastCanBeConfirmedUnchangedWithoutConfirmingOtherPools() {
-        val dining = Dining()
-        val raw = "0\tAUTO\nBREAKFAST\t早餐\t" + dining.catalog.joinToString("\t") { it.title } +
-            "\nLUNCH\t午餐\t番茄鸡蛋面\t红烧牛肉饭\t三鲜饺子\nDINNER\t晚餐\t清蒸鲈鱼\t宫保鸡丁\t砂锅豆腐"
-        var approvals: Set<Int>? = null
-        val old = FamilyLobby.open(raw, dining) { _, todo -> approvals = todo }
-        assertEquals("确认奖池", old.action.label)
-        assertSame(old, old.configure(0, listOf(1, 0)))
-        assertSame(old, old.save(old.book))
-        assertNull(approvals)
-        val lunch = old.save(old.book.copy(page = 1))
-        assertEquals(setOf(0, 1, 2), approvals)
-        assertEquals("确认奖池", lunch.action.label)
-        dining.pending.add(0)
-        val busy = lunch.save(old.book)
-        assertEquals("继续选餐", busy.action.label)
-        dining.pending.clear()
-        val back = busy.refresh()
-        assertEquals("确认奖池", back.action.label)
-        val ok = back.save(back.book, fromEditor = true)
-        assertEquals(raw, ok.book.encode())
-        assertEquals(setOf(1, 2), approvals)
-        assertEquals("今天吃什么", FamilyLobby.open(raw, dining, approvals) { _, _ -> fail() }.action.label)
-        assertEquals("确认奖池", ok.save(lunch.book).action.label)
-        val explicit = MenuBook().save(0, ok.book.active)
-        assertEquals("今天吃什么", FamilyLobby.open(explicit.encode(), dining) { _, _ -> fail() }.action.label)
+    @Test fun identicalNamesAreNotAnUpgradeSignalAndLegacyEmptyMenusSurvive() {
+        val full = dishes.map(Food::title)
+        val pool = Pool(Meal.BREAKFAST,"早餐",full)
+        val saved = MenuBook(listOf(pool, Pool(Meal.LUNCH,"午餐",emptyList()),pool.copy(name="隔壁")))
+        val migrated = FamilyLobby.upgrade(saved, dishes,null)
+        assertEquals(full, migrated.active!!.dishes.map { it.name })
+        assertTrue(migrated.archive.isEmpty())
+        assertEquals(3, reload(migrated).menus.size)
+        assertTrue(migrated.copy(meal=Meal.LUNCH).active!!.dishes.isEmpty())
+        assertEquals("m0", migrated.active!!.dishes.first().model)
+        assertEquals(setOf("未分类"), migrated.active!!.dishes.first().groups)
+        val sample = MenuBook.decode("0\tAUTO\nBREAKFAST\t早餐\t" + full.joinToString("\t"))
+        assertNull(FamilyLobby.upgrade(sample,dishes,null).active)
+        val old = MenuBook.decode("2\tFINE\nBREAKFAST\t早餐\t茶叶蛋\nLUNCH\t午餐\t粉\nBREAKFAST\t赶车\t米粉")
+        val user = FamilyLobby.upgrade(old,dishes,null)
+        assertEquals("赶车", user.active!!.name)
+        assertEquals("今天吃什么",user.action)
     }
 }
