@@ -1,4 +1,4 @@
-"""V26.3 用已选的四幅原画和一张空桌做逐层动画。"""
+"""V26.4 用已选的四幅原画和一张空桌做逐层动画。"""
 from pathlib import Path
 import argparse
 from math import cos, sin, pi, radians
@@ -101,14 +101,14 @@ def steam(im,t,cx,cy,w):
     return cv.add(im,cv.merge([haze,haze,haze]))
 
 
-def shadow(t):
+def shadow(t,*,scale=1.,center=(W*.5,H*.55)):
     # 落在桌角的逆光剪影：两根额羽先入画，啄一下又定住。
-    a=np.zeros((H,W),np.uint8)
+    a=np.zeros((H+160,W),np.uint8)
     rise=step(t,7.74,8.54)
     cock=pulse(t,8.47,8.83,9.21)
     nod=pulse(t,9.15,9.31,9.50)
     x=round(W*(.008+.102*rise+.008*cock))
-    y=round(H*(1.13-.207*rise+.008*nod-.009*cock))
+    y=round(H*(1.21-.287*rise+.008*nod-.009*cock))
     theta=radians(-11+7*nod-8*cock)
     def pt(dx,dy):
         return round(x+dx*cos(theta)-dy*sin(theta)),round(y+dx*sin(theta)+dy*cos(theta))
@@ -124,16 +124,29 @@ def shadow(t):
                  -72-(41 if side>0 else 55)*(2*u-u*u))
             cv.line(a,prev,p,255,round(12-7*u),cv.LINE_AA)
             prev=p
-    return cv.GaussianBlur(a,(0,0),2.55).astype(np.float32)/255
+    # 雀影落在桌上，随桌面一起被拍进来，画幅之外留余量给影子的肩。
+    x0,y0=project(10.,(0,41,.2))
+    tx,ty=center
+    mat=np.float32([[scale,0,tx-x0*W*scale],[0,scale,ty-y0*H*scale]])
+    ink=cv.warpAffine(a,mat,(W,H))
+    return cv.GaussianBlur(ink,(0,0),2.55).astype(np.float32)/255
 
 
 def arrive(t):
-    """镜头全遮时走完入室路径；余势是整个画面的同一次匀比收镜。"""
+    """满帘时收住俯角，揭晓与室内整景共用一段延续到片尾的缓推。"""
     cover=step(t,201/FPS,213/FPS)
     ref=t+(10.-t)*cover
-    # 帘边初退时差 2.1%，到画心可见时约 0.6%，8.3 秒停稳。
-    drift=cover*(1.-min(1.,max(0.,(t-7.1)/1.2)))**2.4
+    # 三次曲线以非零速度接住掀帘，收尾速度为零，中间不重新加一脚。
+    u=min(1.,max(0.,(t-7.1)/2.9))
+    drift=cover*(1.-u)**2*(1.+.93*u)
     return ref,drift
+
+
+def framing(t):
+    ref,drift=arrive(t)
+    x,y=project(ref,(0,41,.2))
+    w=W*24/width_at(ref,(0,41,.2))*(1.-.169*drift)
+    return x*W+4*drift,y*H+19*drift,w
 
 
 def kitchen_layer(d,empty):
@@ -144,11 +157,10 @@ def kitchen_layer(d,empty):
     def draw(t):
         if t<6.58:
             return np.full((H,W,3),(115,127,143),np.uint8)
-        ref,drift=arrive(t)
+        ref,_=arrive(t)
         x,y=project(ref,(0,41,.2))
-        k=1.-.021*drift
-        w=W*24/width_at(ref,(0,41,.2))*k
-        cx,cy=x*W+2*drift,y*H-5*drift
+        cx,cy,w=framing(t)
+        k=w*width_at(ref,(0,41,.2))/(24*W)
         # 只作一次坐标反投影，瓷盘、桌面和后墙共用同一台摄影机。
         xx=(xi-cx)/k+x*W
         yy=(yi-cy)/k+y*H
@@ -170,11 +182,11 @@ def kitchen_layer(d,empty):
         cv.ellipse(oc,(int(cx+w*.021),round(cy+w*.135)),
                    (round(w*.46),round(w*.179)),0,0,360,174,-1,cv.LINE_AA)
         ambient=cv.GaussianBlur(oc,(0,0),max(5,w*.029)).astype(np.float32)/255.
-        ink=shadow(t)
+        ink=shadow(t,scale=k,center=(cx,cy))
         shade=np.array([.27,.47,.51],np.float32)
         bg=np.clip(bg.astype(np.float32)*(1-ambient[...,None]*.69-ink[...,None]*shade)
                    +ink[...,None]*np.array([12,0,0],np.float32),0,255).astype(np.uint8)
-        # 过窗时俯角与焦段同步到位。露出的盘子不再单独拉伸。
+        # 过窗时俯角到位。露出后只随全景一起推近。
         v=(yi-cy)/w
         u=(xi-cx)/w
         px=470+u*941*(1+.115*v*(1-z))+(1-z)*30*v
