@@ -9,25 +9,24 @@ import glaze
 
 
 def landing(im, t):
-    # 承接出画速度 (320,320)：气流把叶子托起一点，落桌后再被碗足颠起。
+    # 从碗足前掠过而不蹭过碗腹，触桌后被碗的落点轻轻颠起。
     u = min(1., max(0., (t-6.)/.42))
     q = 1-(1-u)**2
-    lift = 24*math.sin(math.pi*u)**2
     j = max(0., t-6.43)
     rebound = math.sin(17*j)*math.exp(-6*j)
     x = 346+67*q+22*u*u*(3-2*u)+14*glaze.ease(t,6.43,6.76)
-    y = 733+67*q+112*u*u*(3.-2.*u)-lift-27*max(0.,rebound)
+    y = 890+51*q-23*max(0.,rebound)
     width = 54-19*q+7*math.sin(math.pi*u)**2
     angle = -16+202*u*u*(3-2*u)+27*rebound
     roll = .78-.53*math.sin(math.pi*u)**2-.23*rebound
     push = glaze.ease(t, 6.72, 8.4)
     glaze.draw_petal(im, x-121*push, y-6*push, width*(1.+.25*push), angle, roll,
-                     shadow=.3+.6*q-.28*max(0.,rebound))
+                     shadow=.54+.36*q-.28*max(0.,rebound))
 
 
 def camera(name):
     from porcelain_in import render as entry
-    depart = importlib.import_module(name).render
+    branch = importlib.import_module(name)
     start = {'return_glaze':4., 'through_window':3.10}[name]
 
     def render(t, studio):
@@ -38,10 +37,17 @@ def camera(name):
             glaze.wake(im, t)
             glaze.petal(im, t)
             return im
-        if t <= 6.:
-            im = depart(t, studio)
+        if t < 5.70:
+            return branch.render(t, studio)
+        im = studio.lunch_table(t)
+        if t < 6.:
+            # 两条路线以相同的速度离开原来的轨道，先在桌面前景落低，再绕到匙边。
+            x, y, width, angle, roll = branch.flight(t)
+            k = glaze.ease(t, 5.70, 5.92)
+            y += (890+243*(t-6.)-y)*k
+            shade = .3*glaze.ease(t, 5.14 if name == 'return_glaze' else 5.69, 6.)
+            glaze.draw_petal(im, x, y, width, angle, roll, shadow=shade+.24*k)
         else:
-            im = studio.lunch_table(t)
             landing(im,t)
         return im
 

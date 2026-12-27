@@ -43,7 +43,12 @@ class WindowShot(unittest.TestCase):
         visible = np.asarray(shot.render(4.9, stage))
         self.assertTrue(np.all(visible[675:716, 294:350] == [188, 76, 199]))
         stage.lunch_table.assert_called_once_with(4.9)
-        released = np.asarray(shot.render(5.4, stage))
+        sill = np.asarray(shot.render(5.34, stage))
+        self.assertGreater(np.count_nonzero(sill[1070:,:,1] != 76), 1400)
+        # 越过窗台以后，再近的檐背也不能穿回镜头前方。
+        before = np.asarray(shot.render(5.54, stage))
+        self.assertTrue(np.all(before[:350] == [188, 76, 199]))
+        released = np.asarray(shot.render(5.58, stage))
         self.assertTrue(np.all(released[:518] == [188, 76, 199]))
         self.assertTrue(np.all(released[760:] == [188, 76, 199]))
 

@@ -97,6 +97,21 @@ class PairHandoff(unittest.TestCase):
         self.assertGreater(np.mean(abs(a[412:529,145:392]-b[412:529,145:392])), 1.)
         self.assertLess(np.mean(abs(a[774:848]-b[774:848])), .1)
 
+    def test_gold_leaf_no_longer_crosses_the_hero_bowl(self):
+        from glaze_pair import camera
+        studio = Studio()
+        # 扣掉完整同机位底片，在真正的渲染结果上找叶片，不靠假定叶心坐标。
+        for name in PAIR:
+            shot = camera(name)
+            for t in (5.85, 5.93, 6., 6.10, 6.18, 6.25):
+                base = np.asarray(studio.lunch_table(t)).astype(int)
+                actual = np.asarray(shot(t, studio)).astype(int)
+                y, x = np.where((actual[:,:,0]-base[:,:,0] > 42) & (actual[:,:,0] > 218))
+                self.assertGreater(len(y), 30)
+                pose = studio.serve_pose(t)
+                self.assertGreater(y.min(), pose.y-pose.lift+pose.width*.108,
+                                   (name, t, y.min()))
+
     def test_new_foley_follows_the_earlier_glaze_contact(self):
         # 改镜后 0.75 秒已在釉上吃水，不能沿用 0.92 秒的旧落点。
         for name in PAIR:
