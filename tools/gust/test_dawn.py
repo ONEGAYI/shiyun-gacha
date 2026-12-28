@@ -48,5 +48,38 @@ class MorningTest(unittest.TestCase):
             dawn.mixdown(loud, loud)
 
 
+class CurtainTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.before = (cues.sound() * 32767).astype('<i2')
+        cls.after = (cues.sound(linen=True) * 32767).astype('<i2')
+
+    def test_keep_pecks_rescue_and_music_at_their_original_level(self):
+        end = round(5.34*cues.RATE)
+        np.testing.assert_array_equal(self.before[:end], self.after[:end])
+        score = dawn.music()
+        mix = dawn.mixdown(self.after, score)
+        np.testing.assert_array_equal(mix.astype('i4') - self.after, score)
+
+    def test_no_sustained_spray_over_the_window_or_inside(self):
+        def hiss(track, start, end):
+            x = track[round(start*cues.RATE):round(end*cues.RATE)].mean(axis=1)
+            hz = np.fft.rfftfreq(len(x), 1/cues.RATE)
+            band = np.fft.rfft(x)[(hz >= 1500) & (hz <= 7000)]
+            return 10*np.log10(np.sum(abs(band)**2))
+        for a, b in ((5.80,6.02), (6.20,6.55), (6.57,7.38), (8.3,9.5)):
+            self.assertLess(hiss(self.after,a,b), hiss(self.before,a,b)-10, (a,b))
+
+    def test_two_quiet_grips_then_one_pass_in_the_foreground(self):
+        first, second = [level(self.after, f/30-.008, f/30+.024) for f in (181,184)]
+        self.assertGreater(first, second+1)
+        self.assertGreater(second, level(self.after,6.2,6.36)+2)
+        # 纱帘遮满画面 F201–213。最响的一瞬在这里，前后要能听出留白。
+        cloth = level(self.after,6.7,7.1)
+        self.assertGreater(cloth, -35)
+        for span in ((6.26,6.50), (7.23,7.43)):
+            self.assertGreater(cloth, level(self.after,*span)+8, span)
+
+
 if __name__ == '__main__':
     unittest.main()

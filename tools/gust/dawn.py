@@ -1,4 +1,4 @@
-"""《早雀打滑》V26.5：给原片加《扑进晨光》，不重渲、不替换拟音。"""
+"""《早雀打滑》V26.5 / V26.6：原画配《扑进晨光》，可替换穿窗段的拟音。"""
 import argparse
 import json
 from pathlib import Path
@@ -55,25 +55,26 @@ def mixdown(effects, score):
     return total.astype('<i2')
 
 
-def produce(picture, out):
+def produce(picture, out, *, linen=False):
     video = json.loads(subprocess.check_output([
         'ffprobe', '-v', 'error', '-select_streams', 'v:0',
         '-show_streams', '-of', 'json', picture]))['streams'][0]
     if (video['codec_name'], video['width'], video['height'], video['r_frame_rate'],
             int(video['nb_frames']), float(video['start_time']), float(video['duration'])) != (
             'h264', W, H, f'{FPS}/1', COUNT, 0, COUNT/FPS):
-        raise ValueError('请选择 V26.4 画版，720×1280、30 fps、首帧 0、共 300 帧')
-    fx = (cues.sound() * 32767).astype('<i2')
+        raise ValueError('请选择 V26.4 或 V26.5 画版，720×1280、30 fps、首帧 0、共 300 帧')
+    version = 'V26.6' if linen else 'V26.5'
+    fx = (cues.sound(linen=linen) * 32767).astype('<i2')
     score = music()
     full = mixdown(fx, score)
     out.mkdir(parents=True, exist_ok=False)
-    for name, track in (('effects', fx), ('music', score), ('V26.5', full)):
+    for name, track in (('effects', fx), ('music', score), (version, full)):
         with wave.open(str(out / (name+'.wav')), 'wb') as dest:
             dest.setparams((2, 2, RATE, 0, 'NONE', ''))
             dest.writeframes(track.tobytes())
-    film = out / 'V26.5.mp4'
+    film = out / f'{version}.mp4'
     subprocess.run([
-        'ffmpeg', '-nostdin', '-v', 'error', '-n', '-i', picture, '-i', out/'V26.5.wav',
+        'ffmpeg', '-nostdin', '-v', 'error', '-n', '-i', picture, '-i', out/f'{version}.wav',
         '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '256k',
         '-movflags', '+faststart', film], check=True)
     print(film)
@@ -81,7 +82,8 @@ def produce(picture, out):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('picture', type=Path, help='V26.4 画版')
+    parser.add_argument('picture', type=Path, help='V26.4 或 V26.5 画版')
     parser.add_argument('out', type=Path, help='新的输出目录')
+    parser.add_argument('--linen', action='store_true', help='换成 V26.6 的拂帘实录')
     args = parser.parse_args()
-    produce(args.picture, args.out)
+    produce(args.picture, args.out, linen=args.linen)
