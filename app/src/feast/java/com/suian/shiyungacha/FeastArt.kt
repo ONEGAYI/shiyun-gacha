@@ -377,7 +377,7 @@ internal class FeastArt(private val context:Context){
         if(stage?.noon!=null && ms in 110f..920f){
             val key=state.wall.first()
             val opacity=ease((ms-110f)/480f)*(1f-ease((ms-620f)/300f))
-            brush(key,180f,h*.30125f,min(205f,state.byId.getValue(key).title.length*32f),alpha(cream,opacity),30f)
+            brush(key,180f,NoonTitle(h).nameY,min(205f,state.byId.getValue(key).title.length*32f),alpha(cream,opacity),30f)
         }
         // 先见漆面，再见嵌铜。笼屉还在近景时不让餐位悬在雾里。
         val etched=ease((a-.68f)/.32f)

@@ -2,6 +2,7 @@ package com.suian.shiyungacha
 
 import android.content.Context
 import android.graphics.PixelFormat
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -10,6 +11,7 @@ import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.ViewTreeObserver
 import java.util.concurrent.CountDownLatch
 
 /** 食签墙的透明食器层。UI 只投递快照，不等解码、绘制或交换缓冲。 */
@@ -19,6 +21,13 @@ internal class TraySurface(context: Context, private val fail: (String) -> Unit)
     private val queue = Handler(thread.looper)
     private val ui = Handler(Looper.getMainLooper())
     private val frames = TrayGLFrames()
+    private val curtain = CurtainGate(::publish)
+    private val beforeDraw = ViewTreeObserver.OnPreDrawListener {
+        if (curtain.watching && Build.VERSION.SDK_INT >= 29 && isHardwareAccelerated) {
+            viewTreeObserver.registerFrameCommitCallback(curtain.beforeDraw())
+        }
+        true
+    }
     @Volatile private var target: Surface? = null
     @Volatile private var closed = false
 
@@ -39,6 +48,16 @@ internal class TraySurface(context: Context, private val fail: (String) -> Unit)
 
     override fun onTouchEvent(event: MotionEvent) = false
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        viewTreeObserver.addOnPreDrawListener(beforeDraw)
+    }
+
+    override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnPreDrawListener(beforeDraw)
+        super.onDetachedFromWindow()
+    }
+
     fun submit(
         items: List<TrayItem>, viewHeight: Float, clipTop: Float, clipBottom: Float,
         film: FilmFrame? = null
@@ -46,7 +65,17 @@ internal class TraySurface(context: Context, private val fail: (String) -> Unit)
         if (closed) return
         // 全遮时空层照常清一次，不跟随摄影表重复唤醒。
         val shot = if (items.isEmpty()) null else film
-        if (frames.offer(TrayGLFrame(items, viewHeight, clipTop, clipBottom, shot))) {
+        val ready = curtain.submit(TrayGLFrame(items, viewHeight, clipTop, clipBottom, shot)) ?: return
+        if (Build.VERSION.SDK_INT >= 29 && isHardwareAccelerated) {
+            viewTreeObserver.registerFrameCommitCallback(ready)
+        } else {
+            // Android 9 或软件绘制没有窗口提交回调，至少等本次绘制遍历结束。
+            postOnAnimation(ready)
+        }
+    }
+
+    private fun publish(frame: TrayGLFrame) {
+        if (!closed && frames.offer(frame)) {
             queue.post { render(frames.take()) }
         }
     }

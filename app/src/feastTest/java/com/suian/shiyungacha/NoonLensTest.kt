@@ -9,6 +9,31 @@ class NoonLensTest {
     private val noon = NoonLens(File("build/generated/lunch-camera/assets/noon/camera.bin").readBytes())
     private val dishes = listOf(DishCard.key("家常小炒"), "buns", "soy_milk", "shaomai")
 
+    @Test fun compactInscriptionFitsBelowSkipAndAboveTheTallCup() {
+        // yogurt.tray 杯口最高处的实测顶点，按实际的整桌机位投到短屏画布。
+        val camera = TrayGLCamera()
+        for (h in listOf(594f, 620f, 640f, 675f)) {
+            val title = NoonTitle(h)
+            assertTrue(title.sealY - title.sealWidth / 8f >= 67f)
+            assertTrue(title.nameY - 15f >= title.sealY + title.sealWidth / 8f + 3f)
+            for (n in listOf(1, 2, 3, 4, 17)) for (t in 110..915 step 5) {
+                val shot = Serving(null, List(n) { "yogurt" }, h, t.toFloat(), 0f, noon = noon)
+                camera.set(shot.items.single().pose, h)
+                val e = camera.eye
+                val c = camera.clip
+                fun q(i: Int) = -.2506f * e[i] + .65f * e[i+3] - .2287f * e[i+6]
+                val y = h * .5f * (1f - (c[5]*q(1) + c[9]*q(2) + c[13]) / (c[15]-q(2)))
+                assertTrue("$h: $n plates at $t ms, top $y", title.nameY + 16f <= y)
+            }
+        }
+        for (h in listOf(744f, 800f, 878f)) {
+            val title = NoonTitle(h)
+            assertEquals(h * .30125f, title.nameY, 0f)
+            assertEquals(h * .225f, title.sealY, 0f)
+            assertEquals(220f, title.sealWidth, 0f)
+        }
+    }
+
     @Test fun stageHasOneClockAndThreeIndependentTracks() {
         assertEquals(9600f, NoonStage.REVEAL + TableService.span(1), .001f)
         assertEquals("noon/mix.ogg", NoonStage.sound(true, true))

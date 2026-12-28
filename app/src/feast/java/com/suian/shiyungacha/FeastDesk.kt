@@ -47,6 +47,7 @@ internal class FeastDesk(
     private var started=0L
     private val clock=DeskClock(SystemClock::uptimeMillis)
     private var resumeTrack=false
+    private val trackPosition={ audio?.currentPosition ?: -1 }
     private var show=showing(false)
     private fun showing(short:Boolean)=DeskShow(short,lens?.reveal,stage?.scene)
     val activeStage get()=if(page==Page.OPEN && show.scene!=null) stage else null
@@ -103,11 +104,15 @@ internal class FeastDesk(
         trays.release()
         sounds?.release()
     }
+    private fun alignAudio() {
+        val player=audio ?: return
+        if(activeStage!=null) show.align(now()-started,player.currentPosition,player.duration)
+    }
     private fun traceScene(event:String) {
         val active=stage ?: return
-        val elapsed=if(page==Page.OPEN) now()-started else 0L
+        val raw=if(page==Page.OPEN) now()-started else 0L
         Log.i("Feast19","scene $event version=${active.scene.version} track=${active.track ?: "mute"} "+
-            "uptimeMs=${SystemClock.uptimeMillis()} elapsedMs=$elapsed positionMs=${audio?.currentPosition ?: -1}")
+            "uptimeMs=${SystemClock.uptimeMillis()} elapsedMs=${show.current(raw)} positionMs=${trackPosition()} rawMs=$raw")
     }
     private fun closeStage(reason:String) {
         val active=stage ?: return
@@ -134,7 +139,10 @@ internal class FeastDesk(
         if(clock.paused){
             clock.resume()
             sounds?.resume()
-            if(resumeTrack && !sceneFault) audio?.start()
+            if(resumeTrack && !sceneFault) {
+                audio?.start()
+                alignAudio()
+            }
             if(activeStage!=null) traceScene("resume")
             resumeTrack=false
             if(ready && page==Page.WAIT) open(false)
@@ -319,6 +327,7 @@ internal class FeastDesk(
             audio?.start()
         }
         started=now()
+        alignAudio()
         traceScene("start")
         if(!host.integrated) Log.i("Feast19","play ${show.firstFrame} $started "+state.wall.joinToString())
         invalidate()
@@ -480,8 +489,12 @@ internal class FeastDesk(
         buttons.clear()
         if(glide.computeScrollOffset())scroll=glide.currY.toFloat()
         if(swapIndex>=0 && time-swapAt>=TableService.exchangeMs)swapIndex=-1
-        val frame=show.frame(time-started)
-        val elapsed=show.elapsed(time-started)
+        val raw=time-started
+        val pending=show.aligning
+        val play=if(page==Page.OPEN && !clock.paused) show.tick(raw,trackPosition) else show.current(raw)
+        if(pending && !show.aligning) traceScene("anchor")
+        val frame=show.frame(play)
+        val elapsed=show.elapsed(play)
         if(page==Page.OPEN) {
             film?.seek(frame.toInt().coerceIn(0,573))
             if(elapsed>=TableService.span(state.size))finishShow()

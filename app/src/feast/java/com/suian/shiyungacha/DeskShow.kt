@@ -37,6 +37,42 @@ internal class DeskShow(val short: Boolean, morningFrame: Int?, family: FamilySc
     private val lead = if (morningFrame != null) (morningFrame - firstFrame) / .06f
         else scene?.revealMs?.toFloat() ?: 0f
 
+    private class Start(val request: Long, val media: Long, val end: Int) {
+        var next = request + 32L
+    }
+
+    private var start: Start? = null
+    private var offset = 0L
+    private var last = 0L
+    val aligning get() = start != null
+
+    /** start() 返回不等于扬声器开始出声。只在家庭长版有播放器时，以实际走过的媒体时间锚定。 */
+    fun align(ms: Long, position: Int, duration: Int) {
+        if (scene == null || duration <= 0) return
+        last = maxOf(last, position.toLong())
+        start = Start(ms, last, duration)
+    }
+
+    fun current(ms: Long) = if (aligning) last else maxOf(last, ms - offset)
+
+    fun tick(ms: Long, position: () -> Int): Long {
+        val pending = start
+        if (pending == null) {
+            last = current(ms)
+        } else if (ms >= pending.next) {
+            pending.next = ms + 32L
+            val current = position().toLong()
+            last = maxOf(last, current)
+            // 越过起播缓冲后即脱开播放器，曲终后的端盘继续走同一前台时钟。
+            // 个别播放器若迟迟不报进度，也不能让画面永久卡在第一张。
+            if (current >= pending.media + 96L || current >= pending.end || ms - pending.request >= 800L) {
+                offset = ms - last
+                start = null
+            }
+        }
+        return last
+    }
+
     fun frame(ms: Long) = firstFrame + ms * .06f
     fun elapsed(ms: Long) = ms - lead
 }
