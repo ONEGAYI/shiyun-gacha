@@ -1,5 +1,37 @@
 # 早雀打滑 · 画版与配乐
 
+## V26.7 · 晨窗听雀
+
+[播放实录拟音版](http://127.0.0.1:47652/#c4aece9524655231b843161c217fe23a) · [与 V26.6 对听](http://127.0.0.1:47652/#c4aece9524655231b843161c217fe23a:68e725573bbe583188194ab21b68f33a)。先听落脚和两啄是不是两种材质，再听 2.53 秒溅水、勾沿后的两次扑腾。风只带动木窗，进屋前是两只爪尖先后着力和一幅纱帘拂过。所有画帧和《扑进晨光》与 V26.6 一致。仅用于早餐审片，未切换手机资源。
+
+### 实录来源和动作替身
+
+现实动作优先用可追溯、允许剪辑与分发的真实录音。可以用另一件实物拟音，注明原声和用途；现实中没有的幻想动作再另做声音设计。配乐与拟音分开管理。
+
+[剪辑台](field_sound.py)只读下表的本地片段，按动作剪辑、调速、滤波、改变声像与强弱。没有调用旧拟音母带、生成风噪或合成水声。时间为公开录音中的秒数；Freesound 的选段取自官方高品质试听 MP3，采用 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)；木门取自作者释放到公有领域的 Ogg。母带按 48 kHz PCM16 保存，庭院为立体声，其余为单声道。
+
+| 动作 | 原声、录音者及授权页 | 选段（秒） |
+| --- | --- | --- |
+| [枝间扑翅](../../art/audio/gust/wings.wav) | 真麻雀在玫瑰枝间短飞，[walthamstow_walker · 543773](https://freesound.org/people/walthamstow_walker/sounds/543773/) | 0–4.99 |
+| [庭院远景](../../art/audio/gust/garden.wav) | 清晨山野鸟声，[Nordliecht · 855957](https://freesound.org/people/Nordliecht/sounds/855957/) | 0.55–10.55 |
+| [啄窗](../../art/audio/gust/beak.wav) | 铅笔点桌，[CaptainYulef · 594226](https://freesound.org/people/CaptainYulef/sounds/594226/) | 0.35–0.97 |
+| [落脚、抓沿](../../art/audio/gust/claws.wav) | 指甲轻敲木桌，[AlbertCoetser · 492141](https://freesound.org/people/AlbertCoetser/sounds/492141/) | 0.50–3.24 |
+| [溅水](../../art/audio/gust/drop.wav) | 浴室水滴，[bolkmar · 451126](https://freesound.org/people/bolkmar/sounds/451126/) | 0.01–0.55 |
+| [滑脚、开窗](../../art/audio/gust/wood.wav) | 木门与金属把手的两处摩擦，[stephan · PDSounds 171，公有领域](https://commons.wikimedia.org/wiki/File:Door_handle_creaking.ogg) | 0.065–2.59 |
+| [起风](../../art/audio/gust/pines.wav) | 风过松树，[keweldog · 181801](https://freesound.org/people/keweldog/sounds/181801/) | 4.75–6.99 |
+| [纱帘掠镜](../../art/audio/veil-pass.wav) | 毛巾抖开，[JonnyRuss01 · 478192](https://freesound.org/people/JonnyRuss01/sounds/478192/) | 20.15–20.67 |
+
+### 重建实录版
+
+在独立树根目录使用 Python、NumPy 和 FFmpeg。输入 V26.4 至 V26.6 任一画版，仅读其视频轨。输出目录需尚不存在；生成 V26.7.mp4、同名 WAV、music.wav 与 effects.wav。缺少素材时直接报错，不退回旧声音。
+
+~~~powershell
+$video='D:/CODE/Project/_Artifacts/shiyun-gacha/v26.6/animatic/V26.6-早雀打滑·一拂入室.mp4'
+python -B -m unittest discover -s tools/gust -p test_dawn.py -v
+if ($LASTEXITCODE) { throw '请检查实录与动作同步' }
+python -B tools/gust/dawn.py $video build/gust/recorded --recorded
+~~~
+
 ## V26.6 · 一拂入室
 
 [样片室播放](http://127.0.0.1:47652/#68e725573bbe583188194ab21b68f33a) · [对听 V26.5](http://127.0.0.1:47652/#68e725573bbe583188194ab21b68f33a:f928d566c0f354589e4d1950f229ba7b)。从 5.80 秒听到揭帘。F181、F184 两只爪先后搭上石沿，F206 一幅纱帘掠过，留白后接回原乐句。《扑进晨光》、原画和 5.34 秒以前的混音不变。
