@@ -1,5 +1,20 @@
 # 折夜成席 · 纸雕夜宴
 
+## V30.3 · 纸落月明（实录拟音审片）
+
+[播放实录版](http://127.0.0.1:47652/#ca92bfc9a4b950ffb4be2082071a4b39) · [与 V30.2 对听](http://127.0.0.1:47652/#ca92bfc9a4b950ffb4be2082071a4b39:a7471e312a575240a3c3f3636cd2fdc8)。2.40–4.50 秒依次听左右内盖、近翼和远尖，6.77 秒听纸页与桌面同时拍实，7.97 秒听碗底和瓷口的先后。
+
+[新拟音轨](field.py)把河水、纸翼、压印和落碗改用[实录](../../art/audio/table/README.md)。只有月印裂开、飞箔和星尖回嵌沿用[设计声](acoustics.py)，其高频尾音在纸面铺开时收短。《月归灯下》沿用 V30.2 的分轨。默认 V30.1 和 V30.2 的命令与素材不变。
+
+在独立树根目录用 Python、NumPy、FFmpeg、ffprobe 与 V30.2 合片，只复制原视频轨。输出到新目录，包含 V30.3.mp4、同名混音 WAV、music.wav 和 effects.wav。
+
+~~~powershell
+$video='D:/CODE/Project/_Artifacts/shiyun-gacha/v30.2/animatic/V30.2-折夜成席·纸页新声.mp4'
+python -B -m unittest -v tools.fold.test_field tools.fold.test_nocturne tools.fold.test_crease
+if ($LASTEXITCODE) { throw '检查纸页、月印和乐轨' }
+python -B -m tools.fold.field $video build/fold/recorded
+~~~
+
 ## V30.2 · 纸页新声
 
 [听新纸声](http://127.0.0.1:47652/#a7471e312a575240a3c3f3636cd2fdc8) · [与 V30.1 对听](http://127.0.0.1:47652/#a7471e312a575240a3c3f3636cd2fdc8:0167f398272f57acb3feaf636f7d3823)。先听 2.1–4.6 秒四翼合拢，再听 5.8–6.9 秒打开铺平。点「交换左右画面」后重播可听原版。
