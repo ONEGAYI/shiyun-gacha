@@ -1,0 +1,7 @@
+# V26.4 早雀 · 手机交接
+
+演员/帘/空桌和用户选择的首盘分离。仅改默认家庭包早餐完整揭晓，午、晚、旧审片和已保存的待选、重抽不复用长前奏。手机本地离线；原画归仓库 art/gust/a.png、b.png、c.png、d.png、room.png。早餐仅拟音，沿用音效开关。
+- atlas 负责 tools/gust/mobile.py 与 test_mobile.py，可最小重构 painted.py 以复用无占位餐品的场景层和读仓库原画；保留原 CLI 与 --root 用法。python -B tools/gust/mobile.py <output> 在 <output> 直接生成 frames/000.jpg 至 299.jpg（540×960、较高质量，约30fps 10s，背景有帘和环境，不能有包子、食器、盘影，勿硬编码任何一道菜，复用原画工程，不从录像截帧）、effects.ogg（48 kHz 双声道，来自 cues.py）、rail.bin。FFMPEG 环境变量或 ffmpeg。可做只有 rail 的参数 --rail-only。不能引入额外依赖或在单元测试里全渲染。由集成者编写 Gradle 和 Android 后台解码。
+- rail.bin 固定为 300 行 ×6 个 little endian float32 无表头。前 3 个是 painted.framing(t) 的 cx/W,cy/H,w/W，单位归一化，t=f/30；F0..213 无菜品时写首个 F214 的位置也可。接下来 3 个是帘下摆 mid,slope,bend（完全照 paint_veil.py 的 EDGE 和 lens.dolly，y = mid + slope*(x-.5) + bend*sin(2π*(x-.5))；y 向下，窗口坐标归一化）。F0..213 用 2,0,0 表示全挡；F238..299 用 -1,0,0 表示不挡。
+- contact 负责 Kotlin 实时食器与帘边。包名 com.suian.shiyungacha。新增 GustLens.kt 定义 internal class GustLens(data:ByteArray) 并提供 fun at(index:Int):GustFrame，及 internal data class GustFrame。Serving 构造尾加 gust:GustFrame?=null，仅 openingMs!=null 时首盘跟踪；F0..213 隐藏；之后帘下可见。传入的 openingMs 相对首盘开始入格（影片 t=10s 的时候为0，之前为负值），由零点姿态平顺交给既有入格，不能重新登场或额外推近。注意其它菜及食签。绘制区以 360×640 等比居中占满宽，上下按 (viewHeight-640)/2 留余幅；实时盘宽和俯角匹配画面，中心是盘心非足底。为 TraySurface.submit、TrayGLFrame 参数末尾增加 gust:GustFrame?=null，GL 食器和阴影同时按帘沿裁切。不要改 FeastDesk、FeastArt、FeastActivity 等调用者。可选轻微抗锯齿。务必保留空层、默认和重抽行为，不增加新的 GL context。用明确契约测试覆盖边界；Gradle 正式包、模拟器由协调者跑。
+- 协调者：Gradle、播放时间与首盘时标、背景流式解码和页面、主树集成验收。
