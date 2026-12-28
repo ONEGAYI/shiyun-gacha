@@ -1,0 +1,26 @@
+// 家庭早餐独有的空景和摄影标尺，不让独立试镜或 JVM 单测依赖整片。
+def out = layout.buildDirectory.dir('generated/sparrow/assets')
+def python = providers.environmentVariable('SHIYUN_PYTHON').getOrElse(
+    System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3')
+def ffmpeg = providers.environmentVariable('FFMPEG').getOrElse('ffmpeg')
+android.sourceSets.probe.assets.srcDir(out)
+def sparrow = tasks.register('prepareSparrow', Exec) {
+    group = 'art'
+    workingDir rootProject.projectDir
+    inputs.files(rootProject.fileTree('tools/gust') {
+        include 'mobile.py', 'painted.py', 'lens.py', 'paint_garden.py', 'paint_tumble.py',
+                'paint_veil.py', 'tumble.py', 'veil.py', 'cues.py'
+    }, rootProject.files('tools/lunch/foley.py','art/audio/foley.wav',
+        'art/gust/a.png','art/gust/b.png','art/gust/c.png','art/gust/room.png')
+    ).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.properties([python:python, ffmpeg:ffmpeg])
+    outputs.dir(out)
+    environment 'PYTHONUTF8','1'
+    environment 'FFMPEG',ffmpeg
+    environment 'OPENBLAS_NUM_THREADS','1'
+    commandLine python, '-B', 'tools/gust/mobile.py', out.get().dir('sparrow').asFile
+}
+tasks.matching {
+    it.name in ['mergeProbeAssets', 'generateProbeLintVitalReportModel', 'lintVitalAnalyzeProbe',
+                'generateProbeLintReportModel', 'lintAnalyzeProbe']
+}.configureEach { dependsOn sparrow }

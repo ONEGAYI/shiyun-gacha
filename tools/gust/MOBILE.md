@@ -1,7 +1,25 @@
-# V26.4 早雀 · 手机交接
+# 家庭版早餐 · 早雀打滑 V26.4
 
-演员/帘/空桌和用户选择的首盘分离。仅改默认家庭包早餐完整揭晓，午、晚、旧审片和已保存的待选、重抽不复用长前奏。手机本地离线；原画归仓库 art/gust/a.png、b.png、c.png、d.png、room.png。早餐仅拟音，沿用音效开关。
-- atlas 负责 tools/gust/mobile.py 与 test_mobile.py，可最小重构 painted.py 以复用无占位餐品的场景层和读仓库原画；保留原 CLI 与 --root 用法。python -B tools/gust/mobile.py <output> 在 <output> 直接生成 frames/000.jpg 至 299.jpg（540×960、较高质量，约30fps 10s，背景有帘和环境，不能有包子、食器、盘影，勿硬编码任何一道菜，复用原画工程，不从录像截帧）、effects.ogg（48 kHz 双声道，来自 cues.py）、rail.bin。FFMPEG 环境变量或 ffmpeg。可做只有 rail 的参数 --rail-only。不能引入额外依赖或在单元测试里全渲染。由集成者编写 Gradle 和 Android 后台解码。
-- rail.bin 固定为 300 行 ×6 个 little endian float32 无表头。前 3 个是 painted.framing(t) 的 cx/W,cy/H,w/W，单位归一化，t=f/30；F0..213 无菜品时写首个 F214 的位置也可。接下来 3 个是帘下摆 mid,slope,bend（完全照 paint_veil.py 的 EDGE 和 lens.dolly，y = mid + slope*(x-.5) + bend*sin(2π*(x-.5))；y 向下，窗口坐标归一化）。F0..213 用 2,0,0 表示全挡；F238..299 用 -1,0,0 表示不挡。
-- contact 负责 Kotlin 实时食器与帘边。包名 com.suian.shiyungacha。新增 GustLens.kt 定义 internal class GustLens(data:ByteArray) 并提供 fun at(index:Int):GustFrame，及 internal data class GustFrame。Serving 构造尾加 gust:GustFrame?=null，仅 openingMs!=null 时首盘跟踪；F0..213 隐藏；之后帘下可见。传入的 openingMs 相对首盘开始入格（影片 t=10s 的时候为0，之前为负值），由零点姿态平顺交给既有入格，不能重新登场或额外推近。注意其它菜及食签。绘制区以 360×640 等比居中占满宽，上下按 (viewHeight-640)/2 留余幅；实时盘宽和俯角匹配画面，中心是盘心非足底。为 TraySurface.submit、TrayGLFrame 参数末尾增加 gust:GustFrame?=null，GL 食器和阴影同时按帘沿裁切。不要改 FeastDesk、FeastArt、FeastActivity 等调用者。可选轻微抗锯齿。务必保留空层、默认和重抽行为，不增加新的 GL context。用明确契约测试覆盖边界；Gradle 正式包、模拟器由协调者跑。
-- 协调者：Gradle、播放时间与首盘时标、背景流式解码和页面、主树集成验收。
+在早餐菜单挑一道不是包子的菜，点「保存并开抽」。小雀滑落、风掀木窗，纱帘拂过镜头。帘子掀开时，看到的应当是刚抽到的那道菜。它随桌面一起推近，然后连盘进入食签墙。[原片对照](http://127.0.0.1:47652/#915d79c364ee506c808341c650e709b0)中的包子只用于试镜。
+
+- 开席只演一次，风声、啄击、擦帘声随音效开关，没有另加音乐。点「跳过动画」或按返回，直接落在已抽好的一桌。重抽用短入格，不重播小雀；恢复待选直接看墙。
+- [独立审片](../../README.md#独立审片--出笼跟镜-v192)沿用早市摄影机和《云上来客》。午餐、晚餐不共用早雀的轨道。
+- 原画、动作、声音都在本地。安装后不用联网；不会把目录中的菜自动加入菜单。
+
+## 看实测记录
+
+齿轮 → 实测记录。标注「早雀」的记录只算从开演到交盘前的空景：每个实际交给画布的不同帧号计一次，分母是这段时间应出现的帧数。预读、屏幕重复绘制和停在最后一张上的时间都不增加计数。完整播放有 300 张，跳过或离开会留下短记录；整餐重抽和恢复待选不新增一轮。新帧间隔不是屏幕实际刷新率，也不使用旧版 60 帧的阈值调档。旧版早市提交记录仍可查看。
+
+## 重建空景与食器
+
+按[家庭版说明](../../README.md#在电脑上一键构建)运行 `build.cmd`。仅重建空景可用 `.\gradlew.bat :app:prepareSparrow`。[生成任务](../../app/sparrow.gradle)调用 [mobile.py](mobile.py) 写入 `app/build/generated/sparrow/assets/sparrow/`。生成物不提交。只看首盘标尺，可用 `python -B tools/gust/mobile.py <空目录> --rail-only`。
+
+| 产物 | 用途 |
+| --- | --- |
+| `frames/000.jpg` 至 `299.jpg` | [原画分层合成](PAINT.md)，540 × 960，30 帧/秒，10 秒。包含窗、麻雀、纱帘、空桌和雀影，不含首盘、盘影或热气。省电档解码宽度减半。 |
+| `effects.ogg` | [拟音](cues.py)，48 kHz 双声道。 |
+| `rail.bin` | 300 行，每行 6 个小端 float32，无表头。按画幅归一化：盘心 x、盘心 y、盘宽、下摆中点、斜率、弯度。 |
+
+[空景队列](../../app/src/feast/java/com/suian/shiyungacha/SceneStrip.kt)只预读四帧；[摄影机](../../app/src/feast/java/com/suian/shiyungacha/GustLens.kt)按实际显示的帧采样，坐标以居中的 360 × 640 为准。帘沿以左上为原点，设 `u = x − 0.5`，则 `y = 中点 + 斜率 × u + 弯度 × sin(2πu)`。F0–213 全遮，F214–237 同步裁切食器与阴影，F238 后无遮挡。第 10 秒从最后一个镜头交给[入格动画](../../app/src/feast/java/com/suian/shiyungacha/Serving.kt)，不另起一盘。
+
+手机端使用逐帧空景和实时三维食器，不播放原样片。改动构图时，同时核对宽景揭晓、近景、交接和落座。原画版试镜由 [painted.py](painted.py) 另行重建，仍使用第四张原画里的餐盘。

@@ -16,7 +16,7 @@ internal data class Hit(val title:String,val x:Int,val y:Int,val w:Int,val h:Int
 
 internal class FeastDesk(
     val host:FeastActivity, val state:FeastSession, val film:BoardTexture?, val audio:MediaPlayer?,
-    val lens:BasketLens?, val noon:NoonStage?, effects:Boolean
+    val lens:BasketLens?, val noon:NoonStage?, effects:Boolean, val sparrow:SparrowStage?
 ):FrameLayout(host) {
     private val table=host.table
     private val art=FeastArt(context)
@@ -47,7 +47,8 @@ internal class FeastDesk(
     private val clock=DeskClock(SystemClock::uptimeMillis)
     private var resumeTrack=false
     private var show=showing(false)
-    private fun showing(short:Boolean)=DeskShow(short,lens?.reveal,if(noon!=null) NoonStage.REVEAL else null)
+    private fun showing(short:Boolean)=DeskShow(short,lens?.reveal,if(noon!=null) NoonStage.REVEAL else null,sparrow!=null)
+    val sparrowShot get()=page==Page.OPEN && show.sparrow
     val noonShot get()=page==Page.OPEN && show.noon
     var swapIndex=-1
     var oldPlate=""
@@ -78,6 +79,8 @@ internal class FeastDesk(
     fun fail(){
         if(sceneFault || host.isFinishing || host.isDestroyed)return
         sceneFault=true
+        sparrow?.stop("error")
+        sparrow?.release()
         book?.let { removeView(it) }
         book=null
         ready=false
@@ -97,6 +100,7 @@ internal class FeastDesk(
         invalidate()
     }
     fun release(){
+        sparrow?.release()
         trays.release()
         sounds?.release()
     }
@@ -106,6 +110,7 @@ internal class FeastDesk(
     fun atRest()=when(page) { Page.HOME->210; Page.WAIT->0; else->573 }
     fun pause(){
         clock.pause()
+        sparrow?.stop("cancel")
         glide.forceFinished(true)
         resumeTrack=audio?.isPlaying==true
         if(resumeTrack) audio?.pause()
@@ -289,6 +294,7 @@ internal class FeastDesk(
         page=Page.OPEN
         show=showing(short)
         film?.startRecording()
+        if(show.sparrow) sparrow?.start()
         film?.seek(show.firstFrame)
         resetScroll()
         if(show.playTrack){
@@ -307,6 +313,8 @@ internal class FeastDesk(
         finishShow("skip")
     }
     private fun finishShow(reason:String="complete") {
+        sparrow?.stop(reason)
+        sparrow?.release()
         page=Page.WALL
         enterAt=now()
         film?.stopRecording(reason)

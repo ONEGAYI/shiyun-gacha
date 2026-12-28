@@ -39,9 +39,14 @@ internal class TraySurface(context: Context, private val fail: (String) -> Unit)
 
     override fun onTouchEvent(event: MotionEvent) = false
 
-    fun submit(items: List<TrayItem>, viewHeight: Float, clipTop: Float, clipBottom: Float) {
+    fun submit(
+        items: List<TrayItem>, viewHeight: Float, clipTop: Float, clipBottom: Float,
+        gust: GustFrame? = null
+    ) {
         if (closed) return
-        if (frames.offer(TrayGLFrame(items, viewHeight, clipTop, clipBottom))) {
+        // 前 214 张底片没有食器。空层照常清一次，不跟随摄影表重复唤醒。
+        val hem = if (items.isEmpty()) null else gust
+        if (frames.offer(TrayGLFrame(items, viewHeight, clipTop, clipBottom, hem))) {
             queue.post { render(frames.take()) }
         }
     }

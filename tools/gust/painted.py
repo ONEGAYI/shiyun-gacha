@@ -8,21 +8,30 @@ import numpy as np
 from lens import project, width_at, step, pulse, FPS, COUNT, W, H
 import cues
 
-ROOT=Path('D:/CODE/Project/_Artifacts/shiyun-gacha')
+ROOT=Path(__file__).resolve().parents[2]/'art/gust'
 cv.setNumThreads(1)
 
 
-def read_art(root):
-    files=sorted((root/'v25/keyframes').glob('*.png'))
-    if len(files)!=4:
-        raise ValueError('需要 V25 01–04 四张原画')
+def read_art(root,*,with_plate=True):
+    # 旧版 --root 传入 V25 与 V26.2 的共同归档根；仓库原画按角色命名。
+    archive=root/'v25/keyframes'
+    if archive.is_dir():
+        files=sorted(archive.glob('*.png'))
+        if len(files)!=4:
+            raise ValueError('需要 V25 01–04 四张原画')
+        room=root/'v26.2/art/room.png'
+    else:
+        files=[root/f'{name}.png' for name in 'abcd']
+        room=root/'room.png'
+
     def load(p):
         a=cv.imdecode(np.fromfile(p,np.uint8),cv.IMREAD_COLOR)
         if a is None or a.shape!=(1672,941,3):
             raise ValueError(str(p)+'：原画需为 941×1672')
         a.flags.writeable=False
         return a
-    return tuple(map(load,files)),load(root/'v26.2/art/room.png')
+    a,b,c=map(load,files[:3])
+    return (a,b,c,load(files[3]) if with_plate else None),load(room)
 
 
 def plate_cut():
@@ -150,8 +159,8 @@ def framing(t):
 
 
 def kitchen_layer(d,empty):
-    """以桌面、瓷盘、后景三个深度层取样，保留原作的暖光和画笔。"""
-    mask=plate_cut()
+    """d 为原片餐盘；手机端传 None，只留桌面、晨光和动态雀影。"""
+    mask=plate_cut() if d is not None else None
     yi,xi=np.indices((H,W),dtype=np.float32)
 
     def draw(t):
@@ -177,15 +186,19 @@ def kitchen_layer(d,empty):
         shaft=np.clip(1.35-(dy/91)**2,0,1)*np.clip((350-xx)/95,0,1)*step(t,8.,8.52)
         lux=shaft*np.clip((202-bg.mean(axis=2))/95,0,1)
         bg=np.minimum(255,bg.astype(np.float32)+lux[...,None]*np.array([66,83,78],np.float32))
-        # 盘底在桌面上的椭圆接触阴影。
-        oc=np.zeros((H,W),np.uint8)
-        cv.ellipse(oc,(int(cx+w*.021),round(cy+w*.135)),
-                   (round(w*.46),round(w*.179)),0,0,360,174,-1,cv.LINE_AA)
-        ambient=cv.GaussianBlur(oc,(0,0),max(5,w*.029)).astype(np.float32)/255.
+        # 盘底的椭圆接触影和餐品同进退，手机端由实时食器投影。
+        ambient=0.
+        if d is not None:
+            oc=np.zeros((H,W),np.uint8)
+            cv.ellipse(oc,(int(cx+w*.021),round(cy+w*.135)),
+                       (round(w*.46),round(w*.179)),0,0,360,174,-1,cv.LINE_AA)
+            ambient=cv.GaussianBlur(oc,(0,0),max(5,w*.029)).astype(np.float32)[...,None]/255.
         ink=shadow(t,scale=k,center=(cx,cy))
         shade=np.array([.27,.47,.51],np.float32)
-        bg=np.clip(bg.astype(np.float32)*(1-ambient[...,None]*.69-ink[...,None]*shade)
+        bg=np.clip(bg.astype(np.float32)*(1-ambient*.69-ink[...,None]*shade)
                    +ink[...,None]*np.array([12,0,0],np.float32),0,255).astype(np.uint8)
+        if d is None:
+            return bg
         # 过窗时俯角到位。露出后只随全景一起推近。
         v=(yi-cy)/w
         u=(xi-cx)/w
@@ -199,9 +212,9 @@ def kitchen_layer(d,empty):
     return draw
 
 
-def sequence(root):
+def sequence(root,*,with_plate=True):
     import paint_garden, paint_tumble, paint_veil
-    paintings,empty=read_art(root)
+    paintings,empty=read_art(root,with_plate=with_plate)
     interior=kitchen_layer(paintings[3],empty)
     inside,front=paint_veil.build(paintings)
     outside=paint_garden.build(paintings)
@@ -229,7 +242,7 @@ def sequence(root):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('folder',type=Path)
-    p.add_argument('--root',type=Path,default=ROOT,help='包含 v25 和 v26.2 的归档根')
+    p.add_argument('--root',type=Path,default=ROOT,help='原画目录，或包含 v25 和 v26.2 的归档根')
     p.add_argument('--frames',type=int,nargs='+')
     opts=p.parse_args()
     opts.folder.mkdir(parents=True,exist_ok=True)

@@ -2,7 +2,7 @@
 
 给家人用的手机抽签器。先把平时吃得到的菜放进自己的奖池，再点「今天吃什么」，让一道普通的菜享受五星登场的待遇。
 
-## 一次安装，从三餐选到食记 · 家庭版 0.7.0
+## 一次安装，从三餐选到食记 · 家庭版 0.8.0
 
 双击 [build.cmd](build.cmd) 后，把 `app/build/outputs/apk/probe/app-probe.apk` 传到 Android 手机安装「食运降临」。已缓存构建依赖时可在工程根目录运行 `.\build.cmd --offline`。手机不需要代理、登录或联网。菜单、照片签面、待选餐和食记都留在本机。
 
@@ -16,7 +16,7 @@
 ### 每天，抽取和决定分开
 
 - **开席**：点「今天吃什么」直接开出这一餐。点菜单名改菜；进菜单后点顶部菜单名旁的下拉箭头可切换、新建、改名或删除同一餐段的菜单。「抽 N 份」只调这一次，首页可一键切换常用搭配。配不齐时，自己选减份或「去加菜」，补好「保存并返回」仍在原面板。
-- **选餐**：早餐是《云上来客》，午餐是带原配乐的《一匙载舟》，晚餐直接端盘。一次开席只播一次场景。「跳过动画」或播放时按返回，直接看到同一桌。每份一格，超过一屏上下滑。「换一道」只换原格；没得换就置灰。「整餐重抽」不重复长前奏，可以「恢复上一桌」。
+- **选餐**：早餐是[《早雀打滑》](tools/gust/MOBILE.md)（V26.4，风声、啄击和擦帘声，没有配乐），午餐是带原配乐的《一匙载舟》，晚餐直接端盘。一次开席只播一次场景。「跳过动画」或播放时按返回，直接看到同一桌。每份一格，超过一屏上下滑。「换一道」只换原格；没得换就置灰。「整餐重抽」不重复长前奏，可以「恢复上一桌」。
 - **暂时不定**：从墙上返回首页，点「接着选」续上次的菜和顺序。也能先改菜单，再换菜或另抽；菜单草稿与待选餐互不覆盖。放弃不记食记，误点可立即撤销。
 - **定下来**：只有「就吃这个」记一餐。原桌留屏，可「撤销定餐」回到待选，或点「看食记」直达当天。首页「食记」打开月历，点日期或概要看详情。更正中途返回可续改，取消才丢掉修改；历史撤销能恢复记录，不把旧餐重新端上桌。
 - **偏好**：齿轮里可以选「不够时先问我」「不够才补」「自由重复」「绝不重复」。同一道菜跨分类仍算一道。打开「最近吃过的少来点」后，默认对同一菜单含今天在内的 3 个自然日里定过的单品降权 50%，不叠加。天数、降幅、音乐、音效和画质分别可调。
@@ -24,6 +24,10 @@
 **覆盖升级**：沿用 `com.suian.shiyungacha.probe` 和本机测试签名，不要卸载或清除数据。旧自建菜单照常可用，菜先放在「未分类」。无法分辨是否由用户选过的旧出厂清单单列在「旧版菜单」，不混入新菜单。旧待选和食记保留，独立审片包的数据不跨应用迁移。
 
 [菜单与分栏](app/src/main/java/com/suian/shiyungacha/home/PantryEditor.kt) · [搭配与返回](app/src/main/java/com/suian/shiyungacha/home/MealPath.kt) · [分类匹配](app/src/feast/java/com/suian/shiyungacha/Recipe.kt) · [待选与食记](app/src/feast/java/com/suian/shiyungacha/MealLedger.kt) · [页面和恢复规则](docs/adr/0009-family-flow.md)
+
+## 早餐定稿 · V26.4 早雀打滑
+
+[看原画样片](http://127.0.0.1:47652/#915d79c364ee506c808341c650e709b0) · [开席、实测与重建](tools/gust/MOBILE.md)。风从屋里推开花窗，镜头跟着白纱穿窗。揭帘后，真实抽中的首盘随桌面缓推，再带着食器入格。齿轮里的「实测记录」按帧号统计空景绘制，重抽和恢复待选不重记。
 
 ## 独立审片 · 出笼跟镜 V19.2
 
@@ -103,9 +107,9 @@ V18.2 茶叶蛋沿用晨光配乐、镜头和节拍，茶叶蛋登场时，一�
 
 三餐首页能拖到一半停住、反向拉回。竹笼、青花面碗、砂锅和桌边的物件是实时 3D 模型；沿窗经过木柱时，从同一条轨道看到相邻摊位。新增奖池不用制作转场；新增美术场景看[沿街换景约定](docs/adr/0001-street-rail.md)。
 
-## 在同一部手机上比画质
+## 历史测量 · 天外一筷的画质档位
 
-在首页齿轮选择档位，回到早餐点「今天吃什么」。选好这餐后，在首页「齿轮 → 实测记录」查看。统计针对早餐摄影机的提交和纹理回调，不包含停在食签墙上的时间，也不代表物理屏幕的连续显示。见[手机测试指南](tools/phone/README.md)。
+下表针对旧版早市摄影机的提交和纹理回调，不适用于家庭版 0.8.0 的早雀空景，也不代表物理屏幕的连续显示。见[手机测试指南](tools/phone/README.md)。
 
 | 画质 | 竖屏内部渲染宽度上限 | 目标节拍 | 变化 |
 | --- | ---: | ---: | --- |
@@ -135,14 +139,15 @@ Windows 下在项目根目录双击 **build.cmd**，或在终端执行：
 | 想做什么 | 在根目录执行 |
 | --- | --- |
 | 生成模型、纹理、动作与混音 | `.\gradlew.bat :app:generateStage` |
+| 只生成早雀空景、帘沿与拟音 | `.\gradlew.bat :app:prepareSparrow` |
 | 只生成午餐摄影表、场景与分轨 | `.\gradlew.bat :app:prepareLunch` |
 | 只打 APK（仍会生成所需资源） | `.\gradlew.bat :app:assembleProbe` |
 | 丢弃构建缓存后从头构建 | `.\build.cmd :app:clean` |
 
 ## 改源文件，不要改生成物
 
-- **制作原件**：[场景和相机校准](art/scene/)、[街景原画](art/illustrations/)、[握筷原画](art/celestial/hand.png)、[摊位配方](art/market/stalls.json)与[配乐和拟音原件](art/audio/)。这些输入保留在 Git 中。
+- **制作原件**：[场景和相机校准](art/scene/)、[街景原画](art/illustrations/)、[早雀原画](art/gust/)、[握筷原画](art/celestial/hand.png)、[摊位配方](art/market/stalls.json)与[配乐和拟音原件](art/audio/)。这些输入保留在 Git 中。
 - **代码**：[Android](app/src/main/java/)、[着色器](app/src/main/materials/)、[美术生成器](tools/art/ART_DIRECTION.md)。[构建任务](app/art.gradle)分组跟踪输入，改菜名或 Kotlin 不重新烘焙竹笼。
-- **生成物**：分镜轨道、时钟副本和工作混音在 `app/build/generated/animatic/`。家庭版与三菜审片共用 `app/build/generated/three/` 和 `app/build/three-materials/`。`app/build/generated/shiyun/` 下的 `assets/stage/` 和 `res/` 是运行资源，包括从母带混出的 `res/raw/plunge.ogg`；`app/build/stage-materials/` 存放编译好的材质。它们和家庭版的 `app/build/generated/lunch-*/`、`app/build/generated/feast-*/`（包括从三维食器网格[生成的目录小图](tools/breakfast/catalog_stills.py)）、APK、日志、预览、模拟器都不进 Git。
+- **生成物**：分镜轨道、时钟副本和工作混音在 `app/build/generated/animatic/`。家庭版与三菜审片共用 `app/build/generated/three/` 和 `app/build/three-materials/`。`app/build/generated/shiyun/` 下的 `assets/stage/` 和 `res/` 是运行资源，包括从母带混出的 `res/raw/plunge.ogg`；`app/build/stage-materials/` 存放编译好的材质。它们和家庭版的 `app/build/generated/sparrow/`、`app/build/generated/lunch-*/`、`app/build/generated/feast-*/`（包括从三维食器网格[生成的目录小图](tools/breakfast/catalog_stills.py)）、APK、日志、预览、模拟器都不进 Git。
 
 [原轨与手机镜头取舍](docs/adr/0002-locked-optics.md) · [资产构建边界](docs/adr/0003-source-assets.md) · [领域用语](CONTEXT.md) · [协作约定](AGENTS.md)

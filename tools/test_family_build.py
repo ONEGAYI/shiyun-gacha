@@ -33,8 +33,11 @@ gradle.taskGraph.whenReady { graph ->
     def tests = app.android.sourceSets['test' + name.capitalize()]
     def path = { file -> app.relativePath(file).replace(File.separator, '/') }
     // assemble 的任务排序不能证明 lint 单独运行时能拿到食器；沿依赖边检查。
+    def usesSparrow = [] as Set
     def usesPlates = [] as Set
     graph.allTasks.each { task ->
+        if (task.path == ':app:prepareSparrow' ||
+                graph.getDependencies(task).any { it in usesSparrow }) usesSparrow.add(task)
         if (task.path == ':app:prepareFeastPlates' ||
                 graph.getDependencies(task).any { it in usesPlates }) usesPlates.add(task)
     }
@@ -45,7 +48,7 @@ gradle.taskGraph.whenReady { graph ->
         java: sources.java.srcDirs.collect(path), tests: tests.java.srcDirs.collect(path),
         assets: sources.assets.srcDirs.collect(path), res: sources.res.srcDirs.collect(path),
         tasks: graph.allTasks.findAll { it.project == app }*.name,
-        plateConsumers: usesPlates*.name,
+        plateConsumers: usesPlates*.name, sparrowConsumers: usesSparrow*.name,
     ]
     println 'FAMILY=' + groovy.json.JsonOutput.toJson(info)
 }
@@ -91,6 +94,11 @@ class FamilyBuild(unittest.TestCase):
         self.assertIn("src/animatic/java", model["java"])
         self.assertNotIn("compileAnimaticKotlin", model["tasks"])
         self.assert_feast(model, "Probe")
+        self.assertIn("build/generated/sparrow/assets", model["assets"])
+        self.assertIn("prepareSparrow", model["tasks"])
+        self.assertNotIn("testProbeUnitTest", model["sparrowConsumers"])
+        for name in ("mergeProbeAssets", "generateProbeLintVitalReportModel", "lintVitalAnalyzeProbe"):
+            self.assertIn(name, model["sparrowConsumers"])
         for part in ("canal", "room", "sound", "camera"):
             self.assertIn(f"build/generated/lunch-{part}/assets", model["assets"])
         self.assertTrue((LUNCH | {"prepareFeastCatalog"}).issubset(model["tasks"]))
@@ -106,6 +114,7 @@ class FamilyBuild(unittest.TestCase):
         self.assertEqual("src/feast/AndroidManifest.xml", model["manifest"])
         self.assertNotIn("compileProbeKotlin", model["tasks"])
         self.assert_feast(model, "Animatic")
+        self.assertNotIn("prepareSparrow", model["tasks"])
         self.assertNotIn("prepareFeastCatalog", model["tasks"])
         self.assertFalse(any("lunch-" in folder for folder in model["assets"]))
         self.assertTrue((LUNCH - {"prepareLunchCamera"}).isdisjoint(model["tasks"]))
