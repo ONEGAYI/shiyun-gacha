@@ -1,15 +1,49 @@
 # 折夜成席 · V30 纸雕夜宴
 
-[六张原画](../../art/fold/)按 V28 的 F0、45、155、194、221、299 编号。画面长轴朝上，9:16。总时长 10 秒，影片从 F0 起算，Blender 时间轴从 1 起算。F139 落印、F164–171 启裂、F203 纸拍桌、F221 露月、F239 落瓷。[V28 的机位和动作表](score.py)是唯一时间基准。所有版面贴在折纸上，禁止把整帧参考混合成动画。
+[样片室看成片](http://127.0.0.1:47652/#4ace2753e0e450a3b9009db3afb59b32) · [与 V28 同屏](http://127.0.0.1:47652/#53b096fa159651059597878b2bf09c92:4ace2753e0e450a3b9009db3afb59b32)
 
-## 现场
+**要看月印怎么变成碗下的压痕，先看 5.47–7.97 秒**。 片长 10 秒，30 帧/秒，1080 × 1920。与 [V28 灰模](README.md) 按「共始」对比。以下帧号从 0 起算；在 Blender 里需加 1。仅供审片，不改变家庭版。
 
-用旧版 `studio.scene` 配置 Cycles OptiX，AgX / Medium High Contrast，曝光 +0.1。空间为厘米，世界 +Y 向窗，桌面 Z=0，模型在 XY 平面，+Z 向上。场景照度以 V28 为基准：主光和轮廓光约 80%，主光淡紫，右侧暖光，木窗以外的山色更暗。旧的月灯、开匣灯仍有，勿重复布主灯。白色亮面控制在纸灯和食物上。参考图从仓库根 `art/fold/01.png` 到 `06.png`，每张 941×1672。脚本基于各自文件的父目录定位，在 .blend 内打包所用图像，不能依赖临时路径。维持 V28 独立入口。
+| 影片帧 | 画面 | 实现 |
+| --- | --- | --- |
+| F0–45 | 镜头从桥前退开，两岸开始立起 | [桥塔](vellum_quay.py)有厚度；分层图案贴在各自的纸片上。六层碎光沿同一条河错开滑动。 |
+| F46–155 | 四翼折成匣，月牙扣住纸尖 | [纸页](vellum.py)按原铰链转动。F136–143 匣盖挡住河面时，压低桥塔、向两侧展开，给碗底留出空地。 |
+| F164–194 | 蜡边先亮出裂纹，两路金箔让出一碗饭 | [蜡瓣与箔片](amber_gold.py)沿同一条弧线裁开。八瓣蜡翻卷成细箔，飞在纸翼上方，避开食器。 |
+| F203–221 | 纸页拍桌，碗底露出月痕 | [回流轨迹](amber.py)让原来的碎片从两侧回到纸上。蜡瓣压成一圈金线，原来那枚四芒星到 F218 最后扣入。F221 足圈离席 7.30 cm。 |
+| F239–299 | 碗落回原位，热气沿碗口升起 | [食器](braise.py)与饭菜共用一个支点，落瓷后轻弹 0.32 cm。镜头回升时收光圈，焦面移向前排肉皮。 |
 
-| 动画层 | 调用约定 |
-| --- | --- |
-| 纸雕 | `tools.fold.vellum.bind()` 替换 V28 的 `paper.bind()`。保留匣底、江岸、壁0–3、页0–3 命名及原始轴心；收平后叠层含水光低于底板局部 z=.18。 |
-| 封签 | `tools.fold.amber.bind()` 替换 `seal.bind()` 并接管旧 dinner.bind 的托圈、月痕。保留月牙（锚点按 score.moon）、托圈、月痕名字。托圈原点 z=bed+.24，平铺时没有额外硬币。 |
-| 食器 | `tools.fold.braise.bind()` 只含饭碗和蒸汽，保留食器原点与 score.meal。足底局部零，半径 <9.65，器皿和固体菜品局部高度 <7.80，热气不列入固体。 |
+## 原画和摄影
 
-以上三个 bind 都返回供每帧调用的 `animate(f)`；独立建层，不能在模块导入阶段创建对象或重置场景。测量实物以 [重开场景检查](test_scene.py)为准。共用灯光、实际相机、后期、声音、编码及归档由合成端处理。
+[六张原画](../../art/fold/)对应 F0、45、155、194、221、299。01 分层投影到江岸、塔檐和桥洞；02 取近翼的楮纸纤维，交叉错开，随模型受光；03 取山带，按匣盖折叠后的透视反推各页的纹样。04 用作开匣时的构图和灯色标尺，05、06 提供碗壁釉下墨和红烧肉表面局部。图层沿[各自的纸面坐标](vellum_stock.py)运动，镜头与折页动作来自同一份 [V28 动作表](score.py)。
+
+[夜窗](parlour.py)使用 Cycles OptiX、AgX Medium High Contrast。匣底的柔影随高度回收；开盖后暖光让给菜品。新旧片的摄影机路径、朝向与焦距相同；新片在 F193 后单独调节光圈和对焦距离。[纯拟音](acoustics.py)沿用水、纸、桌、瓷的旧节拍，F164、168、218 分别对应初裂、主断和星尖落纸，无配乐。
+
+## 从源码重建
+
+从独立工作树根目录运行。需要 Blender 5.3.1、OptiX 显卡、FFmpeg。使用 Blender 自带的 Python 和 NumPy。给输出指定一个新目录；不要把序列、成片和工作场景加入 Git。
+
+~~~powershell
+$out = 'build/fold/night'
+New-Item -ItemType Directory -Path $out -ErrorAction Stop | Out-Null
+$blender = 'D:/APP/_ForArt/Blender/blender.exe'
+function Run-NightStep($step,$exe,$argv) {
+    & $exe @argv *> "$out/$step.log"
+    $rc=$LASTEXITCODE
+    Add-Content "$out/$step.log" "EXIT=$rc"
+    if ($rc) { throw "$out/$step.log" }
+}
+$flags = @('-b','--factory-startup','-t','8','--python-exit-code','1')
+Run-NightStep render $blender ($flags + @('-P','tools/fold/studio.py','--',$out,'--night','--width','1080','--samples','32'))
+Run-NightStep reopen $blender ($flags + @("$out/V30.blend",'-P','tools/fold/test_scene.py'))
+Run-NightStep encode ffmpeg @('-nostdin','-framerate','30','-start_number','0','-i',"$out/%04d.png",'-i',"$out/V30.wav",'-map','0:v:0','-map','1:a:0','-t','10','-vf','scale=in_range=full:out_range=tv:out_color_matrix=bt709','-colorspace','bt709','-color_trc','bt709','-color_primaries','bt709','-c:v','libx264','-crf','15','-preset','medium','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart',"$out/V30.mp4")
+~~~
+
+只取局部：在 render 参数数组末尾加 `'--frames','0','45','155','168','194','203','215','218','221','239','299'`，跳过 encode。只要场景与声音，改为加 `'--export-only'`。美术素材已经打包到 `V30.blend`；外置的 `V30.wav` 与影片第一帧对齐。同一入口不传 `--night` 时仍生成 V28 灰模。
+
+各层检查可分别运行（不渲染整片）：
+
+~~~powershell
+foreach ($part in 'vellum','amber','braise','night') {
+    Run-NightStep $part $blender ($flags + @('-P',"tools/fold/test_$part.py"))
+}
+~~~

@@ -9,7 +9,7 @@ from tools.fold.clay import Carving, material, turn, block
 from tools.fold.score import bed, moon, pulse, ramp
 
 
-def table():
+def table(material=material):
     dark = material('桌牙', (.074,.069,.062), .55)
     edge = material('侧条', (.211,.186,.161), .48)
     wood = material('桌心', (.129,.118,.109), .46)
@@ -31,7 +31,7 @@ def table():
         stick.rotation_euler = (-pi/2+.117,0,-.018-.011*sign)
 
 
-def window():
+def window(material=material):
     wood = material('棂', (.071,.068,.066))
     inlay = material('棂口', (.183,.164,.137))
     sky = material('余晖',(.38,.427,.485),.74,.29)
