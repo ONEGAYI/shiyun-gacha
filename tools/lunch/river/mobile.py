@@ -9,6 +9,7 @@ import sys
 import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(1, str(HERE.parents[2]))  # 直接执行脚本时也可导入 tools 下的定稿剪辑
 from motion import DISH, DURATION, SENSOR, FPS, mount, delivery, rig, frame_point, ease
 
 VIEWS = (258, 268, 281, 296, 313, 334, 353, 376, 396, 418, 455, 493, 536)
@@ -42,16 +43,15 @@ def camera():
 
 
 def sounds():
-    import compose
-    return compose.soundtrack(compose.track('A'))
+    """V22.3 使用实录水声、瓷响与落桌，保留 A 版配乐和原让位曲线。"""
+    from tools.lunch.river import field
+    from tools.meal_audio import RATE, soundtrack
+    return soundtrack(*field.stems(), round(DURATION * RATE))
 
 
 def record(out):
-    for name, bus in sounds().items():
-        subprocess.run([os.environ.get('FFMPEG', 'ffmpeg'), '-loglevel', 'error', '-y',
-                        '-f', 'f32le', '-ar', '48000', '-ac', '2', '-i', 'pipe:0',
-                        '-c:a', 'libvorbis', '-q:a', '6', '-fflags', '+bitexact',
-                        str(out / (name + '.ogg'))], input=bus.astype('<f4').tobytes(), check=True)
+    from tools.meal_audio import encode
+    encode(out, sounds())
 
 
 def river():

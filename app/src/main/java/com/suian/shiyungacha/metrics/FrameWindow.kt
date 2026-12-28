@@ -96,6 +96,7 @@ internal data class FrameStats(
     fun record(
         drawId: Long, quality: Quality, width: Int, height: Int, reason: String,
         elapsedMs: Long, pssKiB: Int?, thermal: Int?, backgroundFrames: Int? = null,
+        meal: Meal = Meal.BREAKFAST,
     ): String {
         // 只记录预设的结束类型，绝不把错误消息或任意字符串带进报告。
         val ending = when (reason.lowercase()) {
@@ -108,7 +109,7 @@ internal data class FrameStats(
         val memory = pssKiB?.takeIf { it > 0 }?.let { decimal(it / 1024.0) + " MiB" } ?: "未知"
         val heat = thermal?.let { heatLevels.getOrNull(it) } ?: "未知"
         if (backgroundFrames != null) return """
-            #$drawId · 早雀 · ${quality.title} · $ending · $elapsedMs ms
+            #$drawId · ${meal.title} · ${meal.sceneTitle()} · ${quality.title} · $ending · $elapsedMs ms
             ${width}×$height · 片源 $targetFps 帧/秒
             $firstUpdate · 空景绘制 $submitted/$backgroundFrames
             新帧间隔 P95 ${ms(intervalP95Ns)} · 最长 ${ms(intervalMaxNs)}
@@ -135,4 +136,10 @@ internal data class FrameStats(
         // PowerManager.THERMAL_STATUS_NONE .. THERMAL_STATUS_SHUTDOWN
         val heatLevels = listOf("无限制", "轻度", "中度", "严重", "危急", "紧急", "关机")
     }
+}
+
+private fun Meal.sceneTitle() = when (this) {
+    Meal.BREAKFAST -> "早雀打滑"
+    Meal.LUNCH -> "一匙载舟"
+    Meal.DINNER -> "折夜成席"
 }

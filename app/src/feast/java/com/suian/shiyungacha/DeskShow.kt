@@ -1,5 +1,27 @@
 package com.suian.shiyungacha
 
+/** 仅开新桌时加载家庭演出。恢复待选餐和独立审片不读取这些资产。 */
+internal fun familyScene(family: Boolean, meal: Meal, reveal: Boolean): FamilyScene? =
+    if (family && reveal) FamilyScene.entries.single { it.meal == meal } else null
+
+internal enum class FamilyScene(
+    val meal: Meal, val folder: String, val version: String, val revealMs: Int, val fps: Int
+) {
+    SPARROW(Meal.BREAKFAST, "sparrow", "V26.7", 10000, 30),
+    NOON(Meal.LUNCH, "noon", "V22.3", 7260, 60),
+    FOLD(Meal.DINNER, "fold", "V30.4", 10000, 30);
+
+    val frames = (revealMs * fps + 999) / 1000
+    fun index(elapsed: Float) = ((elapsed + revealMs) * fps / 1000f).toInt().coerceIn(0, frames - 1)
+
+    fun sound(music: Boolean, effects: Boolean): String? = when {
+        music && effects -> "$folder/mix.ogg"
+        music -> "$folder/music.ogg"
+        effects -> "$folder/effects.ogg"
+        else -> null
+    }
+}
+
 internal fun morningTrack(original: String, music: Boolean, effects: Boolean) = when {
     music && effects -> original
     music -> "triptych/music.ogg"
@@ -8,17 +30,12 @@ internal fun morningTrack(original: String, music: Boolean, effects: Boolean) = 
 }
 
 /** 入格以揭晓为零点；独立早餐审片重抽从揭盖起；家庭版整餐重抽直接入格。 */
-internal class DeskShow(val short: Boolean, morningFrame: Int?, noonReveal: Float?, useSparrow: Boolean = false) {
+internal class DeskShow(val short: Boolean, morningFrame: Int?, family: FamilyScene?) {
     val firstFrame = if (short && morningFrame != null) 431 else 0
-    val noon = !short && noonReveal != null
-    val sparrow = !short && useSparrow
-    val playTrack = morningFrame != null || noon || sparrow
-    private val lead = when {
-        morningFrame != null -> (morningFrame - firstFrame) / .06f
-        noon -> checkNotNull(noonReveal)
-        sparrow -> SparrowClock.REVEAL
-        else -> 0f
-    }
+    val scene = if (short) null else family
+    val playTrack = morningFrame != null || scene != null
+    private val lead = if (morningFrame != null) (morningFrame - firstFrame) / .06f
+        else scene?.revealMs?.toFloat() ?: 0f
 
     fun frame(ms: Long) = firstFrame + ms * .06f
     fun elapsed(ms: Long) = ms - lead

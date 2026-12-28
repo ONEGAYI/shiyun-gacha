@@ -1,20 +1,20 @@
-"""V26.4 早雀：把开帘空景、首盘摄影表和纯拟音导出给家庭包。"""
+"""V26.7 早雀：把开帘空景、首盘摄影表和实录配乐分轨导出给家庭包。"""
 import argparse
-import os
 from pathlib import Path
-import subprocess
+import sys
 
-import cv2 as cv
 import numpy as np
 
-import cues
 import lens
-import painted
-from paint_veil import EDGE
+
+sys.path.insert(1, str(Path(__file__).resolve().parents[2]))  # 兼容直接执行脚本
 
 
 def rail():
     """每行依次为归一化盘心、盘宽和帘下摆的中点、斜率、弯度。"""
+    import painted
+    from paint_veil import EDGE
+
     rows = np.empty((lens.COUNT, 6), dtype='<f4')
     reveal = 214
     for f in range(lens.COUNT):
@@ -31,6 +31,9 @@ def rail():
 
 def frames(folder, indices=range(lens.COUNT)):
     """沿用原片 720×1280 的逐层投影和遮挡，合成后再缩到手机画幅。"""
+    import cv2 as cv
+    import painted
+
     folder.mkdir(parents=True, exist_ok=True)
     frame = painted.sequence(painted.ROOT, with_plate=False)
     params = [cv.IMWRITE_JPEG_QUALITY, 93, cv.IMWRITE_JPEG_OPTIMIZE, 1]
@@ -44,25 +47,31 @@ def frames(folder, indices=range(lens.COUNT)):
             print(f'F{f:03d}/{lens.COUNT}', flush=True)
 
 
-def record(path):
-    """直接使用原片的双声道拟音总线，不混配乐。"""
-    subprocess.run([
-        os.environ.get('FFMPEG', 'ffmpeg'), '-v', 'error', '-nostdin', '-y',
-        '-f', 'f32le', '-ar', str(cues.RATE), '-ac', '2', '-i', 'pipe:0',
-        '-c:a', 'libvorbis', '-q:a', '6', '-fflags', '+bitexact', str(path),
-    ], input=cues.sound().astype('<f4').tobytes(), check=True)
+def record(out):
+    import dawn
+    from tools.meal_audio import encode
+
+    _, fx = dawn.select_effects(recorded=True)
+    music = dawn.music()
+    encode(out, {'music': music, 'effects': fx, 'mix': dawn.mixdown(fx, music)})
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--rail-only', action='store_true', help='只生成 rail.bin')
+    parts = parser.add_mutually_exclusive_group()
+    parts.add_argument('--rail-only', action='store_true', help='只生成 rail.bin')
+    parts.add_argument('--scene-only', action='store_true', help='只生成空景和摄影表')
+    parts.add_argument('--sound-only', action='store_true', help='只生成三条音轨')
     args = parser.parse_args(argv)
     out = args.output
     out.mkdir(parents=True, exist_ok=True)
+    if not (args.rail_only or args.scene_only):
+        record(out)
+    if args.sound_only:
+        return
     rail().tofile(out / 'rail.bin')
     if not args.rail_only:
-        record(out / 'effects.ogg')
         frames(out / 'frames')
 
 

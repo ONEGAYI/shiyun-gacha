@@ -36,7 +36,7 @@ class GustLensTest {
     @Test fun onlyTheFirstRealDishAppearsBehindTheCurtainAndOnlyWhileOpening() {
         val lens = GustLens(rail().array())
         for (wall in listOf(meal, meal.reversed())) {
-            fun at(index: Int, ms: Float?) = Serving(null, wall, 800f, ms, 0f, gust = lens.at(index))
+            fun at(index: Int, ms: Float?) = Serving(null, wall, 800f, ms, 0f, film = lens.at(index))
             assertTrue(at(0, -10000f).items.isEmpty())
             assertTrue(at(213, -2900f).items.isEmpty())
             for (index in listOf(214, 228, 238, 299)) {
@@ -51,7 +51,7 @@ class GustLensTest {
             assertEquals(table.items, at(299, TableService.span(wall.size)).items)
             val swap = Serving(null, wall, 800f, null, 0f, 0, "wontons", 300f)
             assertEquals(swap.items, Serving(null, wall, 800f, null, 0f, 0, "wontons", 300f,
-                gust = lens.at(228)).items)
+                film = lens.at(228)).items)
             assertTrue(Serving(null, wall, 800f, 0f, 0f).items.isEmpty())
         }
     }
@@ -66,7 +66,7 @@ class GustLensTest {
         val mesh = DishCardMesh.build().vertices.asFloatBuffer()
         val lens = GustLens(rail().array())
         for (height in listOf(594f, 640f, 800f, 878f)) for (frame in listOf(228, 299)) {
-            val shot = Serving(null, meal, height, (frame - 300) / .03f, 0f, gust = lens.at(frame))
+            val shot = Serving(null, meal, height, (frame - 300) / .03f, 0f, film = lens.at(frame))
             val pose = shot.items.single().pose
             val camera = TrayGLCamera().apply { set(pose, height) }
             val rim = (0 until mesh.limit() step TrayGLMesh.STRIDE / 4).filter { mesh[it+1] == .111f }
@@ -92,7 +92,7 @@ class GustLensTest {
         val wall = listOf("yogurt", card)
         var width = 360f
         for (ms in 0..1900 step 10) {
-            val p = Serving(null, wall, 594f, ms.toFloat(), 0f, gust = last).items.single().pose
+            val p = Serving(null, wall, 594f, ms.toFloat(), 0f, film = last).items.single().pose
             camera.set(p, 594f)
             val xs = (0 until 120).map {
                 val a = it * PI / 60
@@ -114,7 +114,7 @@ class GustLensTest {
         val end = GustLens(rail().array()).at(299)
         for (h in listOf(594f, 800f, 878f)) for (n in listOf(1, 2, 3, 4, 17)) {
             val wall = List(n) { meal[it % meal.size] }
-            fun at(t: Float) = Serving(null, wall, h, t, 0f, gust = end)
+            fun at(t: Float) = Serving(null, wall, h, t, 0f, film = end)
             var prev = at(-1f).items.single().pose
             assertEquals(prev, at(0f).items.single().pose)
             assertTrue(at(700f).items.single().pose.lift > 25f)
@@ -134,8 +134,8 @@ class GustLensTest {
 
     @Test fun glHemUsesTheImageMarginsAndTheCurrentSnapshotEvenWhenThePlateIsStationary() {
         val lens = GustLens(rail().array())
-        val items = Serving(null, meal, 800f, -2400f, 0f, gust = lens.at(228)).items
-        val shot = TrayGLFrame(items, 800f, 0f, 800f, gust = lens.at(228))
+        val items = Serving(null, meal, 800f, -2400f, 0f, film = lens.at(228)).items
+        val shot = TrayGLFrame(items, 800f, 0f, 800f, film = lens.at(228))
         val frames = TrayGLFrames()
         assertTrue(frames.offer(shot))
         val hem = FloatArray(4)
@@ -152,7 +152,7 @@ class GustLensTest {
         assertEquals(468.54f, edge(270f), .01f)
 
         for (next in listOf(lens.at(238), null)) {
-            assertTrue(frames.offer(shot.copy(gust = next)))
+            assertTrue(frames.offer(shot.copy(film = next)))
             frames.take().glHem(720, 1600, hem)
             assertEquals(0f, hem[0], 0f)
             shot.glHem(720, 1600, hem)
@@ -164,8 +164,8 @@ class GustLensTest {
         val frames = TrayGLFrames()
         fun closeUp(f: Int): TrayGLFrame {
             val row = lens.at(f)
-            val shot = Serving(null, meal, 800f, (f-300)/.03f, 0f, gust = row)
-            return TrayGLFrame(shot.items, 800f, 0f, 800f, gust = row)
+            val shot = Serving(null, meal, 800f, (f-300)/.03f, 0f, film = row)
+            return TrayGLFrame(shot.items, 800f, 0f, 800f, film = row)
         }
         frames.offer(closeUp(228))
         val drawing = frames.take()

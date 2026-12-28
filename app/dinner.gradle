@@ -1,0 +1,77 @@
+// 折夜成席：摄影和纸翼遮挡可单独导出，空景只进家庭包。声音由 fold-audio.gradle 提供。
+def assets = layout.buildDirectory.dir('generated/dinner/assets')
+def fold = assets.map { it.dir('fold') }
+def python = providers.environmentVariable('SHIYUN_PYTHON').getOrElse(
+    System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3')
+def blender = providers.environmentVariable('BLENDER').getOrElse('blender')
+def script = rootProject.file('tools/fold/mobile.py')
+def optics = rootProject.files(script, 'tools/fold/score.py', 'tools/gust/lens.py')
+def tables = files(fold.map { it.file('rail.bin') }, fold.map { it.file('cover.bin') })
+
+android.sourceSets.probe.assets.srcDir(assets)
+def rail = tasks.register('prepareDinnerRail', Exec) {
+    group = 'art'
+    workingDir rootProject.projectDir
+    inputs.files(optics).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.property('python', python)
+    outputs.files(tables)
+    environment 'PYTHONUTF8', '1'
+    commandLine python, '-B', script, fold.get().asFile, '--rail-only'
+}
+
+def frames = tasks.register('prepareDinnerFrames', Exec) {
+    group = 'art'
+    workingDir rootProject.projectDir
+    inputs.files(optics, rootProject.fileTree('tools/fold') {
+        include 'studio.py', 'parlour.py', 'room.py', 'clay.py', 'vellum.py', 'vellum_quay.py',
+                'vellum_stock.py', 'amber.py', 'amber_gold.py', 'paper.py', 'seal.py', 'dinner.py', 'foley28.py'
+    }, rootProject.files('tools/sparrow/film.py', 'tools/sparrow/kitchen.py', 'tools/sparrow/curtain.py',
+        'tools/sparrow/motion.py', 'tools/lunch/foley.py', 'art/fold/01.png', 'art/fold/02.png',
+        'art/fold/03.png')).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.property('blender', blender)
+    outputs.dir(fold.map { it.dir('frames') })
+    commandLine blender, '-b', '--factory-startup', '--disable-autoexec', '-noaudio', '-t', '8',
+        '--python-exit-code', '1', '-P', script, '--', fold.get().asFile
+}
+
+// 与空景分开：换手写签或其他食器时，电影底片不能留下红烧肉饭。
+def dishes = layout.buildDirectory.dir('generated/dinner-bowl/assets')
+android.sourceSets.probe.assets.srcDir(dishes)
+def bowl = tasks.register('prepareDinnerBowl') {
+    group = 'art'
+    inputs.files(rootProject.files('tools/fold/tray.py', 'tools/fold/braise.py', 'tools/fold/clay.py',
+        'tools/fold/score.py', 'tools/gust/lens.py', 'tools/sparrow/kitchen.py', 'tools/breakfast/tray_mesh.py',
+        'tools/breakfast/recipes.py', 'tools/breakfast/kitchen.py', 'tools/breakfast/catalog_stills.py',
+        'tools/breakfast/feast_type.py', 'art/fold/05.png', 'art/fold/06.png'))
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.property('font', providers.environmentVariable('SHIYUN_CALLIGRAPHY').getOrElse('simkai.ttf'))
+    inputs.property('blender', blender)
+    inputs.property('python', python)
+    outputs.dir(dishes)
+    doLast {
+        def root = dishes.get().asFile
+        def mesh = new File(root, 'feast/mesh')
+        project.exec {
+            workingDir rootProject.projectDir
+            commandLine blender, '-b', '--factory-startup', '--disable-autoexec', '-noaudio', '-t', '8',
+                '--python-exit-code', '1', '-P', 'tools/fold/tray.py', '--', mesh
+        }
+        project.exec {
+            workingDir rootProject.projectDir
+            commandLine python, '-B', 'tools/breakfast/catalog_stills.py', mesh, new File(root, 'feast/catalog')
+        }
+        project.exec {
+            workingDir rootProject.projectDir
+            commandLine python, '-B', 'tools/breakfast/feast_type.py', root, 'braise', '红烧肉饭'
+        }
+    }
+}
+
+def dinner = tasks.register('prepareDinner') {
+    group = 'art'
+    dependsOn rail, frames
+}
+tasks.matching {
+    it.name in ['mergeProbeAssets', 'generateProbeLintVitalReportModel', 'lintVitalAnalyzeProbe',
+                'generateProbeLintReportModel', 'lintAnalyzeProbe']
+}.configureEach { dependsOn dinner, bowl }

@@ -12,14 +12,9 @@ import kotlin.math.roundToInt
 /** 画在 FeastDesk 的 360 宽底层；前景的真实食器由 Serving 用同一毫秒数投影。 */
 internal class NoonStage(context: Context) {
     companion object {
-        const val REVEAL = 7260f
+        val REVEAL = FamilyScene.NOON.revealMs.toFloat()
 
-        fun sound(music: Boolean, effects: Boolean) = when {
-            music && effects -> "noon/mix.ogg"
-            music -> "noon/music.ogg"
-            effects -> "noon/effects.ogg"
-            else -> null
-        }
+        fun sound(music: Boolean, effects: Boolean) = FamilyScene.NOON.sound(music, effects)
     }
 
     private val source = NoonAssets(context)
@@ -29,7 +24,6 @@ internal class NoonStage(context: Context) {
     private val ink = FeastInk()
 
     fun draw(canvas: Canvas, height: Float, elapsed: Float) {
-        if (elapsed >= 1670f) return // 此后食签墙完全盖住水榭
         val frame = ((REVEAL + elapsed) * .06f).coerceAtLeast(0f)
         canvas.save()
         canvas.scale(360f / 540f, height / 1200f)

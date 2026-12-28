@@ -15,7 +15,8 @@ internal class FamilyApplication : Application(), DiningRoom {
 
     override fun openRecords() { ledger }
 
-    override val catalog get() = FamilyMeals.catalog
+    override val catalog get() = FamilyMeals.pickerCatalog
+    override val legacyCatalog get() = FamilyMeals.catalog
 
     override fun migrate(old: MenuBook, menus: List<MealMenu>, legacyCount: Int): List<MealMenu> =
         ledger.migrate(old, menus, legacyCount, getSharedPreferences("feast19", MODE_PRIVATE).all)

@@ -160,7 +160,7 @@ internal class HomeStore(context: Context, private val dining: DiningRoom?) {
         val source = prefs.getString("menu.v1", null)
         val unknown = prefs.getStringSet("family.unreviewed", null)?.mapNotNull { it.toIntOrNull() }?.toSet()
         val legacy = if (prefs.contains("family.legacyCount")) prefs.getInt("family.legacyCount", 0) else null
-        val next = migratedLobby(source, LocalTime.now().hour, dining?.catalog.orEmpty(), unknown, legacy) {
+        val next = migratedLobby(source, LocalTime.now().hour, dining?.legacyCatalog.orEmpty(), unknown, legacy) {
             book, menus, total -> dining?.migrate(book, menus, total) ?: menus
         }
         if (!write(next, true)) throw IOException("菜单升级尚未写入")

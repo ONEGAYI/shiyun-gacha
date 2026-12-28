@@ -7,19 +7,20 @@ import org.junit.Test
 
 class SparrowPlaybackTest {
     @Test fun familyOnlyStartsOnAnActualBreakfastReveal() {
-        assertTrue(playsSparrow(true, Meal.BREAKFAST, true))
-        assertFalse(playsSparrow(true, Meal.BREAKFAST, false))
-        assertFalse(playsSparrow(false, Meal.BREAKFAST, true))
-        assertFalse(playsSparrow(true, Meal.LUNCH, true))
-        assertFalse(playsSparrow(true, Meal.DINNER, true))
-        val show=DeskShow(false, null, null, true)
-        assertTrue(show.sparrow && show.playTrack && !show.noon)
+        val sparrow = checkNotNull(familyScene(true, Meal.BREAKFAST, true))
+        assertEquals(FamilyScene.SPARROW, sparrow)
+        assertNull(familyScene(true, Meal.BREAKFAST, false))
+        assertNull(familyScene(false, Meal.BREAKFAST, true))
+        assertNotEquals(sparrow, familyScene(true, Meal.LUNCH, true))
+        assertNotEquals(sparrow, familyScene(true, Meal.DINNER, true))
+        val show=DeskShow(false, null, sparrow)
+        assertTrue(show.scene == sparrow && show.playTrack)
         assertEquals(-10000f,show.elapsed(0),0f)
-        assertEquals(213, SparrowClock.index(show.elapsed(7100)))
-        assertEquals(238, SparrowClock.index(show.elapsed(7934)))
-        assertEquals(299, SparrowClock.index(show.elapsed(10001)))
-        val again=DeskShow(true, null, null, true)
-        assertFalse(again.sparrow || again.playTrack)
+        assertEquals(213, sparrow.index(show.elapsed(7100)))
+        assertEquals(238, sparrow.index(show.elapsed(7934)))
+        assertEquals(299, sparrow.index(show.elapsed(10001)))
+        val again=DeskShow(true, null, sparrow)
+        assertFalse(again.scene != null || again.playTrack)
         assertEquals(0f,again.elapsed(0),0f)
     }
 
@@ -32,7 +33,7 @@ class SparrowPlaybackTest {
     @Test fun decodeIsBoundedAndDoesNotPlayTheBacklogOrConfuseFrameIndices(){
         val queue=Pump()
         val reads=mutableListOf<Int>()
-        val strip=SceneStrip(queue,{ n->reads.add(n); "image$n" },{throw it})
+        val strip=SceneStrip(300,queue,{ n->reads.add(n); "image$n" },{throw it})
         assertEquals("image0",strip.request(0).value)
         queue.drain()
         assertTrue(reads.size in 3..8)
@@ -56,7 +57,7 @@ class SparrowPlaybackTest {
         val queue=Pump()
         var attempts=0
         var errors=0
-        fun newStrip()=SceneStrip(queue,{ n->
+        fun newStrip()=SceneStrip(300,queue,{ n->
             attempts++
             if(n>0)throw IOException("truncated")
             n
@@ -76,7 +77,7 @@ class SparrowPlaybackTest {
     }
 
     @Test fun actualBackdropDrawsAreCountedOnceWithoutTheFinalHoldOrQuickRedraw(){
-        val samples = SparrowSamples()
+        val samples = SceneSamples(FamilyScene.SPARROW)
         assertTrue(samples.include(0))
         assertFalse(samples.include(0))
         assertTrue(samples.include(2))

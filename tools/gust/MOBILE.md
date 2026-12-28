@@ -1,8 +1,8 @@
-# 家庭版早餐 · 早雀打滑 V26.4
+# 家庭版早餐 · 早雀打滑 V26.7
 
-在早餐菜单挑一道不是包子的菜，点「保存并开抽」。小雀滑落、风掀木窗，纱帘拂过镜头。帘子掀开时，看到的应当是刚抽到的那道菜。它随桌面一起推近，然后连盘进入食签墙。[原片对照](http://127.0.0.1:47652/#915d79c364ee506c808341c650e709b0)中的包子只用于试镜。
+在早餐菜单挑一道不是包子的菜，点「保存并开抽」。小雀滑落、风掀木窗，纱帘拂过镜头。帘子掀开时，看到的应当是刚抽到的那道菜。它随桌面一起推近，然后连盘进入食签墙。[原片对照](http://127.0.0.1:47652/#c4aece9524655231b843161c217fe23a)中的包子只用于试镜。
 
-- 开席只演一次，风声、啄击、擦帘声随音效开关，没有另加音乐。点「跳过动画」或按返回，直接落在已抽好的一桌。重抽用短入格，不重播小雀；恢复待选直接看墙。
+- 开席只演一次，《扑进晨光》随音乐开关，风声、啄击、擦帘声随音效开关。点「跳过动画」或按返回，直接落在已抽好的一桌。重抽用短入格，不重播小雀；恢复待选直接看墙。
 - [独立审片](../../README.md#独立审片--出笼跟镜-v192)沿用早市摄影机和《云上来客》。午餐、晚餐不共用早雀的轨道。
 - 原画、动作、声音都在本地。安装后不用联网；不会把目录中的菜自动加入菜单。
 
@@ -12,12 +12,12 @@
 
 ## 重建空景与食器
 
-按[家庭版说明](../../README.md#在电脑上一键构建)运行 `build.cmd`。仅重建空景可用 `.\gradlew.bat :app:prepareSparrow`。[生成任务](../../app/sparrow.gradle)调用 [mobile.py](mobile.py) 写入 `app/build/generated/sparrow/assets/sparrow/`。生成物不提交。只看首盘标尺，可用 `python -B tools/gust/mobile.py <空目录> --rail-only`。
+按[家庭版说明](../../README.md#在电脑上一键构建)运行 `build.cmd`。重建空景和分轨可用 `.\gradlew.bat :app:prepareSparrow`。[生成任务](../../app/sparrow.gradle)调用 [mobile.py](mobile.py) 写入 `app/build/generated/sparrow/assets/sparrow/`。生成物不提交。只看首盘标尺，可用 `python -B tools/gust/mobile.py <空目录> --rail-only`。
 
 | 产物 | 用途 |
 | --- | --- |
 | `frames/000.jpg` 至 `299.jpg` | [原画分层合成](PAINT.md)，540 × 960，30 帧/秒，10 秒。包含窗、麻雀、纱帘、空桌和雀影，不含首盘、盘影或热气。省电档解码宽度减半。 |
-| `effects.ogg` | [拟音](cues.py)，48 kHz 双声道。 |
+| `music.ogg`、`effects.ogg`、`mix.ogg` | [配乐](dawn.py)、[实录拟音](field_sound.py)和二者混音，48 kHz 双声道。只改声音可运行 `:app:prepareSparrowSound`。 |
 | `rail.bin` | 300 行，每行 6 个小端 float32，无表头。按画幅归一化：盘心 x、盘心 y、盘宽、下摆中点、斜率、弯度。 |
 
 [空景队列](../../app/src/feast/java/com/suian/shiyungacha/SceneStrip.kt)只预读四帧；[摄影机](../../app/src/feast/java/com/suian/shiyungacha/GustLens.kt)按实际显示的帧采样，坐标以居中的 360 × 640 为准。帘沿以左上为原点，设 `u = x − 0.5`，则 `y = 中点 + 斜率 × u + 弯度 × sin(2πu)`。F0–213 全遮，F214–237 同步裁切食器与阴影，F238 后无遮挡。第 10 秒从最后一个镜头交给[入格动画](../../app/src/feast/java/com/suian/shiyungacha/Serving.kt)，不另起一盘。

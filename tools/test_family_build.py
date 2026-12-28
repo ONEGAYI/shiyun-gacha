@@ -34,10 +34,19 @@ gradle.taskGraph.whenReady { graph ->
     def path = { file -> app.relativePath(file).replace(File.separator, '/') }
     // assemble 的任务排序不能证明 lint 单独运行时能拿到食器；沿依赖边检查。
     def usesSparrow = [] as Set
+    def usesBirdSound = [] as Set
+    def usesDinner = [] as Set
+    def usesFoldAudio = [] as Set
     def usesPlates = [] as Set
     graph.allTasks.each { task ->
         if (task.path == ':app:prepareSparrow' ||
                 graph.getDependencies(task).any { it in usesSparrow }) usesSparrow.add(task)
+        if (task.path == ':app:prepareSparrowSound' ||
+                graph.getDependencies(task).any { it in usesBirdSound }) usesBirdSound.add(task)
+        if (task.path == ':app:prepareDinner' ||
+                graph.getDependencies(task).any { it in usesDinner }) usesDinner.add(task)
+        if (task.path == ':app:prepareFoldAudio' ||
+                graph.getDependencies(task).any { it in usesFoldAudio }) usesFoldAudio.add(task)
         if (task.path == ':app:prepareFeastPlates' ||
                 graph.getDependencies(task).any { it in usesPlates }) usesPlates.add(task)
     }
@@ -49,6 +58,7 @@ gradle.taskGraph.whenReady { graph ->
         assets: sources.assets.srcDirs.collect(path), res: sources.res.srcDirs.collect(path),
         tasks: graph.allTasks.findAll { it.project == app }*.name,
         plateConsumers: usesPlates*.name, sparrowConsumers: usesSparrow*.name,
+        birdSoundConsumers: usesBirdSound*.name, dinnerConsumers: usesDinner*.name, foldAudioConsumers: usesFoldAudio*.name,
     ]
     println 'FAMILY=' + groovy.json.JsonOutput.toJson(info)
 }
@@ -89,13 +99,21 @@ class FamilyBuild(unittest.TestCase):
         self.assertEqual(PACKAGE, model["id"])
         self.assertEqual("debug", model["signing"])
         self.assertFalse(model["debuggable"])
-        self.assertGreaterEqual(model["code"], 8)
+        self.assertGreaterEqual(model["code"], 10)
         self.assertEqual("src/probe/AndroidManifest.xml", model["manifest"])
         self.assertIn("src/animatic/java", model["java"])
         self.assertNotIn("compileAnimaticKotlin", model["tasks"])
         self.assert_feast(model, "Probe")
         self.assertIn("build/generated/sparrow/assets", model["assets"])
         self.assertIn("prepareSparrow", model["tasks"])
+        self.assertIn("prepareDinnerBowl", model["tasks"])
+        self.assertIn("build/generated/dinner-bowl/assets", model["assets"])
+        for stem, consumers in (("sparrow", "birdSoundConsumers"), ("dinner", "dinnerConsumers"),
+                                ("fold-audio", "foldAudioConsumers")):
+            self.assertIn(f"build/generated/{stem}/assets", model["assets"])
+            self.assertNotIn("testProbeUnitTest", model[consumers])
+            for name in ("mergeProbeAssets", "generateProbeLintVitalReportModel", "lintVitalAnalyzeProbe"):
+                self.assertIn(name, model[consumers])
         self.assertNotIn("testProbeUnitTest", model["sparrowConsumers"])
         for name in ("mergeProbeAssets", "generateProbeLintVitalReportModel", "lintVitalAnalyzeProbe"):
             self.assertIn(name, model["sparrowConsumers"])
@@ -115,6 +133,9 @@ class FamilyBuild(unittest.TestCase):
         self.assertNotIn("compileProbeKotlin", model["tasks"])
         self.assert_feast(model, "Animatic")
         self.assertNotIn("prepareSparrow", model["tasks"])
+        self.assertNotIn("prepareDinnerBowl", model["tasks"])
+        self.assertFalse(model["dinnerConsumers"] or model["birdSoundConsumers"])
+        self.assertFalse(model["foldAudioConsumers"])
         self.assertNotIn("prepareFeastCatalog", model["tasks"])
         self.assertFalse(any("lunch-" in folder for folder in model["assets"]))
         self.assertTrue((LUNCH - {"prepareLunchCamera"}).isdisjoint(model["tasks"]))
@@ -128,6 +149,8 @@ class FamilyBuild(unittest.TestCase):
                 self.assertNotIn("src/feast/java", model["java"])
                 self.assertNotIn("src/feastTest/java", model["tests"])
                 self.assertFalse(any("feast-" in path for path in model["assets"]))
+                self.assertFalse(model["dinnerConsumers"] or model["birdSoundConsumers"])
+                self.assertFalse(model["foldAudioConsumers"])
                 self.assertTrue((FEAST | LUNCH).isdisjoint(model["tasks"]))
                 self.assertEqual(THREE if flags else set(), THREE.intersection(model["tasks"]))
 

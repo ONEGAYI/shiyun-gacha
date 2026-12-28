@@ -14,7 +14,8 @@ import java.time.ZoneId
 /** 家庭版只展示已保存的整桌；独立审片仍保留原来的搭配台和确定性取景入口。 */
 class FeastActivity : ComponentActivity() {
     private var backdrop: BoardTexture? = null
-    private var audio: MediaPlayer? = null
+    internal var audio: MediaPlayer? = null
+        private set
     private lateinit var desk: FeastDesk
     private val prefs by lazy { getSharedPreferences("feast19", MODE_PRIVATE) }
     private val family get() = application as? FamilyApplication
@@ -53,23 +54,26 @@ class FeastActivity : ComponentActivity() {
         val meal = order?.meal ?: Meal.BREAKFAST
         try {
             val lens = if (!integrated && meal == Meal.BREAKFAST) prepareMorning(frame) else null
-            val sparrow = if (playsSparrow(integrated, meal, order?.reveal == true)) {
-                if (rules.effects) audio = prepareTrack("sparrow/effects.ogg")
+            val stage = familyScene(integrated, meal, order?.reveal == true)?.let { scene ->
+                val track = scene.sound(rules.music, rules.effects)
+                audio = track?.let(::prepareTrack)
+                audio?.setOnErrorListener { _, what, extra ->
+                    Log.e("Feast19", "${scene.version} audio error $what/$extra")
+                    releaseTrack()
+                    if (::desk.isInitialized) desk.fail()
+                    true
+                }
                 val quality = checkNotNull(family).quality.choose(this, checkNotNull(order).quality)
-                SparrowStage(this, quality) { error ->
+                FamilyStage(this, scene, quality, track) { error ->
                     frame.post {
-                        if (::desk.isInitialized && desk.sparrowShot) {
-                            Log.e("Feast19", "早雀解码失败", error)
+                        if (::desk.isInitialized && desk.activeStage?.scene == scene) {
+                            Log.e("Feast19", "${scene.version} 空景解码失败", error)
                             desk.fail()
                         }
                     }
                 }
-            } else null
-            val noon = if (meal == Meal.LUNCH && order?.reveal == true) {
-                audio = NoonStage.sound(rules.music, rules.effects)?.let(::prepareTrack)
-                NoonStage(this)
-            } else null
-            desk = FeastDesk(this, state, backdrop, audio, lens, noon, rules.effects, sparrow)
+            }
+            desk = FeastDesk(this, state, backdrop, lens, rules.effects, stage)
         } catch (failure: Exception) {
             Log.e("Feast19", "场景加载失败", failure)
             Toast.makeText(this, "场景加载失败，请返回重试", Toast.LENGTH_LONG).show()
@@ -94,6 +98,11 @@ class FeastActivity : ComponentActivity() {
             player.release()
             throw failure
         }
+    }
+
+    internal fun releaseTrack() {
+        audio?.release()
+        audio = null
     }
 
     private fun prepareMorning(frame: FrameLayout): BasketLens {
@@ -138,7 +147,7 @@ class FeastActivity : ComponentActivity() {
     override fun onDestroy() {
         if (::desk.isInitialized) desk.release()
         backdrop?.release()
-        audio?.release()
+        releaseTrack()
         super.onDestroy()
     }
 }

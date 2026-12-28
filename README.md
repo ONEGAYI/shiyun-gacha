@@ -2,13 +2,15 @@
 
 给家人用的手机抽签器。先把平时吃得到的菜放进自己的奖池，再点「今天吃什么」，让一道普通的菜享受五星登场的待遇。
 
-## 一次安装，从三餐选到食记 · 家庭版 0.8.0
+## 一次安装，从三餐选到食记 · 家庭版 0.9.0
 
 双击 [build.cmd](build.cmd) 后，把 `app/build/outputs/apk/probe/app-probe.apk` 传到 Android 手机安装「食运降临」。已缓存构建依赖时可在工程根目录运行 `.\build.cmd --offline`。手机不需要代理、登录或联网。菜单、照片签面、待选餐和食记都留在本机。
 
+[看家庭版模拟器实录](http://127.0.0.1:47652/#98f01d046bb954af8de7b1512972d77c)。00:05 早雀，00:27 水乡，00:47 折夜。三次都从空菜单手选，最后打开同一天的食记。录屏保留模拟器原声，统一调整响度，裁去操作等待。
+
 ### 第一次，自己挑菜
 
-1. 首页能点选或左右滑动早餐、午餐和晚餐。以早餐为例，点「挑几道早餐」，直接进入菜单。20 道带模型的菜只是供挑选的目录，开头一道也没选。
+1. 首页能点选或左右滑动早餐、午餐和晚餐。以早餐为例，点「挑几道早餐」，直接进入菜单。21 道带模型的菜只是供挑选的目录，开头一道也没选。
 2. 顶部切换「类别、口味、做法、食材」，左边挑分栏，右边点菜。可以先按口味选咸鲜，再按做法选蒸制；「清空筛选」只清条件，不动已经勾上的菜。点「手写」可以连续添加自家的菜。没有专属模型时用立体菜名签，也可以从系统选择一张照片。
 3. 默认从整套菜单抽一份。想吃一份主食、一份点心和一杯饮品，点「本次抽 1 份」，按分类加份，点「用这份搭配」。可以先填「赶车」或「周末」，点「存为常用」。
 4. 「保存并开抽」直接揭晓。「仅保存」只存菜单。返回留草稿，下次点「继续编辑」；要丢掉草稿，点顶部菜单名旁的下拉箭头，再点「取消编辑」。可以保存空菜单，没菜时不会自动补菜。
@@ -16,7 +18,7 @@
 ### 每天，抽取和决定分开
 
 - **开席**：点「今天吃什么」直接开出这一餐。点菜单名改菜；进菜单后点顶部菜单名旁的下拉箭头可切换、新建、改名或删除同一餐段的菜单。「抽 N 份」只调这一次，首页可一键切换常用搭配。配不齐时，自己选减份或「去加菜」，补好「保存并返回」仍在原面板。
-- **选餐**：早餐是[《早雀打滑》](tools/gust/MOBILE.md)（V26.4，风声、啄击和擦帘声，没有配乐），午餐是带原配乐的《一匙载舟》，晚餐直接端盘。一次开席只播一次场景。「跳过动画」或播放时按返回，直接看到同一桌。每份一格，超过一屏上下滑。「换一道」只换原格；没得换就置灰。「整餐重抽」不重复长前奏，可以「恢复上一桌」。
+- **选餐**：早餐是[《早雀打滑》](tools/gust/MOBILE.md)，午餐是[《一匙载舟》](tools/lunch/README.md)，晚餐是[《折夜成席》](tools/fold/MOBILE.md)。三餐各自的音乐和音效可以单独关闭。一次开席只播一次场景。「跳过动画」或播放时按返回，直接看到同一桌。每份一格，超过一屏上下滑。「换一道」只换原格；没得换就置灰。「整餐重抽」不重复长前奏，可以「恢复上一桌」。
 - **暂时不定**：从墙上返回首页，点「接着选」续上次的菜和顺序。也能先改菜单，再换菜或另抽；菜单草稿与待选餐互不覆盖。放弃不记食记，误点可立即撤销。
 - **定下来**：只有「就吃这个」记一餐。原桌留屏，可「撤销定餐」回到待选，或点「看食记」直达当天。首页「食记」打开月历，点日期或概要看详情。更正中途返回可续改，取消才丢掉修改；历史撤销能恢复记录，不把旧餐重新端上桌。
 - **偏好**：齿轮里可以选「不够时先问我」「不够才补」「自由重复」「绝不重复」。同一道菜跨分类仍算一道。打开「最近吃过的少来点」后，默认对同一菜单含今天在内的 3 个自然日里定过的单品降权 50%，不叠加。天数、降幅、音乐、音效和画质分别可调。
@@ -25,9 +27,13 @@
 
 [菜单与分栏](app/src/main/java/com/suian/shiyungacha/home/PantryEditor.kt) · [搭配与返回](app/src/main/java/com/suian/shiyungacha/home/MealPath.kt) · [分类匹配](app/src/feast/java/com/suian/shiyungacha/Recipe.kt) · [待选与食记](app/src/feast/java/com/suian/shiyungacha/MealLedger.kt) · [页面和恢复规则](docs/adr/0009-family-flow.md)
 
-## 早餐定稿 · V26.4 早雀打滑
+## 早餐定稿 · V26.7 早雀打滑
 
-[看原画样片](http://127.0.0.1:47652/#915d79c364ee506c808341c650e709b0) · [开席、实测与重建](tools/gust/MOBILE.md)。风从屋里推开花窗，镜头跟着白纱穿窗。揭帘后，真实抽中的首盘随桌面缓推，再带着食器入格。齿轮里的「实测记录」按帧号统计空景绘制，重抽和恢复待选不重记。
+[看晨窗听雀](http://127.0.0.1:47652/#c4aece9524655231b843161c217fe23a) · [开席、实测与重建](tools/gust/MOBILE.md)。风从屋里推开花窗，镜头跟着白纱穿窗。揭帘后，真实抽中的首盘随桌面缓推，再带着食器入格。齿轮里的「实测记录」按帧号统计空景绘制，重抽和恢复待选不重记。
+
+## 晚餐定稿 · V30.4 折夜成席
+
+[听月归灯下](http://127.0.0.1:47652/#d1f033b6d09b5c23b1daa61d030d3559) · [纸匣、月痕与手机食器](tools/fold/MOBILE.md)。弦乐越过月印开裂的一拍；内盖张开，首盘腾起，露出碗底下的月痕。想复现原片，挑「红烧肉饭」；也可以换成自家手写的菜。
 
 ## 独立审片 · 出笼跟镜 V19.2
 
@@ -71,11 +77,11 @@
 
 从 V18.2 单独制作。打开离线版「早市十八味.html」可以旋转、查看和下载每道早餐。[餐单与重建方式](tools/breakfast/README.md)包含 16 道新模型和 2 道手机分镜精修。这里的「水蒸蛋」揭盖即见肉末和酱汁；样片室里早期的《千钧一葱》仍保留原片。
 
-## 午餐定稿 · V22.1 一匙载舟
+## 午餐定稿 · V22.3 一匙载舟
 
-[在样片室看带配乐的定稿](http://127.0.0.1:47652/#b21e2b19b9b1555f98afbd6519087153)。笛声从青花水乡延续到桌边。4.30 秒，水面收进瓷匙；镜头顺着匙颈后撤，露出同一只漆盘上的馄饨。6.85 秒漆盘停稳，水声、瓷碰与落印声仍在原拍点。
+[听过桥水声和瓷匙轻碰](http://127.0.0.1:47652/#0c4fba421d4c5757bd100ed105f17b51)。笛声从青花水乡延续到桌边。4.30 秒，水面收进瓷匙；镜头顺着匙颈后撤，露出同一只漆盘上的馄饨。6.85 秒漆盘停稳，水声、瓷碰与落印声仍在原拍点。
 
-这支 9.6 秒、60 fps 的离线样片是 A 版定稿。家庭版用同一摄影表驱动水乡、瓷匙和真实首盘，午餐上桌的是本次抽中的菜，而非固定的馄饨。手机包内存放烘焙空景、投影网格和可切换的混音、纯配乐、纯拟音，不播放样片文件。[配乐源文件、合片和瓷匙重建说明](tools/lunch/README.md)。
+原画面沿用 A 版，9.6 秒、60 fps，水声、瓷器和木托换为实录。家庭版用同一摄影表驱动水乡、瓷匙和真实首盘，午餐上桌的是本次抽中的菜，而非固定的馄饨。手机包内存放烘焙空景、投影网格和可切换的混音、纯配乐、纯拟音，不播放样片文件。[配乐源文件、合片和瓷匙重建说明](tools/lunch/README.md)。
 
 ## 在电脑上看片、管理样片
 
@@ -109,7 +115,7 @@ V18.2 茶叶蛋沿用晨光配乐、镜头和节拍，茶叶蛋登场时，一�
 
 ## 历史测量 · 天外一筷的画质档位
 
-下表针对旧版早市摄影机的提交和纹理回调，不适用于家庭版 0.8.0 的早雀空景，也不代表物理屏幕的连续显示。见[手机测试指南](tools/phone/README.md)。
+下表针对旧版早市摄影机的提交和纹理回调，不适用于家庭版 0.9.0 的三餐场景，也不代表物理屏幕的连续显示。见[手机测试指南](tools/phone/README.md)。
 
 | 画质 | 竖屏内部渲染宽度上限 | 目标节拍 | 变化 |
 | --- | ---: | ---: | --- |
@@ -132,22 +138,23 @@ Windows 下在项目根目录双击 **build.cmd**，或在终端执行：
 
 它会重建所需的模型、纹理、动作、混音与着色器，运行家庭版单元测试，再生成 `app/build/outputs/apk/probe/app-probe.apk`。日志在 `build/logs/one-click.log`，末行是退出码。构建失败时不要取用旧 APK。不会自动连接或安装到手机。测试包为 Android 9 起、arm64-v8a / x86_64、OpenGL ES 3；包名 `com.suian.shiyungacha.probe`，使用本机测试签名，`debuggable=false`。
 
-**首次准备**：需要 JDK 17、Android SDK 36（含 Build Tools 36，设置 `JAVA_HOME`、`ANDROID_HOME`）、Python 3.13、Blender 5.3.1、带 OpenMP 的 g++（C++17）、支持 WebP 的 ImageMagick 7，以及带 `libvorbis` 编码器和 `alimiter` 滤镜的 FFmpeg（用 8.0.1 验证）。用 `python -m pip install -r tools/art/requirements.txt` 在你的开发环境准备 Python 包。命令默认从 PATH 查找；`SHIYUN_PYTHON`、`BLENDER`、`CXX`、`MAGICK`、`FFMPEG` 可分别指定可执行文件的完整路径。脚本不安装软件，也不改系统配置。
+**首次准备**：需要 JDK 17、Android SDK 36（含 Build Tools 36，设置 `JAVA_HOME`、`ANDROID_HOME`）、Python 3.13、Blender 5.3.1（烘焙晚餐空景需 OptiX）、带 OpenMP 的 g++（C++17）、支持 WebP 的 ImageMagick 7，以及带 `libvorbis` 编码器和 `alimiter` 滤镜的 FFmpeg（用 8.0.1 验证）。用 `python -m pip install -r tools/art/requirements.txt` 在你的开发环境准备 Python 包。命令默认从 PATH 查找；`SHIYUN_PYTHON`、`BLENDER`、`CXX`、`MAGICK`、`FFMPEG` 可分别指定可执行文件的完整路径。脚本不安装软件，也不改系统配置。
 
 首次构建需能访问 Gradle 分发源、Google Maven 和 Maven Central。依赖已缓存时用 `.\build.cmd --offline`，无需外接旧工程、视频或生图服务。也可以直接用 Gradle Wrapper：
 
 | 想做什么 | 在根目录执行 |
 | --- | --- |
 | 生成模型、纹理、动作与混音 | `.\gradlew.bat :app:generateStage` |
-| 只生成早雀空景、帘沿与拟音 | `.\gradlew.bat :app:prepareSparrow` |
+| 只生成早雀空景、帘沿与分轨 | `.\gradlew.bat :app:prepareSparrow` |
 | 只生成午餐摄影表、场景与分轨 | `.\gradlew.bat :app:prepareLunch` |
+| 只生成折夜空景、遮挡、分轨与红烧肉饭 | `.\gradlew.bat :app:prepareDinner :app:prepareFoldAudio :app:prepareDinnerBowl` |
 | 只打 APK（仍会生成所需资源） | `.\gradlew.bat :app:assembleProbe` |
 | 丢弃构建缓存后从头构建 | `.\build.cmd :app:clean` |
 
 ## 改源文件，不要改生成物
 
-- **制作原件**：[场景和相机校准](art/scene/)、[街景原画](art/illustrations/)、[早雀原画](art/gust/)、[握筷原画](art/celestial/hand.png)、[摊位配方](art/market/stalls.json)与[配乐和拟音原件](art/audio/)。这些输入保留在 Git 中。
+- **制作原件**：[场景和相机校准](art/scene/)、[街景原画](art/illustrations/)、[早雀原画](art/gust/)、[折夜原画](art/fold/)、[握筷原画](art/celestial/hand.png)、[摊位配方](art/market/stalls.json)与[配乐和拟音原件](art/audio/)。这些输入保留在 Git 中。
 - **代码**：[Android](app/src/main/java/)、[着色器](app/src/main/materials/)、[美术生成器](tools/art/ART_DIRECTION.md)。[构建任务](app/art.gradle)分组跟踪输入，改菜名或 Kotlin 不重新烘焙竹笼。
-- **生成物**：分镜轨道、时钟副本和工作混音在 `app/build/generated/animatic/`。家庭版与三菜审片共用 `app/build/generated/three/` 和 `app/build/three-materials/`。`app/build/generated/shiyun/` 下的 `assets/stage/` 和 `res/` 是运行资源，包括从母带混出的 `res/raw/plunge.ogg`；`app/build/stage-materials/` 存放编译好的材质。它们和家庭版的 `app/build/generated/sparrow/`、`app/build/generated/lunch-*/`、`app/build/generated/feast-*/`（包括从三维食器网格[生成的目录小图](tools/breakfast/catalog_stills.py)）、APK、日志、预览、模拟器都不进 Git。
+- **生成物**：分镜轨道、时钟副本和工作混音在 `app/build/generated/animatic/`。家庭版与三菜审片共用 `app/build/generated/three/` 和 `app/build/three-materials/`。`app/build/generated/shiyun/` 下的 `assets/stage/` 和 `res/` 是运行资源，包括从母带混出的 `res/raw/plunge.ogg`；`app/build/stage-materials/` 存放编译好的材质。它们和家庭版的 `app/build/generated/sparrow/`、`app/build/generated/lunch-*/`、`app/build/generated/dinner*/`、`app/build/generated/fold-audio/`、`app/build/generated/feast-*/`（包括从三维食器网格[生成的目录小图](tools/breakfast/catalog_stills.py)）、APK、日志、预览、模拟器都不进 Git。
 
 [原轨与手机镜头取舍](docs/adr/0002-locked-optics.md) · [资产构建边界](docs/adr/0003-source-assets.md) · [领域用语](CONTEXT.md) · [协作约定](AGENTS.md)

@@ -34,6 +34,8 @@ internal object FamilyMeals {
         Food("tea_egg","茶叶蛋"),
         Food("soy_milk","豆浆")
     )
+    // 旧 menu.v1 的预置名单及独立审片保持原样，新模型只进入可手选的货架。
+    val pickerCatalog = catalog + Food("braise", "红烧肉饭")
     private val groups=listOf(
         FoodGroup("主食",listOf("congee","hulatang","buns","shaomai","huajuan","scallion_pie","jianbing",
             "roujiamo","hot_noodles","wontons","rice_roll","sandwich","soy_cruller")),

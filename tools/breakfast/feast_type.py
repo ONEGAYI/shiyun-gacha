@@ -13,7 +13,7 @@ def stamp(out, key, label, font):
     paper.putalpha(img)
     paper.save(out/(key+".png"))
 
-def render(base):
+def render(base, single=None):
     out = base / "feast" / "ink"
     out.mkdir(parents=True,exist_ok=True)
     font = ImageFont.truetype(os.environ.get("SHIYUN_CALLIGRAPHY","simkai.ttf"),106)
@@ -21,9 +21,11 @@ def render(base):
     labels.update(tea_egg="茶叶蛋",soy_milk="豆浆",home="早市晴光",wall="今日食签",
                   menu="早市食单",open="今天吃什么",accept="就吃这个",again="整餐重抽",
                   mix="今日搭配",book="食记",mark="食运降临",finish="用餐愉快")
+    if single is not None:
+        labels = dict([single])
     for key,label in labels.items():
         stamp(out,key,label,font)
     print("signs",len(labels))
 
 if __name__=="__main__":
-    render(Path(sys.argv[1]))
+    render(Path(sys.argv[1]), sys.argv[2:] or None)

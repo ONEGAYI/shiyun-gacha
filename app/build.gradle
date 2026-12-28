@@ -59,8 +59,8 @@ android {
 androidComponents {
     onVariants(selector().withBuildType('probe')) { variant ->
         variant.outputs.each {
-            it.versionCode.set(9)
-            it.versionName.set('0.8.0')
+            it.versionCode.set(10)
+            it.versionName.set('0.9.0')
         }
     }
 }
@@ -238,3 +238,5 @@ tasks.matching {
 
 apply from: 'lunch.gradle'
 apply from: 'sparrow.gradle'
+apply from: 'dinner.gradle'
+apply from: 'fold-audio.gradle'

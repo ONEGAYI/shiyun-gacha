@@ -13,7 +13,7 @@ class DeskShowTest {
     }
 
     @Test fun interruptedLunchContinuesAndRedrawGoesStraightToThePlates() {
-        val full = DeskShow(short = false, morningFrame = null, noonReveal = 7260f)
+        val full = DeskShow(short = false, morningFrame = null, family = FamilyScene.NOON)
         var wallTime = 10_000L
         val clock = DeskClock { wallTime }
         val start = clock.now()
@@ -28,12 +28,12 @@ class DeskShowTest {
         assertEquals(0f, elapsed(), .01f)
         wallTime += 2340
         assertEquals(2340f, elapsed(), .01f)
-        assertTrue(full.noon)
-        val redraw = DeskShow(short = true, morningFrame = null, noonReveal = 7260f)
-        assertFalse(redraw.noon)
+        assertEquals(FamilyScene.NOON, full.scene)
+        val redraw = DeskShow(short = true, morningFrame = null, family = FamilyScene.NOON)
+        assertNull(redraw.scene)
         assertEquals(0f, redraw.elapsed(0L), .01f)
         assertFalse(redraw.playTrack)
-        val morning = DeskShow(short = true, morningFrame = 443, noonReveal = null)
+        val morning = DeskShow(short = true, morningFrame = 443, family = null)
         assertTrue(morning.playTrack)
         assertEquals(431, morning.firstFrame)
         assertEquals(0f, morning.elapsed(200L), .01f)
