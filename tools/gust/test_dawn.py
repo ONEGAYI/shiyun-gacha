@@ -1,5 +1,6 @@
 """V26.5 配乐须在抓沿后接戏，给两啄和拂帘让位。"""
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -79,6 +80,46 @@ class CurtainTest(unittest.TestCase):
         self.assertGreater(cloth, -35)
         for span in ((6.26,6.50), (7.23,7.43)):
             self.assertGreater(cloth, level(self.after,*span)+8, span)
+
+
+class FieldRecordingTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # 新版不能再通过旧母带、噪声发生器或旧视频里的音轨来补缺。
+        with patch.object(cues, 'sound', side_effect=AssertionError('用了旧拟音')), \
+             patch('numpy.random.default_rng', side_effect=AssertionError('生成了噪声')):
+            cls.version, cls.fx = dawn.select_effects(recorded=True)
+
+    def test_synchronized_recordings_without_an_extra_music_pass(self):
+        self.assertEqual(self.version, 'V26.7')
+        self.assertEqual(self.fx.dtype, np.dtype('<i2'))
+        self.assertEqual(self.fx.shape, (480000, 2))
+        score = dawn.music()
+        full = dawn.mixdown(self.fx, score)
+        np.testing.assert_array_equal(full.astype('i4')-self.fx, score)
+        self.assertLessEqual(abs(full[[0,-1]]).max(), 2)
+        self.assertLess(level(self.fx,7.6,9.6), -43)
+
+    def test_contact_peaks_within_half_a_frame(self):
+        for f in (24,52,62,76,83,93,181,184,206):
+            at = f*1600
+            local = abs(self.fx[at-1600:at+1600].astype(float)).max(axis=1)
+            self.assertLess(abs(local.argmax()-1600), 800, f)
+            self.assertGreater(local.max(), 1800, f)
+
+    def test_audible_wings_and_window_but_no_noise_wall(self):
+        for span in ((.22,.70), (3.20,3.60), (3.87,4.17), (5.05,5.67)):
+            self.assertGreater(level(self.fx,*span), -38, span)
+        for span in ((5.80,6.01), (6.20,6.5), (7.25,7.60)):
+            self.assertLess(level(self.fx,*span), -37, span)
+        self.assertGreater(level(self.fx,6.7,7.10), -35)
+
+    def test_no_fallback_if_a_field_recording_is_missing(self):
+        with patch('wave.open', side_effect=FileNotFoundError):
+            with self.assertRaises(FileNotFoundError):
+                dawn.select_effects(recorded=True)
+        with self.assertRaises(ValueError):
+            dawn.select_effects(linen=True, recorded=True)
 
 
 if __name__ == '__main__':
