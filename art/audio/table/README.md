@@ -13,3 +13,13 @@
 | [porcelain](porcelain.wav) | hugh · [Mixing spices，PDSounds 573](https://commons.wikimedia.org/wiki/File:Mixing_spices.ogg) | 3.24–4.72 金属匙触小陶瓷碗，代拟瓷匙与碗沿 |
 | [board](board.wav) | thore · [Wood and cutlery，PDSounds 376](https://commons.wikimedia.org/wiki/File:Wood_and_cutlery.ogg) | 0.46–1.39 木砧板触桌，代拟漆盘、落印和碗底 |
 | [runner](runner.wav) | cori · [Old book，PDSounds 603](https://commons.wikimedia.org/wiki/File:Old_book.ogg) | 63.60–64.23 硬皮书移动时的轻擦，代拟穿釉及端盘 |
+
+## 纸匣与折翼
+
+| 选段 | 录音作者与原件 | 区间（秒）及用途 |
+| --- | --- | --- |
+| [leaves](leaves.wav) / [crease](crease.wav) / [curl](curl.wav) / [edge](edge.wav) | stephan · [Book paper pages assorted，PDSounds 231](https://commons.wikimedia.org/wiki/File:Book_paper_pages_assorted.ogg) | 4.14–5.98、13.51–13.99、25.73–26.39、53.24–53.88。纸页弯折、贴合和松开 |
+| [spine](spine.wav) / [cover](cover.wav) / [press](press.wav) | cori · [Old book，PDSounds 603](https://commons.wikimedia.org/wiki/File:Old_book.ogg) | 38.54–39.86、51.36–51.90、54.11–54.63。翻书及合书，代拟内盖、纸面落桌和压印 |
+| [open](open.wav) | planish · [Turning a page，PDSounds 304](https://commons.wikimedia.org/wiki/File:Turning_a_page.ogg) | 1.857–2.455 精装书翻页，代拟纸匣铺开。原作者已降调并低通 |
+
+月印裂开、金箔回流与星尖嵌回月痕使用[原设计声部](../../../tools/fold/acoustics.py)，与上表实录分轨处理。
