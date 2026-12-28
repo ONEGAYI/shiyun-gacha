@@ -1,5 +1,20 @@
 # 早雀打滑 · 画版与配乐
 
+## V26.6 · 一拂入室
+
+[样片室播放](http://127.0.0.1:47652/#68e725573bbe583188194ab21b68f33a) · [对听 V26.5](http://127.0.0.1:47652/#68e725573bbe583188194ab21b68f33a:f928d566c0f354589e4d1950f229ba7b)。从 5.80 秒听到揭帘。F181、F184 两只爪先后搭上石沿，F206 一幅纱帘掠过，留白后接回原乐句。《扑进晨光》、原画和 5.34 秒以前的混音不变。
+
+[拂帘选段](../../art/audio/veil-pass.wav)取自 JonnyRuss01 在 Freesound 发布的 [CLOTH_Towel_Shack.wav #478192](https://freesound.org/people/JonnyRuss01/sounds/478192/)，[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。取官网高品质试听 MP3 的 20.15–20.67 秒；175 Hz 高通，首尾淡化，存为 48 kHz 单声道 PCM16。只留这一下实录，不需要联网或下载整条素材。[拟音台](cues.py)保留旧版峰值作增益参照，撤掉过窗时叠加的中高频风声。
+
+沿用 V26.5 的构建环境。以下命令另存 V26.6.mp4、同名 WAV 与两条分轨；不传 `--linen` 仍是 V26.5。手机资源没有变化。
+
+~~~powershell
+$video='D:/CODE/Project/_Artifacts/shiyun-gacha/v26.5/animatic/V26.5-早雀打滑·扑进晨光（配乐版）.mp4'
+python -B -m unittest discover -s tools/gust -p test_dawn.py -v
+if ($LASTEXITCODE) { throw '检查啄击、扒沿与拂帘' }
+python -B tools/gust/dawn.py $video build/gust/linen --linen
+~~~
+
 ## V26.5 · 扑进晨光
 
 [听配乐版](http://127.0.0.1:47652/#f928d566c0f354589e4d1950f229ba7b) · [与 V26.4 纯拟音版对听](http://127.0.0.1:47652/#f928d566c0f354589e4d1950f229ba7b:915d79c364ee506c808341c650e709b0)。同屏时只听左侧，交换左右后重播即可听另一版。两版共用原画和拟音；手机仍使用 [V26.4](MOBILE.md)。
