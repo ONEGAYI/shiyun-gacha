@@ -52,12 +52,24 @@ class FeastActivity : ComponentActivity() {
         if (integrated) frame.fitFamilyDesk()
         val meal = order?.meal ?: Meal.BREAKFAST
         try {
-            val lens = if (meal == Meal.BREAKFAST) prepareMorning(frame) else null
+            val lens = if (!integrated && meal == Meal.BREAKFAST) prepareMorning(frame) else null
+            val sparrow = if (playsSparrow(integrated, meal, order?.reveal == true)) {
+                if (rules.effects) audio = prepareTrack("sparrow/effects.ogg")
+                val quality = checkNotNull(family).quality.choose(this, checkNotNull(order).quality)
+                SparrowStage(this, quality) { error ->
+                    frame.post {
+                        if (::desk.isInitialized && desk.sparrowShot) {
+                            Log.e("Feast19", "早雀解码失败", error)
+                            desk.fail()
+                        }
+                    }
+                }
+            } else null
             val noon = if (meal == Meal.LUNCH && order?.reveal == true) {
                 audio = NoonStage.sound(rules.music, rules.effects)?.let(::prepareTrack)
                 NoonStage(this)
             } else null
-            desk = FeastDesk(this, state, backdrop, audio, lens, noon, rules.effects)
+            desk = FeastDesk(this, state, backdrop, audio, lens, noon, rules.effects, sparrow)
         } catch (failure: Exception) {
             Log.e("Feast19", "场景加载失败", failure)
             Toast.makeText(this, "场景加载失败，请返回重试", Toast.LENGTH_LONG).show()
@@ -88,14 +100,8 @@ class FeastActivity : ComponentActivity() {
         val scene = BoardChoice.MORNING
         val clock = BoardTiming(assets.open(scene.sheet).bufferedReader().use { it.readText() }, scene)
         audio = morningTrack(checkNotNull(scene.sound), rules.music, rules.effects)?.let(::prepareTrack)
-        val profile = family?.let { app ->
-            val display = resources.displayMetrics
-            val quality = app.quality.choose(this, checkNotNull(table).quality)
-            FamilyFilm(applicationContext, app.quality, quality,
-                dimensions(display.widthPixels, display.heightPixels, quality))
-        }
         backdrop = BoardTexture(this, clock, null, PrizePlate(0,0) { _, _ -> }, null, null, PathMode.BASE,
-            { f -> if (f == desk.atRest()) desk.prepared() }, {}, profile,
+            { f -> if (f == desk.atRest()) desk.prepared() }, {}, null,
             { desk.fail() })
         frame.addView(checkNotNull(backdrop).target)
         val rail = assets.open("stage/acting/acting.bin").use { Rail(it.readBytes(),240,471,Rail.ACTING) }

@@ -95,7 +95,7 @@ internal data class FrameStats(
 
     fun record(
         drawId: Long, quality: Quality, width: Int, height: Int, reason: String,
-        elapsedMs: Long, pssKiB: Int?, thermal: Int?,
+        elapsedMs: Long, pssKiB: Int?, thermal: Int?, backgroundFrames: Int? = null,
     ): String {
         // 只记录预设的结束类型，绝不把错误消息或任意字符串带进报告。
         val ending = when (reason.lowercase()) {
@@ -107,6 +107,14 @@ internal data class FrameStats(
         }
         val memory = pssKiB?.takeIf { it > 0 }?.let { decimal(it / 1024.0) + " MiB" } ?: "未知"
         val heat = thermal?.let { heatLevels.getOrNull(it) } ?: "未知"
+        if (backgroundFrames != null) return """
+            #$drawId · 早雀 · ${quality.title} · $ending · $elapsedMs ms
+            ${width}×$height · 片源 $targetFps 帧/秒
+            $firstUpdate · 空景绘制 $submitted/$backgroundFrames
+            新帧间隔 P95 ${ms(intervalP95Ns)} · 最长 ${ms(intervalMaxNs)}
+            画布指令耗时 P95 ${ms(cpuP95Ns)}
+            PSS $memory · 热状态 $heat
+        """.trimIndent()
         return """
             #$drawId · ${quality.title} · $ending · $elapsedMs ms
             ${width}×$height · 目标 $targetFps 帧/秒

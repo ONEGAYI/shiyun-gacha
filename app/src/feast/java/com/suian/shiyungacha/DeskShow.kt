@@ -7,14 +7,16 @@ internal fun morningTrack(original: String, music: Boolean, effects: Boolean) = 
     else -> null
 }
 
-/** 入格以揭晓为零点；早餐重抽从揭盖起，午晚餐重抽只有入格。 */
-internal class DeskShow(val short: Boolean, morningFrame: Int?, noonReveal: Float?) {
+/** 入格以揭晓为零点；独立早餐审片重抽从揭盖起；家庭版整餐重抽直接入格。 */
+internal class DeskShow(val short: Boolean, morningFrame: Int?, noonReveal: Float?, useSparrow: Boolean = false) {
     val firstFrame = if (short && morningFrame != null) 431 else 0
     val noon = !short && noonReveal != null
-    val playTrack = morningFrame != null || noon
+    val sparrow = !short && useSparrow
+    val playTrack = morningFrame != null || noon || sparrow
     private val lead = when {
         morningFrame != null -> (morningFrame - firstFrame) / .06f
         noon -> checkNotNull(noonReveal)
+        sparrow -> SparrowClock.REVEAL
         else -> 0f
     }
 

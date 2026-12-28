@@ -1,6 +1,18 @@
 package com.suian.shiyungacha
 
 internal object TrayGLShaders {
+    // 直接在窗口坐标上裁切预乘色，食器和投影共用 paint_veil 的同一道下摆。
+    // 原幅 720px 宽，绢边透光带 6px。整幅一起缩放，避免边缘错开一圈。
+    private const val curtain = """
+uniform vec4 hem;
+float uncovered() {
+    if (hem.x == 0.) return 1.;
+    float x = gl_FragCoord.x * hem.x - .5;
+    float y = hem.y + hem.z * x + hem.w * sin(6.2831853 * x);
+    return clamp(.5 + (y - gl_FragCoord.y) * (120. * hem.x), 0., 1.);
+}
+"""
+
     const val dishVert = """#version 300 es
 layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
@@ -42,6 +54,7 @@ uniform sampler2D atlas;
 uniform bool textured;
 uniform float opacity;
 out vec4 color;
+$curtain
 
 void main() {
     vec3 v = normalize(toEye);
@@ -96,7 +109,7 @@ void main() {
         visible = smoothstep(0., 1., opacity + 3.*air*opacity*layer);
         lit = mix(lit, vec3(.94, .81, .65), .58*air);
     }
-    color = vec4(lit * visible, visible);
+    color = vec4(lit * visible, visible) * uncovered();
 }
 """
 
@@ -145,6 +158,7 @@ uniform float opacity;
 in vec2 foot;
 in vec2 castUV;
 out vec4 color;
+$curtain
 void main() {
     float air = min(1., lift.y * 3.5);
     float lod = 2.2 + 1.5 * air;
@@ -157,7 +171,7 @@ void main() {
     float contact = textureLod(footprint, foot, 1. + air).g * .70 *
                     (1. - smoothstep(0., .103, lift.y));
     float a = opacity * (wash + (1. - wash) * contact);
-    color = vec4(vec3(.018, .035, .033) * a, a);
+    color = vec4(vec3(.018, .035, .033) * a, a) * uncovered();
 }
 """
 }

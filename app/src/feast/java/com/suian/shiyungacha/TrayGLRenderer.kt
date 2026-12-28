@@ -13,6 +13,7 @@ internal class TrayGLRenderer(private val context: Context) {
     private val scratch = IntArray(1)
     private val target = TrayGLResolve()
     private val camera = TrayGLCamera()
+    private val hem = FloatArray(4)
     private val dish = program(Shaders.dishVert, Shaders.dishFrag)
     private val mask = program(Shaders.maskVert, Shaders.maskFrag)
     private val shadow = program(Shaders.shadowVert, Shaders.shadowFrag)
@@ -37,6 +38,15 @@ internal class TrayGLRenderer(private val context: Context) {
         private val eye = glGetUniformLocation(program, "eye")
         private val clip = glGetUniformLocation(program, "clip")
         private val opacity = glGetUniformLocation(program, "opacity")
+        private val hem = glGetUniformLocation(program, "hem")
+        private var covered = false
+
+        // 两个程序各自保留 uniform。帘子离场或中途跳过后清一次，常规食签墙无需更新。
+        fun curtain(line: FloatArray) {
+            if (!covered && line[0] == 0f) return
+            glUniform4fv(hem, 1, line, 0)
+            covered = line[0] != 0f
+        }
 
         fun apply(orientation: FloatArray, projection: FloatArray, alpha: Float) {
             glUniformMatrix3fv(eye, 1, false, orientation, 0)
@@ -161,6 +171,7 @@ internal class TrayGLRenderer(private val context: Context) {
             glClear(GL_COLOR_BUFFER_BIT)
             return
         }
+        frame.glHem(width, height, hem)
         target.begin(width, height)
         drawItems(frame, width, height, h)
         if (!target.finish()) drawItems(frame, width, height, h)
@@ -173,6 +184,7 @@ internal class TrayGLRenderer(private val context: Context) {
 
         // 影子只落在桌面，不染黑已入格的邻盘。
         glUseProgram(shadow)
+        shadowPose.curtain(hem)
         glEnable(GL_BLEND)
         for (i in frame.items.indices) {
             val item = frame.items[i]
@@ -187,6 +199,7 @@ internal class TrayGLRenderer(private val context: Context) {
         glDisable(GL_BLEND)
 
         glUseProgram(dish)
+        dishPose.curtain(hem)
         glEnable(GL_DEPTH_TEST)
         val size = frame.items.size
         for (i in frame.items.indices) {

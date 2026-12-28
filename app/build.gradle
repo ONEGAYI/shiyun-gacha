@@ -59,8 +59,8 @@ android {
 androidComponents {
     onVariants(selector().withBuildType('probe')) { variant ->
         variant.outputs.each {
-            it.versionCode.set(8)
-            it.versionName.set('0.7.0')
+            it.versionCode.set(9)
+            it.versionName.set('0.8.0')
         }
     }
 }
@@ -237,3 +237,4 @@ tasks.matching {
 }.configureEach { dependsOn catalogTask }
 
 apply from: 'lunch.gradle'
+apply from: 'sparrow.gradle'
