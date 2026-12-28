@@ -1,5 +1,20 @@
 # 折夜成席 · 纸雕夜宴
 
+## V30.4 · 月归灯下（弦乐连奏版）
+
+[听连奏版](http://127.0.0.1:47652/#d1f033b6d09b5c23b1daa61d030d3559) · [和 V30.3 同屏对听](http://127.0.0.1:47652/#d1f033b6d09b5c23b1daa61d030d3559:ca92bfc9a4b950ffb4be2082071a4b39)。从压印前听到碗落桌；同屏时听左侧，交换左右重播即可换版。
+
+V30.3 的前一句在月印开裂前就已淡出。此前为让钢琴避开落碗，另在休止处腾出了 11 帧。[连奏剪辑](legato.py)只在 3.68–6.92 秒接续原曲前后两弓，不移动钢琴回句。实录、月印和金箔直接使用 V30.3 的同一条拟音，视频轨原样复制。
+
+在独立树根目录使用 Python、NumPy、FFmpeg 和 ffprobe。输出目录须尚不存在，包含 V30.4.mp4、同名混音 WAV、music.wav 和 effects.wav。
+
+~~~powershell
+$video='D:/CODE/Project/_Artifacts/shiyun-gacha/v30.3/animatic/V30.3-折夜成席·纸落月明（实录拟音版）.mp4'
+python -B -m unittest -v tools.fold.test_legato
+if ($LASTEXITCODE) { throw '检查配乐衔接、碎裂和琴句时刻' }
+python -B -m tools.fold.legato $video build/fold/legato
+~~~
+
 ## V30.3 · 纸落月明（实录拟音审片）
 
 [播放实录版](http://127.0.0.1:47652/#ca92bfc9a4b950ffb4be2082071a4b39) · [与 V30.2 对听](http://127.0.0.1:47652/#ca92bfc9a4b950ffb4be2082071a4b39:a7471e312a575240a3c3f3636cd2fdc8)。2.40–4.50 秒依次听左右内盖、近翼和远尖，6.77 秒听纸页与桌面同时拍实，7.97 秒听碗底和瓷口的先后。
