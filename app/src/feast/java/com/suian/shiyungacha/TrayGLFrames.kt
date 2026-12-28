@@ -41,6 +41,45 @@ internal data class TrayGLFrame(
     }
 }
 
+/** UI 线程：揭帘期间先等画布提交，再把同一张底片的食器交给独立 Surface。 */
+internal class CurtainGate(private val publish: (TrayGLFrame) -> Unit) {
+    private class Commit : Runnable {
+        var ready: Runnable? = null
+        override fun run() { ready?.run() }
+    }
+
+    private var next: Commit? = null
+    private var issued = 0L
+    private var published = 0L
+    var watching = false
+        private set
+
+    // ViewRoot 在 onDraw 之前收集回调。预注册时还不知道这次实际解到哪一张。
+    fun beforeDraw(): Runnable = Commit().also { next = it }
+
+    /** 返回非空时由调用方补约回调（刚进遮挡段，或系统不支持预注册）。 */
+    fun submit(frame: TrayGLFrame): Runnable? {
+        val commit = next
+        next = null
+        val id = ++issued
+        watching = frame.film is GustFrame && frame.film.index < 238
+        if (!watching) {
+            published = id
+            publish(frame)
+            return null
+        }
+        val ready = Runnable {
+            if (id > published) {
+                published = id
+                publish(frame)
+            }
+        }
+        if (commit == null) return ready
+        commit.ready = ready
+        return null
+    }
+}
+
 /** 一个待处理的唤醒，帧被更新而不排队。消费之后保留快照，供尺寸改变或重接时重画。 */
 internal class TrayGLFrames {
     @Volatile var latest = TrayGLFrame(emptyList(), 1f, 0f, 1f)

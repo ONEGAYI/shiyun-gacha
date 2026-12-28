@@ -9,6 +9,14 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.roundToInt
 
+/** 常规画幅保留原构图。短屏给高杯让出最多 45；略收星印，避开跳过键，不缩小菜名。 */
+internal class NoonTitle(height: Float) {
+    private val compact = ((744f - height) / 120f).coerceIn(0f, 1f)
+    val sealY = (height * .225f - 42f * compact).coerceAtLeast(91f)
+    val sealWidth = 220f - 30f * compact
+    val nameY = (height * .30125f - 45f * compact).coerceAtLeast(133f)
+}
+
 /** 画在 FeastDesk 的 360 宽底层；前景的真实食器由 Serving 用同一毫秒数投影。 */
 internal class NoonStage(context: Context) {
     companion object {
@@ -36,9 +44,10 @@ internal class NoonStage(context: Context) {
         canvas.restore()
         if (elapsed > -50f && elapsed < 920f) {
             val weight = 1f - smooth(620f, 920f, elapsed)
-            val y = height * .225f
+            val title = NoonTitle(height)
+            val y = title.sealY
             canvas.saveLayerAlpha(58f, y-36f, 302f, y+36f, (weight * 255).roundToInt())
-            ink.seal(canvas, 180f, y, 220f, ((elapsed + 50f) / 475f).coerceAtMost(1f))
+            ink.seal(canvas, 180f, y, title.sealWidth, ((elapsed + 50f) / 475f).coerceAtMost(1f))
             canvas.restore()
         }
     }
