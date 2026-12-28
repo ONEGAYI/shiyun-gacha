@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.opengl.GLES30.*
 import android.opengl.GLUtils
 import com.suian.shiyungacha.TrayGLShaders as Shaders
+import java.nio.ByteBuffer
 
 /** 所有资源只属于窗口的独立 EGLContext；销毁上下文一并释放，重接不复用旧名字。 */
 internal class TrayGLRenderer(private val context: Context) {
@@ -14,6 +15,9 @@ internal class TrayGLRenderer(private val context: Context) {
     private val target = TrayGLResolve()
     private val camera = TrayGLCamera()
     private val hem = FloatArray(4)
+    private val paperUV = FloatArray(3)
+    private var paperTexture = 0
+    private var paperFrame: ByteBuffer? = null
     private val dish = program(Shaders.dishVert, Shaders.dishFrag)
     private val mask = program(Shaders.maskVert, Shaders.maskFrag)
     private val shadow = program(Shaders.shadowVert, Shaders.shadowFrag)
@@ -31,7 +35,7 @@ internal class TrayGLRenderer(private val context: Context) {
         glGenFramebuffers(1, scratch, 0)
         glClearColor(0f, 0f, 0f, 0f)
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
-        // 两个采样器都只用默认的 0 号纹理单元。混合输入和窗口都为预乘色。
+        // 0 号纹理单元给模型或落影；1 号只在晚餐开匣时上传纸翼。窗口是预乘色。
     }
 
     private class Transform(program: Int) {
@@ -39,13 +43,21 @@ internal class TrayGLRenderer(private val context: Context) {
         private val clip = glGetUniformLocation(program, "clip")
         private val opacity = glGetUniformLocation(program, "opacity")
         private val hem = glGetUniformLocation(program, "hem")
+        private val paperUV = glGetUniformLocation(program, "paperUV")
         private var covered = false
 
-        // 两个程序各自保留 uniform。帘子离场或中途跳过后清一次，常规食签墙无需更新。
-        fun curtain(line: FloatArray) {
-            if (!covered && line[0] == 0f) return
+        init {
+            glUseProgram(program)
+            glUniform1i(glGetUniformLocation(program, "paper"), 1)
+        }
+
+        // 两个程序各自保留 uniform。前景离场或中途跳过后清一次，常规食签墙无需更新。
+        fun cover(line: FloatArray, uv: FloatArray) {
+            val active = line[0] != 0f || uv[0] != 0f
+            if (!covered && !active) return
             glUniform4fv(hem, 1, line, 0)
-            covered = line[0] != 0f
+            glUniform3fv(paperUV, 1, uv, 0)
+            covered = active
         }
 
         fun apply(orientation: FloatArray, projection: FloatArray, alpha: Float) {
@@ -163,6 +175,21 @@ internal class TrayGLRenderer(private val context: Context) {
         return false
     }
 
+    private fun paper(pixels: ByteBuffer?) {
+        if (paperFrame === pixels) return
+        paperFrame = pixels
+        if (pixels == null) return
+        glActiveTexture(GL_TEXTURE1)
+        if (paperTexture == 0) {
+            paperTexture = texture()
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+            glTexStorage2D(GL_TEXTURE_2D, 1, GL_R8, FoldFrame.WIDTH, FoldFrame.HEIGHT)
+        }
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, FoldFrame.WIDTH, FoldFrame.HEIGHT,
+            GL_RED, GL_UNSIGNED_BYTE, pixels)
+        glActiveTexture(GL_TEXTURE0)
+    }
+
     fun draw(frame: TrayGLFrame, width: Int, height: Int) {
         glViewport(0, 0, width, height)
         val h = frame.glHeight(height)
@@ -172,6 +199,8 @@ internal class TrayGLRenderer(private val context: Context) {
             return
         }
         frame.glHem(width, height, hem)
+        frame.glPaper(width, height, paperUV)
+        paper(frame.paper)
         target.begin(width, height)
         drawItems(frame, width, height, h)
         if (!target.finish()) drawItems(frame, width, height, h)
@@ -184,7 +213,7 @@ internal class TrayGLRenderer(private val context: Context) {
 
         // 影子只落在桌面，不染黑已入格的邻盘。
         glUseProgram(shadow)
-        shadowPose.curtain(hem)
+        shadowPose.cover(hem, paperUV)
         glEnable(GL_BLEND)
         for (i in frame.items.indices) {
             val item = frame.items[i]
@@ -199,7 +228,7 @@ internal class TrayGLRenderer(private val context: Context) {
         glDisable(GL_BLEND)
 
         glUseProgram(dish)
-        dishPose.curtain(hem)
+        dishPose.cover(hem, paperUV)
         glEnable(GL_DEPTH_TEST)
         val size = frame.items.size
         for (i in frame.items.indices) {

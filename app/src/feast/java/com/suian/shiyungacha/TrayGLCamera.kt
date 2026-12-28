@@ -30,8 +30,8 @@ internal class TrayGLCamera {
         val x = p.x / 180f - 1f
         val y = 1f - 2f * p.y / height
         clip[0] = p.width * d / 180f
-        // 笼内必须对齐 720×1600 背景的整幅投影和纵横比，不能以每只盘为透视中心。
-        clip[5] = 2f * p.width * d * (local / height + p.sceneWeight / 800f)
+        // 场景机位与空景同一光轴。晚餐居中画幅上下延展，不拉伸原片的纵横比。
+        clip[5] = 2f * p.width * d * (local / height + p.sceneWeight / p.sceneHeight)
         clip[8] = -x * local
         clip[9] = -y * local
         clip[10] = 1f - d // 盘和食物在盘底半径 1 以内，近裁面 z = 1。

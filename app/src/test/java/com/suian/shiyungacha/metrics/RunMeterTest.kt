@@ -150,6 +150,29 @@ class RunMeterTest {
         assertTrue(history.report(true).contains("未能保存"))
     }
 
+    @Test fun familyScenesIdentifyTheCorrectMealAndKeepOldRecordsReadable() {
+        val history = RunHistory(temp.root.resolve("run-meter.txt"))
+        val stats = FrameWindow(30).stats()
+        fun run(meal: Meal) = stats.record(2, Quality.SAVER, 360, 640, "complete", 10000,
+            null, null, backgroundFrames = 300, meal = meal)
+        for ((meal, label) in listOf(Meal.BREAKFAST to "早雀打滑", Meal.LUNCH to "一匙载舟",
+                Meal.DINNER to "折夜成席")) {
+            assertTrue(run(meal).contains(label))
+            assertTrue(run(meal).contains(meal.title))
+        }
+        history.append(run(Meal.DINNER))
+        val one = history.report(false)
+        assertTrue(one.contains("空景绘制"))
+        assertFalse(one.contains("早雀"))
+        assertFalse(one.contains("纹理更新回调"))
+        history.append("#1 · 早雀 · 省电\n首画等待 9 ms · 空景绘制 275/300")
+        history.append(stats.record(3, Quality.SAVER, 360, 800, "skip", 260, null, null))
+        val mixed = history.report(false)
+        assertTrue(mixed.contains("空景绘制 275/300"))
+        assertTrue(mixed.contains("折夜成席"))
+        assertTrue(mixed.contains("纹理更新回调"))
+    }
+
     @Test fun historySurvivesReopenAndKeepsTenMostRecentFirst() {
         val file = temp.root.resolve("run-meter.txt")
         val history = RunHistory(file)

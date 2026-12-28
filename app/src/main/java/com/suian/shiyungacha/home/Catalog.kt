@@ -6,7 +6,7 @@ internal const val UNTAGGED = "未标注"
 internal enum class PickerAxis(val label: String, private vararg val tags: String) {
     GROUP("类别"),
     FLAVOR("口味", "咸鲜", "香甜", "清淡", "辛辣", "浓香"),
-    METHOD("做法", "蒸制", "水煮", "煎烙", "烘烤", "拌制", "油炸"),
+    METHOD("做法", "蒸制", "水煮", "煎烙", "烘烤", "拌制", "油炸", "烧制"),
     INGREDIENT("食材", "面粉", "米谷", "蛋奶", "肉类", "水产", "豆类", "蔬果");
 
     val emptyTag get() = if (this == GROUP) UNGROUPED else UNTAGGED
@@ -52,6 +52,7 @@ private val assortment = buildMap {
     tags("buns", "主食 点心", "咸鲜", "蒸制", "肉类 面粉")
     tags("huajuan", "主食 点心", "咸鲜", "蒸制", "面粉")
     tags("custard", "蛋品", "清淡 咸鲜", "蒸制", "蛋奶 肉类")
+    tags("braise", "主食 主菜", "咸鲜 浓香", "烧制", "米谷 肉类")
     tags("wontons", "主食 粥汤", "咸鲜", "水煮", "面粉 肉类")
     tags("congee", "粥汤", "咸鲜", "水煮", "米谷 肉类 蛋奶")
     tags("soy_cruller", "主食", "浓香", "油炸", "面粉 豆类")

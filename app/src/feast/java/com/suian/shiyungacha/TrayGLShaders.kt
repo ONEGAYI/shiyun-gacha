@@ -1,15 +1,23 @@
 package com.suian.shiyungacha
 
 internal object TrayGLShaders {
-    // 直接在窗口坐标上裁切预乘色，食器和投影共用 paint_veil 的同一道下摆。
+    // 直接在窗口坐标上裁切预乘色，食器和投影共用同一道帘沿或开匣纸翼。
     // 原幅 720px 宽，绢边透光带 6px。整幅一起缩放，避免边缘错开一圈。
     private const val curtain = """
 uniform vec4 hem;
+uniform sampler2D paper;
+uniform vec3 paperUV;
 float uncovered() {
-    if (hem.x == 0.) return 1.;
-    float x = gl_FragCoord.x * hem.x - .5;
-    float y = hem.y + hem.z * x + hem.w * sin(6.2831853 * x);
-    return clamp(.5 + (y - gl_FragCoord.y) * (120. * hem.x), 0., 1.);
+    float visible = 1.;
+    if (paperUV.x != 0.) {
+        vec2 uv = vec2(gl_FragCoord.x * paperUV.x, paperUV.z - gl_FragCoord.y * paperUV.y);
+        visible = texture(paper, uv).r;
+    } else if (hem.x != 0.) {
+        float x = gl_FragCoord.x * hem.x - .5;
+        float y = hem.y + hem.z * x + hem.w * sin(6.2831853 * x);
+        visible = clamp(.5 + (y - gl_FragCoord.y) * (120. * hem.x), 0., 1.);
+    }
+    return visible;
 }
 """
 

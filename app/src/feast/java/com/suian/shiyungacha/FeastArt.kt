@@ -29,7 +29,7 @@ internal class FeastArt(private val context:Context){
         checkNotNull(BitmapFactory.decodeStream(it))
     }
     private var items=emptyList<TrayItem>()
-    private var gust:GustFrame?=null
+    private var film:FilmFrame?=null
     private var clipTop=0f
     private var clipBottom=0f
     private var h=800f
@@ -305,14 +305,19 @@ internal class FeastArt(private val context:Context){
     }
 
     private fun steam(canvas:Canvas) {
-        if(items.isEmpty() || desk.page==Page.MENU || (gust?.index ?: 299)<238)return
+        if(items.isEmpty() || desk.page==Page.MENU)return
+        val air=when(val frame=film) {
+            is GustFrame -> if(frame.index<238)return else 1f
+            is FoldFrame -> smooth(202f,218f,frame.index.toFloat())
+            null -> 1f
+        }
         canvas.save()
         canvas.clipRect(0f,clipTop,360f,clipBottom)
         for((key,pose) in items){
             if(key=="yogurt")continue
             val w=pose.width
             val drift=if(pose.lift>0f) .34f else .72f
-            fx.steam(canvas,pose.x,pose.y-w*.19f,w,t+pose.x*.004f,pose.opacity*drift)
+            fx.steam(canvas,pose.x,pose.y-w*.19f,w,t+pose.x*.004f,pose.opacity*drift*air)
         }
         canvas.restore()
     }
@@ -350,14 +355,15 @@ internal class FeastArt(private val context:Context){
     }
 
     private fun wall(opening:Boolean,ms:Float){
-        val a=if(opening && (desk.lens!=null || desk.noonShot || desk.sparrowShot))ease((ms-690f)/980f) else 1f
+        val stage=desk.activeStage
+        val a=if(opening && (desk.lens!=null || stage!=null))ease((ms-690f)/980f) else 1f
         val title=if(opening)ease((ms-1080f)/660f) else 1f
         val n=state.wall.size
         if(n==0)return
         tabletop(a)
         val shot=Serving(desk.lens,state.wall,h,if(opening)ms else null,desk.scroll,
             desk.swapIndex,desk.oldPlate,(now-desk.swapAt).toFloat(),
-            noon=if(desk.noonShot) desk.noon?.lens else null, gust=gust)
+            noon=stage?.noon?.lens, film=film)
         val limit=shot.layout.limit
         desk.limit=limit
         desk.scroll=shot.scroll
@@ -368,7 +374,7 @@ internal class FeastArt(private val context:Context){
         clipBottom=h-shot.layout.tail*transition
         c.save()
         c.clipRect(0f,clipTop,360f,clipBottom)
-        if(desk.noonShot && ms in 110f..920f){
+        if(stage?.noon!=null && ms in 110f..920f){
             val key=state.wall.first()
             val opacity=ease((ms-110f)/480f)*(1f-ease((ms-620f)/300f))
             brush(key,180f,h*.30125f,min(205f,state.byId.getValue(key).title.length*32f),alpha(cream,opacity),30f)
@@ -444,9 +450,9 @@ internal class FeastArt(private val context:Context){
         desk.action("跳过动画",313f,48f,84f,54f){desk.skip()}
     }
     private fun opening(frame:Float,ms:Float){
-        if(desk.noonShot) desk.noon?.draw(c,h,ms)
-        if(desk.sparrowShot && ms<1670f) gust=desk.sparrow?.draw(c,h,ms)
-        if(ms>=0f || desk.noonShot || (gust?.index ?: 0)>=214) wall(true,ms)
+        val stage=desk.activeStage
+        film=stage?.draw(c,h,ms)
+        if(ms>=0f || stage?.noon!=null || film?.visible==true) wall(true,ms)
         if(desk.lens!=null && (frame<26f || desk.quick && ms<150f)) {
             val mist=if(desk.quick) 1-ease((ms+200)/350f) else 1-ease(frame/26f)
             shade(0f,h,alpha(0xffc7d2ce.toInt(),mist),alpha(0xffffdfb5.toInt(),mist))
@@ -486,7 +492,7 @@ internal class FeastArt(private val context:Context){
         h=desk.heightDp
         now=clock
         items=emptyList()
-        gust=null
+        film=null
         clipTop=0f
         clipBottom=h
         when(desk.page) {
@@ -509,7 +515,7 @@ internal class FeastArt(private val context:Context){
             Page.WALL ->wall(false,TableService.span(state.wall.size))
         }
         // 食器直出到独立的透明片面；空帧也要提交，收盘后不残留上一次画面。
-        desk.trays.submit(items,h,clipTop,clipBottom,gust=gust)
+        desk.trays.submit(items,h,clipTop,clipBottom,film)
         steam(canvas)
         val elapsed=(clock-desk.tap.at)/350f
         if(elapsed in 0f..1f){

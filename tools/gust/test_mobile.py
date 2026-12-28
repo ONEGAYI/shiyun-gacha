@@ -1,7 +1,5 @@
-"""早雀手机空景、摄影表与纯拟音；不烘焙整段动画。"""
-import os
+"""早雀手机空景、摄影表与分轨；不烘焙整段动画。"""
 from pathlib import Path
-import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -9,7 +7,6 @@ from unittest.mock import patch
 import cv2 as cv
 import numpy as np
 
-import cues
 import mobile
 import painted
 
@@ -81,17 +78,17 @@ class MobileTest(unittest.TestCase):
                 diff = diff[dy > 6]
             self.assertLess(diff.mean(), 4)
 
-    def test_export_preserves_the_stereo_foley(self):
+    def test_default_still_exports_the_whole_scene_with_sound(self):
         out = self.output()
-        # 仅跳过 300 张画的制作，实际编码并解码默认产物。
-        with patch.object(mobile, 'frames'):
+        with patch.object(mobile, 'frames') as frames:
             mobile.main([str(out)])
-        track = out / 'effects.ogg'
-        self.assertEqual(track.read_bytes()[:4], b'OggS')
-        pcm = subprocess.check_output([os.environ.get('FFMPEG', 'ffmpeg'), '-v', 'error',
-                                       '-nostdin', '-i', str(track), '-f', 'f32le', 'pipe:1'])
-        decoded = np.frombuffer(pcm, '<f4').reshape(-1, 2)
-        self.assertEqual(decoded.shape, (480000, 2))
-        original = cues.sound()
-        for ch in (0, 1):
-            self.assertGreater(np.corrcoef(decoded[:, ch], original[:, ch])[0, 1], .99)
+        frames.assert_called_once_with(out / 'frames')
+        self.assertEqual({p.name for p in out.iterdir()},
+                         {'rail.bin', 'effects.ogg', 'music.ogg', 'mix.ogg'})
+
+    def test_scene_task_leaves_audio_to_its_own_producer(self):
+        out = self.output()
+        with patch.object(mobile, 'frames') as frames:
+            mobile.main([str(out), '--scene-only'])
+        frames.assert_called_once_with(out / 'frames')
+        self.assertEqual(list(out.iterdir()), [out / 'rail.bin'])

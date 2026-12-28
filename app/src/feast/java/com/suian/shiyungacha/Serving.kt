@@ -4,7 +4,7 @@ package com.suian.shiyungacha
 internal class Serving(
     lens: BasketLens?, wall: List<String>, height: Float, openingMs: Float?, userScroll: Float,
     swap: Int = -1, old: String = "", exchangeMs: Float = 0f, noon: NoonLens? = null,
-    gust: GustFrame? = null
+    film: FilmFrame? = null
 ) {
     data class Place(
         val index: Int,
@@ -33,7 +33,7 @@ internal class Serving(
             val pose=when {
                 leaving -> checkNotNull(outgoing)
                 i==swap -> TableService.exchange(exchangeMs,false,x,y,w,height)
-                i==0 && openingMs!=null && gust!=null -> gust.carry(t,height,seat,n)
+                i==0 && openingMs!=null && film!=null -> film.carry(t,height,seat,n)
                 else -> {
                     val hand=TableService.serve(t,i,n,x,y,w,height)
                     when {

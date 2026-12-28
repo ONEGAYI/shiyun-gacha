@@ -42,9 +42,14 @@ def room = bake('room', pigment) { task ->
     task.inputs.property('blender', providers.environmentVariable('BLENDER').getOrElse('blender'))
     task.args task.temporaryDir
 }
-def audio = bake('sound', rootProject.files('tools/lunch/river/compose.py', 'tools/lunch/foley.py',
-    'art/audio/river-light.wav', 'art/audio/foley.wav')) { task ->
-    task.inputs.property('ffmpeg', providers.environmentVariable('FFMPEG').getOrElse('ffmpeg'))
+def audio = bake('sound', rootProject.files('tools/meal_audio.py', 'tools/field_audio.py',
+    'tools/lunch/river/field.py', 'tools/lunch/river/compose.py', 'tools/lunch/foley.py',
+    'art/audio/river-light.wav', rootProject.fileTree('art/audio/table') {
+        include 'river.wav', 'runner.wav', 'porcelain.wav', 'stroke.wav', 'dip.wav', 'bead.wav', 'board.wav'
+    })) { task ->
+    def ffmpeg = providers.environmentVariable('FFMPEG').getOrElse('ffmpeg')
+    task.inputs.property('ffmpeg', ffmpeg)
+    task.environment 'FFMPEG', ffmpeg
 }
 def lunch = tasks.register('prepareLunch') {
     group = 'art'

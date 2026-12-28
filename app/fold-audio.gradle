@@ -1,0 +1,30 @@
+// V30.4 的配乐与实录独立出轨，改声音不重新渲染纸雕空景。
+def out = layout.buildDirectory.dir('generated/fold-audio/assets')
+def python = providers.environmentVariable('SHIYUN_PYTHON').getOrElse(
+    System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3')
+def ffmpeg = providers.environmentVariable('FFMPEG').getOrElse('ffmpeg')
+android.sourceSets.probe.assets.srcDir(out)
+def audio = tasks.register('prepareFoldAudio', Exec) {
+    group = 'art'
+    workingDir rootProject.projectDir
+    inputs.files(rootProject.fileTree('tools/fold') {
+        include 'mobile_audio.py', 'legato.py', 'field.py', 'nocturne.py',
+                'acoustics.py', 'foley28.py', 'score.py'
+    }, rootProject.files('tools/meal_audio.py', 'tools/field_audio.py',
+        'tools/gust/lens.py', 'tools/lunch/foley.py', 'art/audio/fold-light.wav', 'art/audio/foley.wav'),
+        rootProject.fileTree('art/audio/table') {
+            include 'river.wav', 'bead.wav', 'leaves.wav', 'spine.wav', 'crease.wav', 'edge.wav',
+                    'curl.wav', 'press.wav', 'board.wav', 'open.wav', 'cover.wav', 'porcelain.wav'
+        }
+    ).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.properties([python:python, ffmpeg:ffmpeg])
+    outputs.dir(out)
+    environment 'PYTHONUTF8','1'
+    environment 'FFMPEG',ffmpeg
+    environment 'OPENBLAS_NUM_THREADS','1'
+    commandLine python, '-B', '-m', 'tools.fold.mobile_audio', out.get().dir('fold').asFile
+}
+tasks.matching {
+    it.name in ['mergeProbeAssets', 'generateProbeLintVitalReportModel', 'lintVitalAnalyzeProbe',
+                'generateProbeLintReportModel', 'lintAnalyzeProbe']
+}.configureEach { dependsOn audio }

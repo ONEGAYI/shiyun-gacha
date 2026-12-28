@@ -1,24 +1,43 @@
 // 家庭早餐独有的空景和摄影标尺，不让独立试镜或 JVM 单测依赖整片。
 def out = layout.buildDirectory.dir('generated/sparrow/assets')
+def target = out.get().dir('sparrow')
 def python = providers.environmentVariable('SHIYUN_PYTHON').getOrElse(
     System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3')
 def ffmpeg = providers.environmentVariable('FFMPEG').getOrElse('ffmpeg')
 android.sourceSets.probe.assets.srcDir(out)
+
+// V26.7 只换音轨时不重画 300 帧。两个任务在同一资产目录内各自声明独占的文件。
+def sound = tasks.register('prepareSparrowSound', Exec) {
+    group = 'art'
+    workingDir rootProject.projectDir
+    inputs.files(rootProject.files('tools/meal_audio.py', 'tools/field_audio.py',
+        'tools/gust/mobile.py', 'tools/gust/lens.py', 'tools/gust/cues.py',
+        'tools/gust/dawn.py', 'tools/gust/field_sound.py',
+        'art/audio/sparrow-sun.wav', 'art/audio/veil-pass.wav'),
+        rootProject.fileTree('art/audio/gust') { include '*.wav' }
+    ).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.properties([python:python, ffmpeg:ffmpeg])
+    outputs.files(target.file('music.ogg'), target.file('effects.ogg'), target.file('mix.ogg'))
+    environment 'PYTHONUTF8','1'
+    environment 'FFMPEG',ffmpeg
+    environment 'OPENBLAS_NUM_THREADS','1'
+    commandLine python, '-B', 'tools/gust/mobile.py', '--sound-only', target.asFile
+}
 def sparrow = tasks.register('prepareSparrow', Exec) {
     group = 'art'
+    dependsOn sound
     workingDir rootProject.projectDir
     inputs.files(rootProject.fileTree('tools/gust') {
         include 'mobile.py', 'painted.py', 'lens.py', 'paint_garden.py', 'paint_tumble.py',
                 'paint_veil.py', 'tumble.py', 'veil.py', 'cues.py'
-    }, rootProject.files('tools/lunch/foley.py','art/audio/foley.wav',
-        'art/gust/a.png','art/gust/b.png','art/gust/c.png','art/gust/room.png')
+    }, rootProject.files('art/gust/a.png','art/gust/b.png','art/gust/c.png','art/gust/room.png')
     ).withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.properties([python:python, ffmpeg:ffmpeg])
-    outputs.dir(out)
+    inputs.property('python', python)
+    outputs.file(target.file('rail.bin'))
+    outputs.dir(target.dir('frames'))
     environment 'PYTHONUTF8','1'
-    environment 'FFMPEG',ffmpeg
     environment 'OPENBLAS_NUM_THREADS','1'
-    commandLine python, '-B', 'tools/gust/mobile.py', out.get().dir('sparrow').asFile
+    commandLine python, '-B', 'tools/gust/mobile.py', '--scene-only', target.asFile
 }
 tasks.matching {
     it.name in ['mergeProbeAssets', 'generateProbeLintVitalReportModel', 'lintVitalAnalyzeProbe',

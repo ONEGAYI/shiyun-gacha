@@ -9,7 +9,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.util.concurrent.Executors
 
-/** 一次早餐演出对应一个实例。由同一线程依次 start、frame、finish。 */
+/** 一次开席演出对应一个实例。由同一线程依次 start、frame、finish。 */
 class RunMeter(
     context: Context,
     private val drawId: Long,
@@ -41,11 +41,11 @@ class RunMeter(
     fun finish(reason: String, firstUpdateMs: Long? = null): String =
         save(reason, firstUpdateMs, null)
 
-    internal fun finishBackground(reason: String, firstDrawMs: Long?, frames: Int) {
-        save(reason, firstDrawMs, frames)
+    internal fun finishBackground(reason: String, firstDrawMs: Long?, frames: Int, meal: Meal = Meal.BREAKFAST) {
+        save(reason, firstDrawMs, frames, meal)
     }
 
-    private fun save(reason: String, firstUpdateMs: Long?, frames: Int?): String {
+    private fun save(reason: String, firstUpdateMs: Long?, frames: Int?, meal: Meal = Meal.BREAKFAST): String {
         val elapsed = (System.nanoTime() - startedNs) / 1_000_000
         val stats = window.stats(firstUpdateMs, updates?.stats())
         intervalP95Ns = stats.intervalP95Ns
@@ -58,7 +58,7 @@ class RunMeter(
             val pss = runCatching {
                 Debug.MemoryInfo().apply { Debug.getMemoryInfo(this) }.totalPss
             }.getOrNull()
-            val record = stats.record(drawId, quality, width, height, reason, elapsed, pss, heat, frames)
+            val record = stats.record(drawId, quality, width, height, reason, elapsed, pss, heat, frames, meal)
             writeFailed = runCatching { history(app).append(record) }.isFailure
         }
         return stats.compact()
@@ -87,12 +87,13 @@ internal class RunHistory(private val file: File) {
         val records = read()
         if (writeFailed) append("最近一次记录未能保存，请检查存储空间。\n\n")
         if (records.isEmpty()) {
-            append("暂无记录。切到早餐，点「今天吃什么」看一次演出。")
+            append("暂无记录。选好一餐，点「今天吃什么」看一次演出。")
         } else {
             append("提交和纹理更新不代表实际显示。\n\n")
             append(records)
-            if ("早雀" in records) append("\n\n早雀只统计从开演到交盘的空景。绘制数按不同帧号计，分母为本段应有的帧数。首画等待从开演算到首次绘制空景；间隔不含同帧重复绘制，不代表屏幕帧率。")
-            if ("早雀" !in records || "纹理更新" in records) {
+            val hasBackground = "空景绘制" in records
+            if (hasBackground) append("\n\n三餐只统计从开演到交盘的空景。绘制数按不同帧号计，分母为本段应有的帧数。首画等待从开演算到首次绘制空景；间隔不含同帧重复绘制，不代表屏幕帧率。")
+            if (!hasBackground || "纹理更新" in records) {
                 append("\n\n首画等待从进入演出组件算到首次纹理更新回调，不等于物理上屏时间。更新间隔取相邻两次回调到达界面线程的时间差。")
                 append("\n\n提交为成功数 / 尝试数。提交间隔取相邻成功提交对应的帧时间戳之差；CPU 侧统计每次尝试的耗时。P95 表示至少 95% 的样本不超过该值。")
                 append("\n\n漏拍按首末尝试之间的目标节拍估算，含未提交次数。")

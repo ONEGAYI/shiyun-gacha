@@ -4,7 +4,7 @@ import kotlin.math.ceil
 
 internal data class TrayGLFrame(
     val items: List<TrayItem>, val viewHeight: Float, val clipTop: Float, val clipBottom: Float,
-    val gust: GustFrame? = null
+    val film: FilmFrame? = null
 ) {
     fun glBottom(h: Int) = h - (clipBottom * h / viewHeight).toInt().coerceIn(0, h)
     fun glHeight(h: Int): Int {
@@ -14,6 +14,7 @@ internal data class TrayGLFrame(
 
     /** 下摆由画幅坐标转到 GL 窗口像素。中心不动，Y 翻向，余幅不参与缩放。 */
     fun glHem(width: Int, height: Int, out: FloatArray) {
+        val gust = film as? GustFrame
         if (gust == null || gust.index >= 238) {
             out.fill(0f)
             return
@@ -23,6 +24,20 @@ internal data class TrayGLFrame(
         out[1] = height * .5f + (.5f - gust.mid) * scale
         out[2] = -gust.slope * scale
         out[3] = -gust.bend * scale
+    }
+
+    val paper get() = (film as? FoldFrame)?.cover
+
+    /** 纸翼遮罩与居中底片同幅，GL 片元 (x,y) 对应 (x*a, c-y*b)。 */
+    fun glPaper(width: Int, height: Int, out: FloatArray) {
+        if (paper == null) {
+            out.fill(0f)
+            return
+        }
+        val scale = viewHeight / FoldFrame.HEIGHT
+        out[0] = 1f / width
+        out[1] = scale / height
+        out[2] = .5f + .5f * scale
     }
 }
 
@@ -45,9 +60,9 @@ internal class TrayGLFrames {
         return latest
     }
 
-    // 同一段运动允许刚画完的帧出屏。切换空层或跳过早雀特写后，不能再把旧帘边盖上去。
+    // 同一段运动允许刚画完的帧出屏。切换空层或跳过特写后，不能再把旧帘边、纸翼盖上去。
     fun mayPresent(frame: TrayGLFrame): Boolean {
         val next = latest
-        return frame.items.isEmpty() == next.items.isEmpty() && (frame.gust == null) == (next.gust == null)
+        return frame.items.isEmpty() == next.items.isEmpty() && (frame.film == null) == (next.film == null)
     }
 }

@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FamilyMealsTest {
+    @Test fun braisedRiceIsOnlyOnTheShelfAndNeverInjectedByUpgrade() {
+        val menu = MealMenu("home", Meal.DINNER, "夜宵", categoriesFor(Meal.DINNER))
+        val rice = menu.stock(FamilyMeals.pickerCatalog).single { it.model == "braise" }
+        assertEquals("红烧肉饭", rice.name)
+        assertEquals(setOf("主食", "主菜"), rice.groups)
+        assertTrue(rice.methods.single() in PickerAxis.METHOD.options(menu.categories))
+        assertTrue(menu.dishes.isEmpty())
+        assertEquals(20, FamilyMeals.screening.foods.size)
+        val old = FamilyLobby.upgrade(breakfast(rice.name), FamilyMeals.catalog, null)
+        assertNull(old.menus.single().dishes.single().model)
+    }
+
     private fun breakfast(vararg dishes: String) =
         MenuBook(listOf(Pool(Meal.BREAKFAST, "我家早饭", dishes.toList())))
 

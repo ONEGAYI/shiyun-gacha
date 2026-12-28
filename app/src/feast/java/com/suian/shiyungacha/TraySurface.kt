@@ -41,12 +41,12 @@ internal class TraySurface(context: Context, private val fail: (String) -> Unit)
 
     fun submit(
         items: List<TrayItem>, viewHeight: Float, clipTop: Float, clipBottom: Float,
-        gust: GustFrame? = null
+        film: FilmFrame? = null
     ) {
         if (closed) return
-        // 前 214 张底片没有食器。空层照常清一次，不跟随摄影表重复唤醒。
-        val hem = if (items.isEmpty()) null else gust
-        if (frames.offer(TrayGLFrame(items, viewHeight, clipTop, clipBottom, hem))) {
+        // 全遮时空层照常清一次，不跟随摄影表重复唤醒。
+        val shot = if (items.isEmpty()) null else film
+        if (frames.offer(TrayGLFrame(items, viewHeight, clipTop, clipBottom, shot))) {
             queue.post { render(frames.take()) }
         }
     }

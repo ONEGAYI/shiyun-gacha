@@ -3,7 +3,6 @@ import unittest
 import numpy as np
 
 from motion import FPS, DISH, rig, mount, frame_point
-import compose
 import mobile
 
 
@@ -29,14 +28,15 @@ class MobileTest(unittest.TestCase):
                 expected = frame_point(rig('A', t), mount(t, pos)) / 1.5
                 np.testing.assert_allclose(gl, expected, atol=.002)
 
-    def test_original_sound_and_switches(self):
+    def test_recorded_sound_and_switches(self):
+        from tools.lunch.river import field
+
+        music, effects = field.stems()
         stems = mobile.sounds()
         self.assertEqual(set(stems), {'mix', 'music', 'effects'})
-        np.testing.assert_array_equal(stems['mix'], compose.mixdown('A'))
-        np.testing.assert_allclose(stems['effects'] + stems['music'], stems['mix'], atol=1.e-7)
-        for name, raw in (('music', compose.score()), ('effects', compose.track('A'))):
+        for name, raw in (('effects', effects), ('music', music), ('mix', music.astype('i4') + effects)):
             self.assertEqual((460800, 2), stems[name].shape)
-            self.assertGreater(np.corrcoef(raw.ravel(), stems[name].ravel())[0, 1], .97)
+            np.testing.assert_array_equal(stems[name], raw)
 
     def test_sparse_views_do_not_include_a_dish(self):
         opts = mobile.settings(None)

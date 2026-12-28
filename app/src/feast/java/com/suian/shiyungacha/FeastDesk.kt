@@ -15,9 +15,10 @@ import kotlin.math.*
 internal data class Hit(val title:String,val x:Int,val y:Int,val w:Int,val h:Int,val action:(()->Unit)?)
 
 internal class FeastDesk(
-    val host:FeastActivity, val state:FeastSession, val film:BoardTexture?, val audio:MediaPlayer?,
-    val lens:BasketLens?, val noon:NoonStage?, effects:Boolean, val sparrow:SparrowStage?
+    val host:FeastActivity, val state:FeastSession, val film:BoardTexture?,
+    val lens:BasketLens?, effects:Boolean, private var stage:FamilyStage?
 ):FrameLayout(host) {
+    private val audio get()=host.audio
     private val table=host.table
     private val art=FeastArt(context)
     val trays=TraySurface(context){ reason->
@@ -47,9 +48,8 @@ internal class FeastDesk(
     private val clock=DeskClock(SystemClock::uptimeMillis)
     private var resumeTrack=false
     private var show=showing(false)
-    private fun showing(short:Boolean)=DeskShow(short,lens?.reveal,if(noon!=null) NoonStage.REVEAL else null,sparrow!=null)
-    val sparrowShot get()=page==Page.OPEN && show.sparrow
-    val noonShot get()=page==Page.OPEN && show.noon
+    private fun showing(short:Boolean)=DeskShow(short,lens?.reveal,stage?.scene)
+    val activeStage get()=if(page==Page.OPEN && show.scene!=null) stage else null
     var swapIndex=-1
     var oldPlate=""
     var swapAt=0L
@@ -78,9 +78,8 @@ internal class FeastDesk(
     }
     fun fail(){
         if(sceneFault || host.isFinishing || host.isDestroyed)return
+        closeStage("error")
         sceneFault=true
-        sparrow?.stop("error")
-        sparrow?.release()
         book?.let { removeView(it) }
         book=null
         ready=false
@@ -100,9 +99,23 @@ internal class FeastDesk(
         invalidate()
     }
     fun release(){
-        sparrow?.release()
+        closeStage("cancel")
         trays.release()
         sounds?.release()
+    }
+    private fun traceScene(event:String) {
+        val active=stage ?: return
+        val elapsed=if(page==Page.OPEN) now()-started else 0L
+        Log.i("Feast19","scene $event version=${active.scene.version} track=${active.track ?: "mute"} "+
+            "uptimeMs=${SystemClock.uptimeMillis()} elapsedMs=$elapsed positionMs=${audio?.currentPosition ?: -1}")
+    }
+    private fun closeStage(reason:String) {
+        val active=stage ?: return
+        traceScene(reason)
+        active.release(reason)
+        stage=null
+        resumeTrack=false
+        host.releaseTrack()
     }
     fun landed(place:Serving.Place){
         if(contacts.strike(place)) sounds?.play("set",place.seat.x)
@@ -110,10 +123,11 @@ internal class FeastDesk(
     fun atRest()=when(page) { Page.HOME->210; Page.WAIT->0; else->573 }
     fun pause(){
         clock.pause()
-        sparrow?.stop("cancel")
+        activeStage?.stop("cancel")
         glide.forceFinished(true)
         resumeTrack=audio?.isPlaying==true
         if(resumeTrack) audio?.pause()
+        if(activeStage!=null) traceScene("pause")
         sounds?.pause()
     }
     fun resume(){
@@ -121,6 +135,7 @@ internal class FeastDesk(
             clock.resume()
             sounds?.resume()
             if(resumeTrack && !sceneFault) audio?.start()
+            if(activeStage!=null) traceScene("resume")
             resumeTrack=false
             if(ready && page==Page.WAIT) open(false)
         }
@@ -228,8 +243,9 @@ internal class FeastDesk(
     }
     private fun quiet(){
         resumeTrack=false
-        if(audio?.isPlaying==true) audio.pause()
-        audio?.seekTo(0)
+        val player=audio ?: return
+        if(player.isPlaying) player.pause()
+        player.seekTo(0)
     }
     fun preset(n:Int){
         if(page!=Page.HOME)return
@@ -290,31 +306,32 @@ internal class FeastDesk(
         art.prime(state.wall)
         trays.prepare(state.wall)
         contacts=Touchdowns()
-        quiet()
+        if(!host.integrated) quiet()
         page=Page.OPEN
         show=showing(short)
         film?.startRecording()
-        if(show.sparrow) sparrow?.start()
         film?.seek(show.firstFrame)
         resetScroll()
+        activeStage?.start()
         if(show.playTrack){
-            audio?.seekTo(show.firstFrame.toLong()*1000L/60L,MediaPlayer.SEEK_CLOSEST)
+            // 家庭场景只演一次，准备好的播放器就在首样本，不在开演前重复异步 seek。
+            if(!host.integrated) audio?.seekTo(show.firstFrame.toLong()*1000L/60L,MediaPlayer.SEEK_CLOSEST)
             audio?.start()
         }
         started=now()
+        traceScene("start")
         if(!host.integrated) Log.i("Feast19","play ${show.firstFrame} $started "+state.wall.joinToString())
         invalidate()
     }
     fun skip(){
         if(page!=Page.OPEN && page!=Page.WAIT)return
         table?.reveal=false
-        quiet()
+        if(!host.integrated) quiet()
         resetScroll()
         finishShow("skip")
     }
     private fun finishShow(reason:String="complete") {
-        sparrow?.stop(reason)
-        sparrow?.release()
+        closeStage(reason)
         page=Page.WALL
         enterAt=now()
         film?.stopRecording(reason)
