@@ -8,7 +8,7 @@ from tools.fold.score import FPS, COUNT, SLAP
 from tools.lunch.foley import _Mix, RATE, EDGE, RUB, TIP
 
 
-def track():
+def track(*, paper=None):
     m = _Mix(COUNT/FPS, 30)
     # 远处的夜河贯穿空隙，不用一刀切掉底噪。蜡封前刻意空半拍。
     for side in (-.72,.72):
@@ -30,7 +30,7 @@ def track():
         m.air(SLAP/FPS,.65,-34,(2700,8000),(side,.04),.71,81)
     # F218 星尖扣入压痕：一声紧、轻的细碰，不盖过真正落碗。
     m.cut(TIP,218/FPS+.005,-17,1.46,.025)
-    bus = m.bus + paper_track().astype(float)/32768
+    bus = m.bus + paper_track(paper=paper).astype(float)/32768
     # 小房间内的极早反射，避免每次折纸都像耳边孤立细响。
     for ms, gain in ((19,.082),(34,.061),(52,.028),(71,.017)):
         dt = ms*RATE//1000

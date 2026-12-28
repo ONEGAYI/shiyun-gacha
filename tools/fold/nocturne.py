@@ -1,4 +1,4 @@
-"""《折夜成席》V30.1。仅为 V30 更换音轨，不重算画面或改动原拟音。"""
+"""《折夜成席》V30.1 / V30.2。画面直拷，《月归灯下》配原拟音或新纸声。"""
 import argparse
 import json
 from pathlib import Path
@@ -74,22 +74,27 @@ def streams(path):
     return json.loads(probe)['streams']
 
 
-def produce(picture, out):
+def produce(picture, out, *, new_paper=False):
     video = next(s for s in streams(picture) if s['codec_type']=='video')
     if (video['codec_name'], video['width'], video['height'], video['r_frame_rate'],
             int(video['nb_frames']),float(video['start_time']),float(video['duration'])) != (
             'h264',1080,1920,f'{FPS}/1',COUNT,0,COUNT/FPS):
         raise ValueError('请使用 V30 原片：1080×1920，30 fps，300 帧，起点 0')
     score = music()
-    fx = acoustics.track()
+    if new_paper:
+        from tools.fold.crease import effects
+        version, fx = 'V30.2', effects()
+    else:
+        version, fx = 'V30.1', acoustics.track()
     full = mixdown(fx, score)
     out.mkdir(parents=True, exist_ok=False)
     write(out/'music.wav', score)
     write(out/'effects.wav', fx)
-    write(out/'V30.1.wav', full)
-    film = out/'V30.1.mp4'
+    master = out / f'{version}.wav'
+    write(master, full)
+    film = out / f'{version}.mp4'
     subprocess.run([
-        'ffmpeg','-nostdin','-v','error','-n','-i',picture,'-i',out/'V30.1.wav',
+        'ffmpeg','-nostdin','-v','error','-n','-i',picture,'-i',master,
         '-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-b:a','256k',
         '-movflags','+faststart',film], check=True)
     saved, audio = streams(film)
@@ -103,5 +108,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('picture', type=Path, help='V30 原片')
     parser.add_argument('out', type=Path, help='新的输出目录')
+    parser.add_argument('--crease', action='store_true', help='使用新折纸拟音，输出 V30.2')
     args = parser.parse_args()
-    produce(args.picture, args.out)
+    produce(args.picture, args.out, new_paper=args.crease)

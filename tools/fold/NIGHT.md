@@ -1,5 +1,20 @@
 # 折夜成席 · 纸雕夜宴
 
+## V30.2 · 纸页新声
+
+[听新纸声](http://127.0.0.1:47652/#a7471e312a575240a3c3f3636cd2fdc8) · [与 V30.1 对听](http://127.0.0.1:47652/#a7471e312a575240a3c3f3636cd2fdc8:0167f398272f57acb3feaf636f7d3823)。先听 2.1–4.6 秒四翼合拢，再听 5.8–6.9 秒打开铺平。点「交换左右画面」后重播可听原版。
+
+[单页纸声素材](../../art/audio/hand-fold.wav)由 Sound 生成。[新纸轨](crease.py)把弯曲、折棱贴合分到左右内盖和近远两翼，接触点是 F72、85、108、135。展开时去掉原本持续到星尖回嵌的沙尾，纸面和桌身在 F203 合为一次落响。保留《月归灯下》、月印断口和落瓷；[原纸轨](foley28.py)仍提供旧版本的电平参照和随机数顺序。
+
+用下方同一套依赖和 V30 或 V30.1 画面，加上 `--crease` 输出 V30.2.mp4、同名 WAV 和两条分轨。不带此选项仍生成 V30.1。
+
+~~~powershell
+$video='D:/CODE/Project/_Artifacts/shiyun-gacha/v30.1/animatic/V30.1-折夜成席·月归灯下（配乐版）.mp4'
+python -B -m unittest -v tools.fold.test_crease tools.fold.test_nocturne
+if ($LASTEXITCODE) { throw '请检查纸声和月印节拍' }
+python -B -m tools.fold.nocturne $video build/fold/paper --crease
+~~~
+
 ## V30.1 · 月归灯下
 
 [听配乐版](http://127.0.0.1:47652/#0167f398272f57acb3feaf636f7d3823) · [与 V30 纯拟音版同屏](http://127.0.0.1:47652/#0167f398272f57acb3feaf636f7d3823:4ace2753e0e450a3b9009db3afb59b32)。对比页播放左侧声音，点中间的「交换左右画面」再重播可听另一版。
