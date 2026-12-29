@@ -21,7 +21,9 @@ SEG = r"[a-z0-9_-]{1,60}"
 PACKAGE = rf"@{SEG}/{SEG}"
 FOOD = rf"assets/{SEG}/food/{SEG}/"
 ATTACHMENT = rf"(?:preview\.webp|lettering\.png|textures/{SEG}\.png)"
-DIRECTORY = rf"assets/(?:{SEG}/(?:food/(?:{SEG}/(?:textures/)?)?)?)?"
+LABEL_KIND = r"facet|tag|bindings"
+LABEL = rf"assets/{SEG}/({LABEL_KIND})/{SEG}\.json"
+DIRECTORY = rf"assets/(?:{SEG}/(?:(?:{LABEL_KIND})/|food/(?:{SEG}/(?:textures/)?)?)?)?"
 
 
 def require(valid, message):
@@ -30,7 +32,7 @@ def require(valid, message):
 
 
 def limit(path):
-    if path == "manifest.json" or re.fullmatch(FOOD + r"food\.json", path):
+    if path == "manifest.json" or re.fullmatch(FOOD + r"food\.json", path) or re.fullmatch(LABEL, path):
         return 64 * KiB
     if path == "LICENSE":
         return 256 * KiB
@@ -70,9 +72,30 @@ def version(value, field):
     return parts
 
 
+def check_label(kind, obj):
+    if kind == "bindings":
+        for tag, foods in obj.items():
+            require(re.fullmatch(rf"{SEG}:tag/{SEG}", tag), f"{tag} 需要完整的标签 ID")
+            labels(foods, tag)
+            for food in foods:
+                require(re.fullmatch(rf"{SEG}:food/{SEG}", food), f"{tag} 需要完整的餐品 ID")
+        return
+    label(obj.get("name"), "name")
+    fields = {"name"}
+    if kind == "tag":
+        fields.add("facet")
+        require(isinstance(obj.get("facet"), str) and re.fullmatch(rf"{SEG}:facet/{SEG}", obj["facet"]),
+                "facet 需要完整的维度 ID")
+    for key in obj.keys() - fields:
+        raise ValueError(f"未知字段 {key}")
+
+
 def check_json(path, data):
     obj = json.loads(data.decode("utf-8"), object_pairs_hook=unique)
     require(isinstance(obj, dict), "需要 JSON 对象")
+    if asset := re.fullmatch(LABEL, path):
+        check_label(asset[1], obj)
+        return obj
     fields = {"name", "description"}
     if path == "manifest.json":
         fields.update(("id", "format", "version", "authors", "license", "homepage",

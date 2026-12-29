@@ -26,6 +26,8 @@ internal object PackSchema {
     private val packageId = Regex("@$SEG/$SEG")
     private val tag = Regex("$SEG:tag/$SEG")
     private val texture = Regex("""assets/$SEG/food/$SEG/textures/$SEG\.png""")
+    private val facet = Regex("$SEG:facet/$SEG")
+    private val food = Regex("$SEG:food/$SEG")
     private val version = Regex("""[0-9]{1,10}(\.[0-9]{1,10}){2}""")
     private val engine = listOf(1, 0, 0)
 
@@ -111,4 +113,31 @@ internal object PackSchema {
         if (tags.any { !tag.matches(it) }) throw PackError("tags 需要完整的标签 ID")
         PackFood(id, text("name"), strings("aliases"), strings("categories"), tags, description())
     }
+
+    fun labelFile(scope: String, kind: String, key: String, json: JSONObject): PackLabelFile = with(json) {
+        when (kind) {
+            "facet" -> {
+                only("name")
+                PackFacet("$scope:facet/$key", text("name"))
+            }
+            "tag" -> {
+                only("name", "facet")
+                val parent = text("facet")
+                if (!facet.matches(parent)) throw PackError("facet 需要完整的维度 ID")
+                PackTag("$scope:tag/$key", text("name"), parent)
+            }
+            "bindings" -> PackBindings(keys().asSequence().associateWith { id ->
+                if (!tag.matches(id)) throw PackError("$id 需要完整的标签 ID")
+                val foods = strings(id)
+                if (foods.any { !food.matches(it) }) throw PackError("$id 需要完整的餐品 ID")
+                foods.toSet()
+            })
+            else -> throw PackError("不支持的标签文件")
+        }
+    }
 }
+
+internal sealed interface PackLabelFile
+internal data class PackFacet(val id: String, val name: String) : PackLabelFile
+internal data class PackTag(val id: String, val name: String, val facet: String) : PackLabelFile
+internal data class PackBindings(val links: Map<String, Set<String>>) : PackLabelFile
