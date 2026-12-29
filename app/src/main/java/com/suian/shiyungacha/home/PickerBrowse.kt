@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -91,7 +92,7 @@ internal fun PickerBrowse(
     }
     Column(Modifier.fillMaxSize()) {
         ColumnTabs(columns, axis, filters.keys, { selected = it }) { next ->
-            prefs.edit().putString(COLUMN_PREF, next.encode()).apply()
+            prefs.edit { putString(COLUMN_PREF, next.encode()) }
             layout = next
             selected = null
         }

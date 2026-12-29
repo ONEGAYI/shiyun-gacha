@@ -2,7 +2,6 @@ package com.suian.shiyungacha
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
@@ -12,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 
 /** 只给提示和可选入口。确认、重试、取消仍由同一份菜单预览处理。 */
 @Composable
@@ -70,7 +70,7 @@ internal fun PackAddress(pack: MenuPackHint, showName: Boolean = false) {
     Row {
         PantryLink("收起", Pantry.hint) { expanded = false }
         PantryLink("用浏览器打开") {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
+            val intent = Intent(Intent.ACTION_VIEW, url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
             try {
                 activity.startActivity(intent)
             } catch (_: ActivityNotFoundException) {
