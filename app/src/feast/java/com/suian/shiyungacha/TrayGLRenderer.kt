@@ -9,7 +9,7 @@ import com.suian.shiyungacha.TrayGLShaders as Shaders
 import java.nio.ByteBuffer
 
 /** 所有资源只属于窗口的独立 EGLContext；销毁上下文一并释放，重接不复用旧名字。 */
-internal class TrayGLRenderer(private val context: Context) {
+internal class TrayGLRenderer(private val context: Context, private val library: PackLibrary?) {
     private val id = IntArray(1)
     private val scratch = IntArray(1)
     private val target = TrayGLResolve()
@@ -28,14 +28,6 @@ internal class TrayGLRenderer(private val context: Context) {
     private val dishPose = Transform(dish)
     private val shadowPose = Transform(shadow)
     private val cache = HashMap<String, Model>()
-    // 一个窗口只取一次库视图；普通模型和手写签不触发读包。
-    private val library by lazy(LazyThreadSafetyMode.NONE) {
-        try {
-            (context.applicationContext as? DiningRoom)?.packs?.open()
-        } catch (_: java.io.IOException) {
-            null
-        }
-    }
     // 同一窗口内的折签共用瓷碟、签架、落影。只在第一道无模型菜品预热时创建。
     private val card by lazy(LazyThreadSafetyMode.NONE) { upload(DishCardMesh.build()) }
 

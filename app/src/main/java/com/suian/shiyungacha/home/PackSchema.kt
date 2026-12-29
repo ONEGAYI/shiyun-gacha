@@ -17,7 +17,7 @@ internal data class PackFood(
     val aliases: List<String>, val categories: List<String>, val tags: List<String>,
     val description: String?,
 ) {
-    val directory get() = "assets/" + id.replace(":food/", "/food/") + "/"
+    val directory get() = foodDirectory(id)
 }
 
 internal object PackSchema {
@@ -59,6 +59,10 @@ internal object PackSchema {
         if (!version.matches(text)) throw PackError("请使用三段版本号，如 1.0.0")
         return text.split('.').map { it.toIntOrNull() ?: throw PackError("版本号过大") }
     }
+
+    fun meets(actual: String, minimum: String) =
+        parts(actual).zip(parts(minimum)).firstOrNull { it.first != it.second }
+            ?.let { it.first > it.second } ?: true
 
     fun manifest(json: JSONObject): PackManifest = with(json) {
         only("format", "id", "name", "version", "authors", "description", "license", "homepage",

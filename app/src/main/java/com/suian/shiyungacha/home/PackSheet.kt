@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -14,7 +15,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -24,72 +24,46 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun PackSheet(
-    page: PackPage, library: PackLibrary?, loadError: String?, close: () -> Unit,
-    pick: () -> Unit, install: (PackPage.Preview) -> Unit,
+    page: PackPage, state: PackTransferState, close: () -> Unit, pick: () -> Unit,
+    reload: () -> Unit, apply: () -> Unit, install: (PackPage.Preview, Int?) -> Unit,
 ) {
     when (page) {
-        PackPage.ListPacks -> Sheet("资源包", close, {
-            PantryButton("导入", Modifier.fillMaxWidth(), primary = true, action = pick)
-        }) {
-            Text("选择手机里的 .sypack 文件。菜会进菜品库，选上并保存后才能抽到。",
-                Modifier.padding(bottom = 12.dp), color = Pantry.ink, fontSize = 16.sp, lineHeight = 23.sp)
-            when {
-                loadError != null -> PantryError(loadError)
-                library == null -> Text("正在打开菜品库…", style = ink(16, Pantry.hint))
-                library.packs.isNotEmpty() -> {
-                    Text("已安装 · " + library.packs.size, style = ink(16, Pantry.jade))
-                    library.packs.forEach { pack ->
-                        PantryRule()
-                        PackTitle(pack)
-                        Text(pack.foods.size.toString() + " 道菜", Modifier.padding(bottom = 8.dp),
-                            color = Pantry.hint, fontSize = 15.sp)
-                    }
-                }
-            }
-        }
+        PackPage.ListPacks -> PackManager(state, close, pick, reload, apply)
         is PackPage.Preview -> {
-            val pack = page.review.pack
-            val sample = remember(pack) { PackLibrary(listOf(pack)) }
-            Sheet("导入预览", close, { SheetActions(close, "确认导入") { install(page) } }) {
+            val review = page.review
+            val pack = review.pack
+            var position by rememberSaveable(review) { mutableStateOf<Int?>(0) }
+            val sample = remember(review, position) { review.base.inserting(pack, position ?: 0) }
+            Sheet("导入预览", close, { SheetActions(close, "确认导入") { install(page, position) } }) {
                 PackTitle(pack)
                 PantryRule()
-                val count = pack.foods.size
-                Text(if (count > 0) "新增 " + count + " 道菜 · 不改动菜单" else "只有素材，不新增菜品",
-                    Modifier.padding(vertical = 10.dp), style = ink(17, Pantry.jade))
-                pack.foods.values.forEachIndexed { index, food ->
-                    Row(Modifier.fillMaxWidth().heightIn(min = 58.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        if (index < 3 && food.directory + "preview.webp" in pack.paths) {
-                            val image by produceState<ImageBitmap?>(null, pack, food.id) {
-                                value = withContext(Dispatchers.IO) {
-                                    PackImage.preview(sample, food.id, 180)?.asImageBitmap()
-                                }
-                            }
-                            image?.let {
-                                Image(it, null, Modifier.padding(end = 10.dp).size(54.dp)
-                                    .clip(RoundedCornerShape(8.dp)))
-                            }
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(food.name, style = ink(17, Pantry.ink))
-                            Text(food.id, color = Pantry.hint, fontSize = 14.sp)
-                        }
-                    }
-                    PantryRule()
+                val at = position
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (at == null) "暂不启用" else if (at == 0) "置顶启用" else "第 ${at + 1} 位",
+                        Modifier.weight(1f), style = ink(16, Pantry.jade))
+                    if (at != null) {
+                        if (at > 0) PantryLink("上移", Pantry.jade) { position = at - 1 }
+                        if (at < review.base.packs.size) PantryLink("下移", Pantry.jade) { position = at + 1 }
+                        PantryLink("仅安装") { position = null }
+                    } else PantryLink("启用") { position = 0 }
                 }
+                if (at == null) Hint("不改变当前菜品库。以下为置顶启用时的效果。")
+                else if (at > 0) Hint("排在「" + review.base.packs[at - 1].manifest.name + "」之后")
+                PackContents(sample, pack)
             }
         }
         is PackPage.Failure -> Sheet("未能导入", close, {
             SheetActions(close, "重新选文件", confirm = pick)
         }) { PantryError(page.reason) }
-        is PackPage.Reading, PackPage.Installing -> {
+        is PackPage.Reading, PackPage.Installing, PackPage.Applying -> {
             val reading = page is PackPage.Reading
             Dialog(close, properties = DialogProperties(dismissOnBackPress = reading, dismissOnClickOutside = false)) {
                 Column(Modifier.background(Pantry.paper, RoundedCornerShape(18.dp)).padding(22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         CircularProgressIndicator(Modifier.size(24.dp), color = Pantry.jade, strokeWidth = 3.dp)
-                        Text(if (reading) "正在检查资源包…" else "正在安装…", style = ink(17, Pantry.ink))
+                        val action = if (reading) "检查资源包" else if (page == PackPage.Applying) "应用更改" else "安装"
+                        Text("正在$action…", style = ink(17, Pantry.ink))
                     }
                     if (reading) PantryLink("取消读取", action = close)
                 }
@@ -100,10 +74,84 @@ internal fun PackSheet(
 }
 
 @Composable
-private fun PackTitle(pack: ResourcePack) {
+internal fun PackTitle(pack: ResourcePack) {
     val info = pack.manifest
-    Text(info.name, Modifier.padding(top = 10.dp).semantics { heading() }, style = ink(21, Pantry.ink))
+    Text(info.name, Modifier.padding(top = 8.dp).semantics { heading() }, style = ink(21, Pantry.ink))
     Text(info.id + " · " + info.version, Modifier.padding(vertical = 3.dp), color = Pantry.seal, fontSize = 15.sp)
-    Text("作者：" + info.authors.joinToString("、"), Modifier.padding(bottom = 8.dp),
-        color = Pantry.hint, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    Hint("作者：" + info.authors.joinToString("、"))
+    info.description?.takeIf { it.isNotBlank() }?.let { Hint(it) }
 }
+
+@Composable
+private fun Hint(text: String) {
+    Text(text, Modifier.padding(bottom = 6.dp), color = Pantry.hint, fontSize = 15.sp, lineHeight = 21.sp)
+}
+
+/** 预览和已安装详情共用同一份来源判定，包括被覆盖的文件和暂缺的引用。 */
+@Composable
+internal fun PackContents(library: PackLibrary, pack: ResourcePack) {
+    val active = pack.manifest.id in library.order.enabled
+    val files = remember(library, pack) {
+        pack.paths.filter { it.startsWith("assets/") }.sorted().map { library.trace(pack, it) }
+    }
+    val added = files.count {
+        it.path.endsWith("/food.json") && it.winner === pack && it.replaces.isEmpty() && !it.coversBuiltIn
+    }
+    val overrides = files.count { it.replaces.isNotEmpty() || it.coversBuiltIn }
+    PantryRule()
+    Text(if (active) "新增 $added 道菜 · 覆盖 $overrides 个文件" else "已停用 · 未参与覆盖",
+        Modifier.padding(vertical = 9.dp), style = ink(16, Pantry.jade))
+    for (dep in library.requirements(pack)) {
+        val status = when {
+            dep.current == null -> "缺少此包"
+            !dep.enabled -> "已停用"
+            !dep.met -> "当前 ${dep.current}，版本不足"
+            else -> "已满足"
+        }
+        Text("依赖 ${dep.id} ≥ ${dep.minimum} · $status", Modifier.padding(bottom = 6.dp),
+            color = if (dep.met) Pantry.hint else Pantry.seal, fontSize = 14.sp)
+    }
+
+    var limit by rememberSaveable(pack.manifest.id) { mutableIntStateOf(24) }
+    files.take(limit).forEachIndexed { index, file ->
+        val food = foodIdAt(file.path)?.let { pack.foods[it] }
+        PantryRule()
+        Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (active && index < 3 && file.path.endsWith("/food.json") && food != null) {
+                key(library, food.id) {
+                    val image by produceState<ImageBitmap?>(null) {
+                        value = withContext(Dispatchers.IO) {
+                            PackImage.preview(library, food.id, 180)?.asImageBitmap()
+                        }
+                    }
+                    image?.let {
+                        Image(it, null, Modifier.padding(end = 10.dp).size(52.dp).clip(RoundedCornerShape(8.dp)))
+                    }
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                if (food != null && file.path.endsWith("/food.json")) {
+                    Text(food.name, style = ink(17, Pantry.ink))
+                    Text(food.id, color = Pantry.hint, fontSize = 14.sp)
+                }
+                Text(file.path, Modifier.padding(vertical = 3.dp), color = Pantry.ink, fontSize = 14.sp)
+                val winner = file.winner?.manifest
+                val status = when {
+                    !active -> if (winner == null) "未启用" else "当前来自 " + winner.label
+                    file.waiting != null -> "等待 · " + file.waiting +
+                        (winner?.let { "；当前来自 " + it.label } ?: "")
+                    file.winner !== pack && winner != null -> "被 " + winner.label + " 覆盖"
+                    file.replaces.isNotEmpty() || file.coversBuiltIn -> "覆盖 " +
+                        (file.replaces.map { it.manifest.label } + listOfNotNull("预置菜品".takeIf { file.coversBuiltIn }))
+                            .joinToString("、")
+                    food != null && file.path.endsWith("/food.json") -> "新增餐品"
+                    else -> "提供素材"
+                }
+                Text(status, color = if (file.winner === pack) Pantry.jade else Pantry.seal, fontSize = 15.sp)
+            }
+        }
+    }
+    if (limit < files.size) PantryLink("继续查看 · 还剩 ${files.size - limit} 个文件") { limit += 24 }
+}
+
+internal val PackManifest.label get() = "$name（$id）"
