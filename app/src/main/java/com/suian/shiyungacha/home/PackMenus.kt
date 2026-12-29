@@ -12,7 +12,7 @@ internal fun MenuDish.followPacks(library: PackLibrary): MenuDish {
         else -> name == food.name
     }
     return copy(name = if (follow) food.name else name, packName = food.name.takeIf { follow },
-        packCategories = categoryBaseline ?: food.recommended)
+        packCategories = categoryBaseline ?: food.recommended).rememberSource(library)
 }
 
 internal fun MealMenu.followPacks(library: PackLibrary): MealMenu {
