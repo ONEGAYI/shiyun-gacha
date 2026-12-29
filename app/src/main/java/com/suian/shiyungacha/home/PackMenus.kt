@@ -5,12 +5,14 @@ internal val PackFood.recommended get() = categories.toSet() - UNGROUPED
 
 internal fun MenuDish.followPacks(library: PackLibrary): MenuDish {
     val food = library.foods[foodId] ?: return this
-    // 老菜单没有快照，只有确知是原名才接管。个人名即使恰好与某次更新撞名也不重新接管。
-    val follow = if (packCategories == null)
-        name == food.name || LegacyFoods.menuZipV1.any { it.key == model && it.title == name }
-    else packName == name
+    // 有旧模型键时按当年的名字认原名，不能让恰好同名的新包接管已有的个人名。
+    val follow = when {
+        packCategories != null -> packName == name
+        model != null -> LegacyFoods.menuZipV1.any { it.key == model && it.title == name }
+        else -> name == food.name
+    }
     return copy(name = if (follow) food.name else name, packName = food.name.takeIf { follow },
-        packCategories = packCategories ?: food.recommended)
+        packCategories = categoryBaseline ?: food.recommended)
 }
 
 internal fun MealMenu.followPacks(library: PackLibrary): MealMenu {
@@ -39,7 +41,7 @@ internal data class CategoryChange(
 )
 
 private fun MealMenu.change(dish: MenuDish, after: Set<String>, names: Map<String, String>): CategoryChange? {
-    val before = dish.packCategories ?: return null
+    val before = dish.categoryBaseline ?: return null
     if (before == after) return null
     // 只增减建议发生变化的成员关系，保留自行加入的类别和改过名的类别。
     val current = dish.groups.mapNotNullTo(linkedSetOf()) { names[it] }.ifEmpty { setOf(UNGROUPED) }
@@ -77,3 +79,7 @@ internal fun FamilyLobby.resolveCategory(change: CategoryChange, sync: Boolean):
     val saved = menu.copy(dishes = menu.dishes.map { if (it.id == dish.id) updated else it })
     return copy(menus = menus.map { if (it.id == saved.id) saved else it })
 }
+
+/** 个人名和待选餐以开出时的菜名为准。纯题字包沿用当前库名，不借用下层旧定义的题字。 */
+internal fun PackLibrary.matchesLettering(id: String, title: String, from: ResourcePack): Boolean =
+    foods[id]?.name == title && (from.foods[id]?.name ?: title) == title

@@ -110,7 +110,11 @@ internal class PackLibrary(
     fun provider(path: String) = candidates(path).firstOrNull { waitingFor(it, path) == null }
     fun bytes(path: String): ByteArray? = provider(path)?.bytes(path)
     fun preview(foodId: String) = bytes(foodDirectory(foodId) + "preview.webp")
-    fun lettering(foodId: String) = bytes(foodDirectory(foodId) + "lettering.png")
+    fun lettering(foodId: String, title: String? = foods[foodId]?.name): ByteArray? {
+        val path = foodDirectory(foodId) + "lettering.png"
+        val from = provider(path) ?: return null
+        return if (title != null && matchesLettering(foodId, title, from)) from.bytes(path) else null
+    }
 
     // 一次提交、一次草稿预览各有独立快照。不能在同 ID 的新旧文件之间共用缩略图。
     private val stills = LinkedHashMap<String, TrayPixels>(24, .75f, true)
