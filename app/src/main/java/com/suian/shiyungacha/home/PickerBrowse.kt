@@ -36,6 +36,26 @@ import kotlinx.coroutines.withContext
 
 private const val COLUMN_PREF = "pantry.columns.1"
 
+internal fun PackLibrary.pickerCaption(
+    dish: MenuDish, sameName: Boolean, columns: PickerColumns, tab: PickerTab, filters: Map<String, String>,
+): String {
+    val source = pickerSource(dish, sameName) ?: if (dish.isHandwritten) "手写菜名" else "菜品库"
+    if (sameName || dish.foodId?.let { !defines(it) } == true) return source
+
+    fun label(column: PickerTab): String? {
+        val key = filters[column.id] ?: column.values(dish).first()
+        return if (key == UNGROUPED || key == UNTAGGED) null else column.choices[key]
+    }
+    val group = columns.all.getValue(PickerAxis.GROUP.id)
+    if (tab.id != group.id) label(tab)?.let { return listOfNotNull(label(group), it).joinToString(" · ") }
+    val flavor = label(columns.all.getValue(PickerAxis.FLAVOR.id))
+    val method = label(columns.all.getValue(PickerAxis.METHOD.id))
+    return listOfNotNull(flavor, method).joinToString(" · ").ifEmpty {
+        filters.keys.firstNotNullOfOrNull { id -> if (id == group.id) null else columns.all[id]?.let(::label) }
+            ?: source
+    }
+}
+
 @Composable
 internal fun PickerBrowse(
     stock: List<MenuDish>, images: Map<String, ImageBitmap>, picked: Set<String>,
@@ -62,7 +82,6 @@ internal fun PickerBrowse(
         val used = stock.flatMapTo(mutableSetOf()) { tab.values(it) }
         tab.choices.filterKeys { group || it in used }.toList()
     }
-    val names = columns.all.getValue(PickerAxis.GROUP.id).choices
     val occurrences = remember(stock) { stock.groupingBy { it.name }.eachCount() }
     var inspecting by rememberSaveable { mutableStateOf<String?>(null) }
     inspecting?.let { id ->
@@ -149,17 +168,8 @@ internal fun PickerBrowse(
                         horizontalArrangement = Arrangement.spacedBy(9.dp),
                         verticalArrangement = Arrangement.spacedBy(if (grid) 9.dp else 0.dp)) {
                         items(shelf.shown, key = { it.id }) { dish ->
-                            val info = if (group) {
-                                listOfNotNull(dish.flavors.firstOrNull(), dish.methods.firstOrNull())
-                            } else {
-                                listOfNotNull(names[PickerAxis.GROUP.values(dish).first()],
-                                    tab.choices[filters[axis] ?: tab.values(dish).first()]?.takeUnless { it == UNTAGGED })
-                            }
                             val sameName = occurrences.getValue(dish.name) > 1
-                            val source = library.pickerSource(dish, sameName)
-                            val caption = source ?: info.joinToString(" · ").ifEmpty {
-                                if (dish.isHandwritten) "手写菜名" else "菜品库"
-                            }
+                            val caption = library.pickerCaption(dish, sameName, columns, tab, filters)
                             val inspect = if (dish.foodId == null) null else ({ inspecting = dish.id })
                             PickerItem(dish, caption, images[dish.model], dish.id in picked, grid, inspect) {
                                 toggle(dish)
