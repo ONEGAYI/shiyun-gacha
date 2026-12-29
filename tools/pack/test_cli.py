@@ -40,6 +40,22 @@ class PackTest(unittest.TestCase):
             self.assertEqual("1.0.0", manifest["version"])
             self.assertTrue(manifest["authors"])
 
+    def test_build_has_stable_file_order_and_no_wall_clock_metadata(self):
+        self.cli("init", self.src)
+        for key in ("zongzi", "bao"):
+            extra = self.src / FOOD.replace("noodles", key)
+            extra.parent.mkdir()
+            extra.write_text('{"name":"点心"}', encoding="utf-8")
+        self.cli("build", self.src, "-o", self.pack)
+        with zipfile.ZipFile(self.pack) as z:
+            self.assertEqual([FOOD.replace("noodles", key) for key in ("bao", "noodles", "zongzi")],
+                             [p for p in z.namelist() if p.endswith("/food.json")])
+            self.assertEqual({(1980, 1, 1, 0, 0, 0)}, {info.date_time for info in z.infolist()})
+            self.assertTrue(all(info.compress_type == zipfile.ZIP_DEFLATED for info in z.infolist()))
+        other = self.pack.with_name("再打一次.sypack")
+        self.cli("build", self.src, "-o", other)
+        self.assertEqual(self.pack.read_bytes(), other.read_bytes())
+
     def test_independent_tag_pack_can_reference_food_from_another_pack(self):
         self.cli("init", self.src)
         (self.src / FOOD).unlink()
