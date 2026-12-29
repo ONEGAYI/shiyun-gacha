@@ -20,8 +20,8 @@ internal class FeastDesk(
 ):FrameLayout(host) {
     private val audio get()=host.audio
     private val table=host.table
-    private val art=FeastArt(context)
-    val trays=TraySurface(context){ reason->
+    private val art=FeastArt(context, table?.library)
+    val trays=TraySurface(context, table?.library){ reason->
         host.runOnUiThread {
             Log.e("Feast19","render error: $reason")
             fail()

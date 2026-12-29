@@ -79,21 +79,24 @@ internal fun MealMenu.stock(
     val remaining = (loose + dishes).associateByTo(linkedMapOf()) { it.id }
     val byFood = remaining.values.filter { it.foodId != null }.associateBy { it.foodId }
     val used = remaining.keys.toMutableSet()
+    val models = catalog.associateBy { LegacyFoods.foodId(it.key) }
     val added = library.foods.values.map { food ->
         val original = byFood[food.id]
         if (original != null) remaining.remove(original.id)!!
         else {
             // 本地编号独立；手写菜、旧文件里的单品即使恰好占用了它也绝不能被认领。
-            var local = "p:" + food.id
+            val model = models[food.id]?.key
+            var local = model ?: ("p:" + food.id)
             while (!used.add(local)) local = "p:" + local
             val groups = categories.filter { it.id != UNGROUPED && it.name in food.categories }
-            MenuDish(local, food.name, groups = groups.mapTo(linkedSetOf()) { it.id }, foodId = food.id)
+            MenuDish(local, food.name, model, groups = groups.mapTo(linkedSetOf()) { it.id }, foodId = food.id)
         }
     }
     val foods = catalog.associateBy { it.key }
     val shelf = (assortment.keys + foods.keys).mapNotNull { key ->
         val food = foods[key] ?: return@mapNotNull null
         val item = catalogDish(food, categories)
+        if (item.foodId in library.foods) return@mapNotNull null
         remaining.remove(byFood[item.foodId]?.id ?: item.id) ?: item
     }
     return remaining.values.reversed() + added + shelf
