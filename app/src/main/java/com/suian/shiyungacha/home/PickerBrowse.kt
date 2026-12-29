@@ -269,7 +269,14 @@ private fun FoodOrigin(
         Text("餐品来源", Modifier.padding(top = 16.dp).semantics { heading() }, style = ink(17, Pantry.ink))
         Text(id, Modifier.padding(vertical = 6.dp), color = Pantry.seal, fontSize = 15.sp)
         if (!library.defines(id)) {
-            Text("缺少餐品，暂用菜名签。补齐后会自动恢复。", color = Pantry.ink, fontSize = 16.sp)
+            Text("缺少餐品，暂用菜名签。在「设置 → 资源包」补齐并启用后会自动恢复。", color = Pantry.ink, fontSize = 16.sp)
+            dish.reference?.let { last ->
+                last.source?.let { PackAddress(it, showName = true) }
+                if (last.tags.isNotEmpty()) {
+                    val tags = last.tags.joinToString("、", limit = 8, truncated = "…") { "${it.facetName} · ${it.name}" }
+                    Text("上次的标签：$tags", color = Pantry.hint, fontSize = 15.sp)
+                }
+            }
         } else if (library.source(id) == null) {
             Text("预置菜品", style = ink(16, Pantry.jade))
         }

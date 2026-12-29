@@ -150,7 +150,7 @@ private fun FamilyMarket(
     // 文档选择器返回时编辑页可能已被系统重建，回调始终使用最新菜单。
     val catalog = home.room?.catalog.orEmpty()
     val packs = home.room?.packs?.let { rememberPackTransfer(home, it) }
-    val transfer = rememberMenuTransfer(catalog, { home.path.previewImport(it) }) { menu ->
+    val transfer = rememberMenuTransfer(catalog, packs, { home.path.previewImport(it) }) { menu ->
         home.importMenu(menu).also { saved ->
             if (saved) move(MarketScroll(menu.meal.ordinal))
         }

@@ -62,7 +62,9 @@ internal fun PantryEditor(
         PantryRoof(menu, draft.hasInput, actions.back, { drawer = Drawer.MENUS }, hand)
         Box(Modifier.weight(1f)) {
             PickerBrowse(stock, images, picked, menu.categories, filters, { filters = it },
-                { drawer = Drawer.CATEGORIES }) { actions.change(draft.toggleDish(it)) }
+                { drawer = Drawer.CATEGORIES }) { dish ->
+                actions.change(draft.toggleDish(dish.rememberSource(library)))
+            }
         }
         PantryFoot(picked.size, draft.plan.counts.values.sum().coerceAtLeast(1), adding,
             { drawer = Drawer.CHOSEN }, actions.plan, save)

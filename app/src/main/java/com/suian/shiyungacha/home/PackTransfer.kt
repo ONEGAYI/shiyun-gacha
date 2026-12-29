@@ -43,6 +43,8 @@ internal class PackTransferState : ViewModel() {
         private set
     var notice by mutableStateOf<String?>(null)
         private set
+    var fromMenu = false
+        private set
 
     suspend fun load(store: PackStore) {
         if (library != null) return
@@ -57,8 +59,10 @@ internal class PackTransferState : ViewModel() {
         }
     }
 
-    fun show() {
-        if (page == null) page = PackPage.ListPacks
+    fun show(fromMenu: Boolean = false) {
+        if (page != null) return
+        this.fromMenu = fromMenu
+        page = PackPage.ListPacks
     }
 
     fun arrange(next: PackOrder) {
@@ -151,7 +155,7 @@ internal class PackTransferState : ViewModel() {
             page = if (position == null || shown.review.pack.foods.isEmpty()) {
                 notice = if (position == null) "已安装，暂未启用" else "资源包已启用"
                 PackPage.ListPacks
-            } else PackPage.Installed
+            } else if (fromMenu) null else PackPage.Installed
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
