@@ -4,11 +4,23 @@
 
 | 入口 | 做什么 | 公开发布 |
 | --- | --- | --- |
-| PR 到 main 或推送 main | 日常 CI：检查发行工具、官方包、家庭版和兼容性，不组装完整 APK | 否 |
+| PR 到 main 或推送 main | 日常 CI：编译家庭版，检查逻辑、资源包格式、发行工具和各变体的任务依赖。只改指定说明文档时只查版本、链接和示例 | 否 |
 | 本机 `local.py v1.2.3` | 用本地标签完整构建，检查并暂存未签名 APK 和发布材料 | 否 |
 | 本机 `local.py v1.2.3 --publish --keystore …` | 核对远端，构建、签名、验签，再上传并回读 | 是 |
 | Actions → **CI** → Run workflow | 用托管机 CPU 完整构建，不签名 | 否 |
 | 手动对版本标签运行 **Release** | 本机不可用时，改在云端完整构建、签名、发布 | 是 |
+
+## 日常检查与完整验收
+
+[日常 CI](adr/0014-code-check.md) 不安装制片用系统包、不下载 Blender、不烘焙三餐。只缓存 Gradle 和 pip 依赖。仅当[差异判断](../tools/ci/scope.py)确认所有改动都是允许的说明文档时，才跳过 Android；历史缺失、混合改动仍跑代码检查。
+
+在本机复现日常 Android 检查（Windows 用 `gradlew.bat`）：
+
+```sh
+./gradlew -PshiyunDistribution=true -PshiyunCodeOnly :app:testProbeUnitTest
+```
+
+这个入口直接用两张首页原画编译资源 ID，输出在 `app/build/code-check/`，不能组装 APK。需要真实模型、摄影表或资源包的 JUnit 测试标记为 `BakedAssets`，仅此入口排除。修改制片、模型或打包流程后，用下方本机预演或手动完整 CI 检查实包、全部单测、Lint 和未签名 APK。普通构建和发版不加这个开关。
 
 ## 维护者首次准备
 
