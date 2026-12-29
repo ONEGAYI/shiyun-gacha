@@ -1,0 +1,95 @@
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  # 各标签串行；后到的版本在前一轮完成后再拉主线和全部标签校验顺序。
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.event.created && !github.event.deleted
+    uses: ./.github/workflows/ci.yml
+    with:
+      release_tag: ${{ github.ref_name }}
+
+  sign:
+    name: 正式签名与证书校验
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: android-release
+    permissions:
+      contents: read
+    outputs:
+      delivery: ${{ steps.send.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: tools/release/sign_android.py
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          artifact-ids: ${{ needs.check.outputs.candidate }}
+          merge-multiple: true
+          path: candidate
+      - name: 不在签名环境运行项目构建
+        env:
+          TAG: ${{ github.ref_name }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: python3 -I tools/release/sign_android.py candidate/family-unsigned.apk "signed/shiyun-$TAG.apk"
+      - name: 仅交接验签后的 APK、官方包、开发者套件与发布说明
+        run: cp candidate/shiyun-base-*.sypack candidate/shiyun-pack-kit-*.zip candidate/notes.md signed/
+      - id: send
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: signed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: signed/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  publish:
+    name: 发布完整 GitHub Release
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          artifact-ids: ${{ needs.sign.outputs.delivery }}
+          merge-multiple: true
+          path: signed
+      - name: 核对标签没有移动，附件齐全后才公开
+        working-directory: signed
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" == "$GITHUB_SHA" ]]
+          shopt -s nullglob
+          bases=(shiyun-base-*.sypack)
+          [[ ${#bases[@]} == 1 ]]
+          assets=("shiyun-$TAG.apk" "${bases[0]}" "shiyun-pack-kit-$TAG.zip")
+          for file in notes.md "${assets[@]}"; do test -s "$file"; done
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "食运降临 $TAG" --notes-file notes.md "${assets[@]}"

@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        required: true
+    outputs:
+      candidate:
+        value: ${{ jobs.build.outputs.candidate }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: 家庭版与官方资源包
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    outputs:
+      candidate: ${{ steps.upload.outputs.artifact-id }}
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      FULL_BUILD: ${{ inputs.release_tag != '' || github.event_name == 'workflow_dispatch' }}
+      SHIYUN_RENDER_DEVICE: CPU
+      SHIYUN_CALLIGRAPHY: /usr/share/fonts/truetype/arphic/ukai.ttc
+      MAGICK: /usr/bin/convert
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: 先检查版本、变更记录与发版来源
+        run: python tools/release/distribution.py check --tag "$RELEASE_TAG"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: 检查 Android SDK，只补齐缺少的组件
+        id: android-sdk
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=()
+          [[ -f "$ANDROID_HOME/platforms/android-36/android.jar" ]] || missing+=('platforms;android-36')
+          [[ -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" ]] || missing+=('build-tools;35.0.0')
+          [[ -x "$ANDROID_HOME/build-tools/36.0.0/aapt" && -x "$ANDROID_HOME/build-tools/36.0.0/zipalign" && -f "$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" ]] || missing+=('build-tools;36.0.0')
+          if (( ${#missing[@]} )); then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "${missing[@]}"
+          fi
+      - name: 准备美术工具
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-arphic-ukai imagemagick ffmpeg g++ libxkbcommon0 libxi6 libxrender1 libxxf86vm1 libxfixes3 libgl1 libegl1
+          test -r "$SHIYUN_CALLIGRAPHY"
+          python -m pip install -r tools/art/requirements.txt PyYAML==6.0.3
+          echo "SHIYUN_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://download.blender.org/release/Blender5.3/blender-5.3.1-linux-x64.tar.xz -o blender.tar.xz
+          echo '32949925325bb85ee4273ea4c05841aa7abad81c5549c1543409f6824bc182fe  blender.tar.xz' | sha256sum -c -
+          mkdir blender
+          tar -xJf blender.tar.xz --strip-components=1 -C blender
+          ./blender/blender --version
+          echo "$RUNNER_TEMP/blender" >> "$GITHUB_PATH"
+      - name: 发行工具、开发者套件与 CPU 烘焙契约
+        run: python -m unittest discover -s tools/release -p 'test_*.py' -v
+      - name: 编译正式家庭版代码，先生成实际食器和基础包
+        run: |
+          ./gradlew --no-daemon --max-workers=2 -PshiyunDistribution=true :app:prepareBasePack
+          python tools/pack/egg_patterns.py build/patterns
+      - name: 实包、红曲覆盖、旧菜单和 Android 变体
+        env:
+          SHIYUN_BASE_PACK: ${{ github.workspace }}/app/build/packs/base.sypack
+          SHIYUN_EGG_PATTERN: ${{ github.workspace }}/build/patterns/shiyun-red.sypack
+          SHIYUN_BAKED: ${{ github.workspace }}/app/build/generated
+        run: |
+          python -m unittest discover -s tools/pack -p 'test_*.py' -v
+          ./gradlew --no-daemon --max-workers=2 -PshiyunDistribution=true :app:testProbeUnitTest
+          python tools/test_family_build.py -v
+      - name: 全量烘焙三餐、Lint 和未签名安装包
+        if: env.FULL_BUILD == 'true'
+        run: |
+          ./gradlew --no-daemon --max-workers=2 -PshiyunDistribution=true :app:lintProbe :app:assembleProbe
+          python tools/release/distribution.py stage --tag "$RELEASE_TAG"
+      - name: 只给同一次发版的签名任务交接
+        if: env.RELEASE_TAG != ''
+        id: upload
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/distribution/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

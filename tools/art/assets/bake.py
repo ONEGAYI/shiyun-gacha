@@ -2,9 +2,13 @@
 from math import pi, sin, cos
 import os
 from pathlib import Path
+import sys
 
 import bpy
 from mathutils import Matrix, Vector
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from tools.art.render_device import cpu_requested, set_cpu
 
 BUILD = Path(__file__).resolve().parents[3] / 'app/build'
 CACHE = Path(os.environ.get('SHIYUN_WORK', BUILD / 'tmp/shiyun/bamboo')) / 'assets'
@@ -24,7 +28,10 @@ scene.collection.objects.link(camera)
 scene.camera = camera
 camera.data.type = 'ORTHO'
 scene.render.engine = 'CYCLES'
-scene.cycles.device = 'CPU'
+if cpu_requested():
+    set_cpu(scene)
+else:
+    scene.cycles.device = 'CPU'
 scene.cycles.samples = 12
 scene.cycles.max_bounces = 3
 scene.cycles.use_denoising = True

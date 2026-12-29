@@ -2,7 +2,15 @@
 
 给家人用的手机抽签器。先把平时吃得到的菜放进自己的奖池，再点「今天吃什么」，让一道普通的菜享受五星登场的待遇。
 
-## 一次安装，从三餐选到食记 · 家庭版 0.9.0
+[下载正式版](https://github.com/ONEGAYI/shiyun-gacha/releases) · [更新日志](CHANGELOG.md) · [制作自己的资源包](docs/pack-developer.md) · [维护者发版](docs/releasing.md)
+
+## 手机上装哪一个文件
+
+发布页每个正式版本提供三份附件。只想选一餐，装 `shiyun-vX.Y.Z.apk` 就够了，里面已有「食运家常」。另列的 `shiyun-base-<包版本>.sypack` 用于单独更新或恢复官方菜品，在「设置 → 资源包 → 导入」里选它，不要解压。想制作自己的菜，在电脑上解压 `shiyun-pack-kit-vX.Y.Z.zip`，打开其中的 `README.md`。
+
+桌面上的「食运降临·正式」（`com.suian.shiyungacha`）与本机试演版「食运降临」（`.probe`）可以并存。原有试演数据仍在原应用里。需要一套旧菜单时，在试演版[导出菜单 ZIP](#把一套菜单发给家人)，再到正式版导入；食记和待选餐不会随之迁移。发布页无法访问时，可由可信的人转交原文件，安装后可离线使用。
+
+## 在本机体验家庭试演版
 
 双击 [build.cmd](build.cmd) 后，把 `app/build/outputs/apk/probe/app-probe.apk` 传到 Android 手机安装「食运降临」。已缓存构建依赖时可在工程根目录运行 `.\build.cmd --offline`。手机不需要代理、登录或联网。菜单、照片签面、待选餐和食记都留在本机。
 
@@ -163,7 +171,7 @@ Windows 下在项目根目录双击 **build.cmd**，或在终端执行：
 
 它会重建所需的模型、纹理、动作、混音与着色器，运行家庭版单元测试，再生成 `app/build/outputs/apk/probe/app-probe.apk`。日志在 `build/logs/one-click.log`，末行是退出码。构建失败时不要取用旧 APK。不会自动连接或安装到手机。测试包为 Android 9 起、arm64-v8a / x86_64、OpenGL ES 3；包名 `com.suian.shiyungacha.probe`，使用本机测试签名，`debuggable=false`。
 
-**首次准备**：需要 JDK 17、Android SDK 36（含 Build Tools 36，设置 `JAVA_HOME`、`ANDROID_HOME`）、Python 3.13、Blender 5.3.1（烘焙晚餐空景需 OptiX）、带 OpenMP 的 g++（C++17）、支持 WebP 的 ImageMagick 7，以及带 `libvorbis` 编码器和 `alimiter` 滤镜的 FFmpeg（用 8.0.1 验证）。用 `python -m pip install -r tools/art/requirements.txt` 在你的开发环境准备 Python 包。命令默认从 PATH 查找；`SHIYUN_PYTHON`、`BLENDER`、`CXX`、`MAGICK`、`FFMPEG` 可分别指定可执行文件的完整路径。脚本不安装软件，也不改系统配置。
+**首次准备**：需要 JDK 17、Android SDK 36（含 Build Tools 36，设置 `JAVA_HOME`、`ANDROID_HOME`）、Python 3.13、Blender 5.3.1（默认用 OptiX 烘焙晚餐空景；没有显卡时可设 `SHIYUN_RENDER_DEVICE=CPU`）、带 OpenMP 的 g++（C++17）、支持 WebP 的 ImageMagick 7，以及带 `libvorbis` 编码器和 `alimiter` 滤镜的 FFmpeg（用 8.0.1 验证）。用 `python -m pip install -r tools/art/requirements.txt` 在你的开发环境准备 Python 包。题字默认使用 Windows 楷体，其他系统可用 `SHIYUN_CALLIGRAPHY` 指定中文字体的绝对路径。命令默认从 PATH 查找；`SHIYUN_PYTHON`、`BLENDER`、`CXX`、`MAGICK`、`FFMPEG` 可分别指定可执行文件的完整路径。脚本不安装软件，也不改系统配置。
 
 首次构建需能访问 Gradle 分发源、Google Maven 和 Maven Central。依赖已缓存时用 `.\build.cmd --offline`，无需外接旧工程、视频或生图服务。也可以直接用 Gradle Wrapper：
 

@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <application android:name=".FamilyApplication" android:label="食运降临"
+    <application android:name=".FamilyApplication" android:label="${familyTitle}"
         tools:replace="android:label">
         <activity android:name=".FeastActivity" android:exported="false"
             android:screenOrientation="portrait"/>
