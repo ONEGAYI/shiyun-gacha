@@ -64,13 +64,14 @@ internal object PackArchive {
     }
 
     // 顺序解压不使用目录里的偏移，但上桌时按路径随机读取会用。逐项核对所指本地头的文件名。
-    private fun checkOffsets(file: File, start: Long, size: Int, count: Int) {
+    private fun checkOffsets(file: File, start: Long, size: Int, count: Int, checkActive: () -> Unit) {
         val central = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN)
         val local = ByteBuffer.allocate(30).order(ByteOrder.LITTLE_ENDIAN)
         RandomAccessFile(file, "r").use { input ->
             input.seek(start)
             input.readFully(central.array())
             repeat(count) {
+                checkActive()
                 val pos = central.position()
                 require(central.getInt(pos) == 0x02014b50)
                 fun length(offset: Int) = central.getShort(pos + offset).toInt() and 0xffff
@@ -91,7 +92,7 @@ internal object PackArchive {
     }
 
     // 先约束目录体积再交给 ZipFile；仅单卷 ZIP32，无归档注释。
-    private fun entries(file: File): MutableMap<String, ZipEntry> {
+    private fun entries(file: File, checkActive: () -> Unit): MutableMap<String, ZipEntry> {
         val length = file.length()
         if (length > MAX_BYTES) throw PackError("资源包不能超过 128 MiB，请拆分后导入")
         if (length < 22) throw PackError(BAD_ZIP)
@@ -107,20 +108,28 @@ internal object PackArchive {
         val size = end.int
         val start = end.int.toLong()
         require(size in 1..count * 1024 && start + size + 22 == length && end.short.toInt() == 0)
-        checkOffsets(file, start, size, count)
+        checkOffsets(file, start, size, count, checkActive)
+        checkActive()
         return ZipFile(file).use { zip ->
-            val entries = zip.entries().asSequence().associateByTo(linkedMapOf()) { it.name }
+            val entries = zip.entries().asSequence().associateByTo(linkedMapOf()) {
+                checkActive()
+                it.name
+            }
             if (entries.size != count || zip.size() != count) throw PackError("ZIP 目录有重复路径或数量不符")
             if (MANIFEST !in entries) throw PackError("根目录缺少 manifest.json，请选资源包而不是菜单")
             entries
         }
     }
 
+    fun read(file: File, verifyImage: (String, ByteArray) -> Unit = PackImage::verify): ResourcePack =
+        read(file, verifyImage) {}
+
     /** 对照本地头、中央目录和实际解压长度，逐项验 CRC，只持有当前文件的字节。 */
-    fun read(file: File, verifyImage: (String, ByteArray) -> Unit = PackImage::verify): ResourcePack {
+    fun read(file: File, verifyImage: (String, ByteArray) -> Unit, checkActive: () -> Unit): ResourcePack {
         var path = "ZIP"
         try {
-            val remaining = entries(file)
+            checkActive()
+            val remaining = entries(file, checkActive)
             val files = remaining.filterValues { !it.isDirectory }.mapValues { it.value.size to it.value.crc }
             val foods = linkedMapOf<String, PackFood>()
             val labels = linkedMapOf<String, PackLabelFile>()
@@ -131,6 +140,7 @@ internal object PackArchive {
             ZipInputStream(file.inputStream().buffered()).use { zip ->
                 val stream = DataInputStream(zip)
                 while (true) {
+                    checkActive()
                     val local = zip.nextEntry ?: break
                     path = local.name
                     val entry = remaining.remove(path) ?: throw PackError("重复路径或目录不符，请重新打包")
@@ -140,7 +150,12 @@ internal object PackArchive {
                     total += entry.size
                     if (total > MAX_BYTES) throw PackError("解压后超过 128 MiB，请拆分资源包")
                     val data = ByteArray(entry.size.toInt())
-                    stream.readFully(data)
+                    val chunk = 64 * 1024
+                    for (offset in data.indices step chunk) {
+                        checkActive()
+                        stream.readFully(data, offset, minOf(chunk, data.size - offset))
+                    }
+                    checkActive()
                     require(stream.read() == -1 && local.size == entry.size && local.crc == entry.crc &&
                         local.compressedSize == entry.compressedSize && local.method == entry.method)
                     when {
@@ -148,6 +163,7 @@ internal object PackArchive {
                         path == "LICENSE" -> data.decodeToString(throwOnInvalidSequence = true)
                         path.endsWith(".tray") -> {
                             val mesh = TrayGLMesh.read(data)
+                            checkActive()
                             mesh.verifyGeometry()
                             if (mesh.textureOffset < data.size) {
                                 // 解码器可能读到最后一行像素就成功；另核对 PNG 签名与完整的空 IEND 块。
@@ -156,6 +172,7 @@ internal object PackArchive {
                                     png.getLong(mesh.textureOffset) != 0x89504e470d0a1a0aUL.toLong() ||
                                     png.getInt(data.size - 12) != 0 || png.getLong(data.size - 8) != 0x49454e44ae426082L)
                                     throw PackError("内嵌 PNG 不完整，请重新导出")
+                                checkActive()
                                 verifyImage("$path/atlas.png", data.copyOfRange(mesh.textureOffset, data.size))
                             }
                             slots[path] = mesh.slots

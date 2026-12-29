@@ -59,19 +59,24 @@ internal fun PackSheet(
         }) { PantryError(page.reason) }
         is PackPage.Reading, PackPage.Installing, PackPage.Applying -> {
             val reading = page is PackPage.Reading
-            Dialog(close, properties = DialogProperties(dismissOnBackPress = reading, dismissOnClickOutside = false)) {
-                Column(Modifier.background(Pantry.paper, RoundedCornerShape(18.dp)).padding(22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        CircularProgressIndicator(Modifier.size(24.dp), color = Pantry.jade, strokeWidth = 3.dp)
-                        val action = if (reading) "检查资源包" else if (page == PackPage.Applying) "应用更改" else "安装"
-                        Text("正在$action…", style = ink(17, Pantry.ink))
-                    }
-                    if (reading) PantryLink("取消读取", action = close)
-                }
-            }
+            val action = if (reading) "检查资源包" else if (page == PackPage.Applying) "应用更改" else "安装"
+            PackProgress(action, if (reading) "取消读取" else null, close)
         }
         else -> Unit
+    }
+}
+
+@Composable
+internal fun PackProgress(action: String, cancel: String?, close: () -> Unit) {
+    Dialog(close, properties = DialogProperties(dismissOnBackPress = cancel != null, dismissOnClickOutside = false)) {
+        Column(Modifier.background(Pantry.paper, RoundedCornerShape(18.dp)).padding(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CircularProgressIndicator(Modifier.size(24.dp), color = Pantry.jade, strokeWidth = 3.dp)
+                Text("正在$action…", style = ink(17, Pantry.ink))
+            }
+            if (cancel != null) PantryLink(cancel, action = close)
+        }
     }
 }
 
