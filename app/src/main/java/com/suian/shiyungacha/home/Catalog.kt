@@ -3,19 +3,32 @@ package com.suian.shiyungacha
 internal const val UNGROUPED = "未分类"
 internal const val UNTAGGED = "未标注"
 
-internal enum class PickerAxis(val label: String, private vararg val tags: String) {
-    GROUP("类别"),
-    FLAVOR("口味", "咸鲜", "香甜", "清淡", "辛辣", "浓香"),
-    METHOD("做法", "蒸制", "水煮", "煎烙", "烘烤", "拌制", "油炸", "烧制"),
-    INGREDIENT("食材", "面粉", "米谷", "蛋奶", "肉类", "水产", "豆类", "蔬果");
+internal interface PickerField {
+    val id: String
+    val sortKeys: Collection<String>
+    fun values(dish: MenuDish): Set<String>
+}
+
+internal enum class PickerAxis(override val id: String, val label: String, vararg tags: Pair<String, String>) : PickerField {
+    GROUP("menu.category", "类别"),
+    FLAVOR("shiyun:facet/flavor", "口味", "savory" to "咸鲜", "sweet" to "香甜", "light" to "清淡",
+        "spicy" to "辛辣", "rich" to "浓香"),
+    METHOD("shiyun:facet/method", "做法", "steamed" to "蒸制", "boiled" to "水煮", "pan_fried" to "煎烙",
+        "baked" to "烘烤", "mixed" to "拌制", "fried" to "油炸", "braised" to "烧制"),
+    INGREDIENT("shiyun:facet/ingredient", "食材", "wheat" to "面粉", "grains" to "米谷", "egg_milk" to "蛋奶",
+        "meat" to "肉类", "seafood" to "水产", "beans" to "豆类", "produce" to "蔬果");
+
+    // 菜单旧字段保存固定中文值。只用完整轴和标签 ID 对接，不拿显示名反查。
+    val legacy = tags.associate { (key, value) -> "shiyun:tag/$key" to value }
+    override val sortKeys get() = options(emptyList()).keys
 
     val emptyTag get() = if (this == GROUP) UNGROUPED else UNTAGGED
 
     fun options(categories: List<MenuCategory>) =
         if (this == GROUP) categories.associate { it.id to it.name } + (UNGROUPED to UNGROUPED)
-        else (tags.toList() + UNTAGGED).associateWith { it }
+        else (legacy.values + UNTAGGED).associateWith { it }
 
-    fun values(dish: MenuDish) = when (this) {
+    override fun values(dish: MenuDish) = when (this) {
         GROUP -> dish.groups
         FLAVOR -> dish.flavors
         METHOD -> dish.methods
@@ -99,23 +112,27 @@ internal fun MealMenu.stock(
         if (item.foodId in library.foods) return@mapNotNull null
         remaining.remove(byFood[item.foodId]?.id ?: item.id) ?: item
     }
-    return remaining.values.reversed() + added + shelf
+    val candidates = (added + shelf).map { item ->
+        if (item.foodId in byFood) item else library.labels.suggest(item)
+    }
+    return remaining.values.reversed() + candidates
 }
 
-/** 左栏计数只套用另外三轴，切到同轴另一个标签不会被前一次的选择锁死。 */
-internal class PickerShelf(items: List<MenuDish>, axis: PickerAxis, filters: Map<PickerAxis, String>) {
+/** 左栏计数只套用其他轴，切到同轴另一个标签不会被前一次的选择锁死。 */
+internal class PickerShelf(items: List<MenuDish>, axis: PickerField, filters: Map<out PickerField, String>) {
+    private val selected = filters[axis]
     private val candidates = items.filter { dish ->
         filters.all { (other, tag) -> other == axis || tag in other.values(dish) }
     }
-    private val counts = candidates.flatMap { axis.values(it) }.groupingBy { it }.eachCount()
+    private val counts = candidates.asSequence().flatMap { axis.values(it) }.groupingBy { it }.eachCount()
     fun count(tag: String?) = if (tag == null) candidates.size else counts[tag] ?: 0
 
     val shown: List<MenuDish> = when {
-        axis in filters -> candidates.filter { filters.getValue(axis) in axis.values(it) }
-        axis == PickerAxis.GROUP -> candidates
+        selected != null -> candidates.filter { selected in axis.values(it) }
+        axis.id == PickerAxis.GROUP.id -> candidates
         else -> {
-            val order = axis.options(emptyList()).keys.toList()
-            candidates.sortedBy { order.indexOf(axis.values(it).first()) }
+            val order = axis.sortKeys.withIndex().associate { it.value to it.index }
+            candidates.sortedBy { order[axis.values(it).first()] ?: -1 }
         }
     }
 }

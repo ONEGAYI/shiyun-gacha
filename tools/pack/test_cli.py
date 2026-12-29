@@ -40,6 +40,23 @@ class PackTest(unittest.TestCase):
             self.assertEqual("1.0.0", manifest["version"])
             self.assertTrue(manifest["authors"])
 
+    def test_independent_tag_pack_can_reference_food_from_another_pack(self):
+        self.cli("init", self.src)
+        (self.src / FOOD).unlink()
+        assets = {
+            "facet/cuisine": {"name": "菜系"},
+            "tag/cantonese": {"name": "粤菜", "facet": "china:facet/cuisine"},
+            "bindings/dim_sum": {"china:tag/cantonese": ["shiyun:food/har_gow"]},
+        }
+        for key, fields in assets.items():
+            file = self.src / f"assets/china/{key}.json"
+            file.parent.mkdir(parents=True)
+            file.write_text(json.dumps(fields), encoding="utf-8")
+        self.cli("build", self.src, "-o", self.pack)
+        self.cli("validate", self.pack)
+        with zipfile.ZipFile(self.pack) as z:
+            self.assertEqual(set(z.namelist()), {"manifest.json", *(f"assets/china/{key}.json" for key in assets)})
+
     def test_bad_sources_never_replace_a_previously_built_pack(self):
         self.cli("init", self.src)
         self.pack.write_bytes(b"previous")
@@ -51,6 +68,12 @@ class PackTest(unittest.TestCase):
             (FOOD, '{"name":"面","chance":5}', "chance"),
             (FOOD, '{"name":"\\u200b"}', "name"),
             (FOOD, '{"name":"面","tags":["辣"]}', "tags"),
+            ("assets/c/facet/x.json", '{"name":"菜系","p":1}', "未知"),
+            ("assets/c/tag/x.json", '{"name":"粤菜","facet":"菜系"}', "facet"),
+            ("assets/c/tag/x.json", '{"name":"粤菜","facet":"c:tag/x"}', "facet"),
+            ("assets/c/bindings/x.json", '{"粤菜":[]}', "标签 ID"),
+            ("assets/c/bindings/x.json", '{"c:tag/x":["c:tag/y"]}', "餐品 ID"),
+            ("assets/c/bindings/x.json", '{"c:tag/x":"c:food/bean"}', "数组"),
             (FOOD, " " * 65537, "64"),
             ("assets/home/food/NOODLES_2/food.json", "{}", "NOODLES"),
             ("assets/home/food/noodles/preview.webp", "bad", "preview.webp"),

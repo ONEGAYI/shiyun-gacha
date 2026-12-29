@@ -95,12 +95,16 @@ internal fun PackContents(library: PackLibrary, pack: ResourcePack) {
         pack.paths.filter { it.startsWith("assets/") }.sorted().map { library.trace(pack, it) }
     }
     val added = files.count {
-        it.path.endsWith("/food.json") && it.winner === pack && it.replaces.isEmpty() && !it.coversBuiltIn
+        it.path.endsWith("/food.json") && foodIdAt(it.path) != null &&
+            it.winner === pack && it.replaces.isEmpty() && !it.coversBuiltIn
     }
     val overrides = files.count { it.replaces.isNotEmpty() || it.coversBuiltIn }
     PantryRule()
     Text(if (active) "新增 $added 道菜 · 覆盖 $overrides 个文件" else "已停用 · 未参与覆盖",
         Modifier.padding(vertical = 9.dp), style = ink(16, Pantry.jade))
+    if (pack.labelFiles.isNotEmpty()) {
+        Hint("含筛选标签。在菜单顶栏左右滑动，点「分栏」可排序或隐藏。标签不改变抽取份数。")
+    }
     for (dep in library.requirements(pack)) {
         val status = when {
             dep.current == null -> "缺少此包"
@@ -134,6 +138,12 @@ internal fun PackContents(library: PackLibrary, pack: ResourcePack) {
                     Text(food.name, style = ink(17, Pantry.ink))
                     Text(food.id, color = Pantry.hint, fontSize = 14.sp)
                 }
+                when (val label = pack.labelFiles[file.path]) {
+                    is PackFacet -> Text("分栏 · ${label.name}", style = ink(17, Pantry.ink))
+                    is PackTag -> Text("标签 · ${label.name}", style = ink(17, Pantry.ink))
+                    is PackBindings -> Text("关联 · ${label.links.values.sumOf { it.size }} 项", style = ink(17, Pantry.ink))
+                    null -> Unit
+                }
                 Text(file.path, Modifier.padding(vertical = 3.dp), color = Pantry.ink, fontSize = 14.sp)
                 val winner = file.winner?.manifest
                 val status = when {
@@ -145,9 +155,13 @@ internal fun PackContents(library: PackLibrary, pack: ResourcePack) {
                         (file.replaces.map { it.manifest.label } + listOfNotNull("预置菜品".takeIf { file.coversBuiltIn }))
                             .joinToString("、")
                     food != null && file.path.endsWith("/food.json") -> "新增餐品"
+                    file.path in pack.labelFiles -> "提供筛选"
                     else -> "提供素材"
                 }
                 Text(status, color = if (file.winner === pack) Pantry.jade else Pantry.seal, fontSize = 15.sp)
+                if (file.winner === pack) library.labels.waiting(file.path)?.let { reason ->
+                    Text(reason, color = Pantry.seal, fontSize = 15.sp)
+                }
             }
         }
     }
