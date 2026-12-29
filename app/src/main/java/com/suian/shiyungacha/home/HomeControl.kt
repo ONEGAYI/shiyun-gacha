@@ -6,6 +6,29 @@ import androidx.compose.runtime.*
 internal class HomeNotice(val label: String, val undo: (() -> Unit)? = null)
 internal enum class ExtraSheet { Settings, Archive }
 
+/** 只暂存这次点击，不预抽、不改待选。返回或旧协程晚到时不能再打开一桌。 */
+internal class MealEntrance(private val packs: PackStore?) {
+    var waiting by mutableStateOf<(() -> Unit)?>(null)
+        private set
+
+    fun start(action: () -> Unit) {
+        if (waiting != null) return
+        if (packs == null || packs.readyForMeal) action()
+        else waiting = action
+    }
+
+    fun cancel(action: () -> Unit) {
+        if (waiting === action) waiting = null
+    }
+
+    suspend fun continueWhenReady(action: () -> Unit) {
+        packs?.snapshot()
+        if (waiting !== action) return
+        waiting = null
+        action()
+    }
+}
+
 /** 入口只负责导航与落盘顺序。抽取、待选快照和食记事务由同一个 DiningRoom 完成。 */
 internal class HomeControl(
     private val context: Context,
@@ -19,8 +42,9 @@ internal class HomeControl(
     val book get() = path.lobby
     var sheet by mutableStateOf<ExtraSheet?>(null)
     var notice by mutableStateOf<HomeNotice?>(null)
-    var busy by mutableStateOf(false)
-        private set
+    val entrance = MealEntrance(room?.packs)
+    private var entered by mutableStateOf(false)
+    val busy get() = entered || entrance.waiting != null
     var revision by mutableIntStateOf(0)
         private set
 
@@ -53,7 +77,7 @@ internal class HomeControl(
     }
 
     fun returned() {
-        busy = false
+        entered = false
         revision++
         val adjustment = room?.takeAdjustment() ?: return
         if (book.menus.any { it.id == adjustment.menuId }) {
@@ -127,8 +151,8 @@ internal class HomeControl(
         if (busy || value.amount < 1 || path.lostGroups.isNotEmpty()) return
         if (path.basket != null) {
             set(path.toEditor())
-        } else if (launch(target, value.combination, value.allowRepeat)) {
-            set(path.closePanel())
+        } else launch(target, value.combination, value.allowRepeat) { opened ->
+            if (opened) set(path.closePanel())
         }
     }
 
@@ -141,9 +165,9 @@ internal class HomeControl(
         }
         val before = path
         if (!set(path.save(), true)) return
-        if (draw && !launch(edit.menu, edit.plan, edit.allowRepeat)) {
+        if (draw) launch(edit.menu, edit.plan, edit.allowRepeat) { opened ->
             // 菜单已写入；停在这张菜单而不是退回旧首页，让用户可以直接重试。
-            path = path.copy(basket = before.basket)
+            if (!opened) path = path.copy(basket = before.basket)
         }
     }
 
@@ -157,21 +181,27 @@ internal class HomeControl(
         }
     }
 
-    private fun launch(menu: MealMenu, plan: Combination, allow: Boolean): Boolean {
-        if (busy) return false
+    private fun launch(menu: MealMenu, plan: Combination, allow: Boolean, done: (Boolean) -> Unit = {}) {
+        if (busy) return
         if (room == null) {
             localDraw(menu, book.quality)
-            return true
+            done(true)
+            return
         }
-        busy = room.serve(context, menu, plan, book.rules, book.quality, allow && book.rules.repeat == RepeatRule.ASK)
-        return busy || error("没能保存新桌，上一桌未变，请重试")
+        entrance.start {
+            entered = room.serve(context, menu, plan, book.rules, book.quality, allow && book.rules.repeat == RepeatRule.ASK)
+            if (!entered) error("没能保存新桌，上一桌未变，请重试")
+            done(entered)
+        }
     }
 
     fun resume(menu: MealMenu? = book.active) {
         if (room == null || busy || menu == null) return
         val usable = if (menu.id in book.archive) menu.copy(dishes = emptyList()) else menu
-        busy = room.resume(context, usable, book.rules, book.quality)
-        if (!busy) { revision++; error("暂时打不开这餐，请重试") }
+        entrance.start {
+            entered = room.resume(context, usable, book.rules, book.quality)
+            if (!entered) { revision++; error("暂时打不开这餐，请重试") }
+        }
     }
 
     fun discard(id: String) {
@@ -186,7 +216,7 @@ internal class HomeControl(
 
     fun journal() {
         if (busy || room == null) return
-        busy = true
+        entered = true
         room.journal(context)
     }
 }

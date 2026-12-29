@@ -48,15 +48,12 @@ internal class PackTransferState : ViewModel() {
 
     suspend fun load(store: PackStore) {
         if (library != null && loadError == null) return
+        val retry = loadError != null
         loadError = null
-        try {
-            val loaded = withContext(Dispatchers.IO) { store.open() }
-            if (loaded === store.published) library = loaded
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            library = store.published
-            loadError = e.packMessage("没能打开资源包，请检查存储空间后重试")
+        val loaded = store.snapshot(retry)
+        if (loaded === store.published) {
+            library = loaded
+            loadError = store.openFailure?.packMessage("没能打开资源包，请检查存储空间后重试")
         }
     }
 
@@ -137,22 +134,33 @@ internal class PackTransferState : ViewModel() {
     private suspend fun previewArchive(store: PackStore, input: () -> InputStream?) {
         read { stage ->
             val stream = input() ?: throw PackError("没有读到文件，请选择本机的 .sypack 文件")
-            stream.use { stage(store.preview(it, compareUpdates = true)) }
+            // 管道可能一直卡在 read。让同一 IO 作用域的子任务负责关流，取消时不必等下一块。
+            val closer = launch(start = CoroutineStart.UNDISPATCHED) {
+                try { awaitCancellation() } finally { stream.close() }
+            }
+            try {
+                stage(store.preview(stream, compareUpdates = true) { ensureActive() })
+            } finally {
+                closer.cancel()
+            }
         }
     }
 
     suspend fun previewPrevious(store: PackStore, id: String) {
         val current = library ?: return
         if (page != PackPage.ListPacks || dirty) return
-        read { stage -> stage(store.previewPrevious(current, id)) }
+        read { stage -> stage(store.previewPrevious(current, id) { ensureActive() }) }
     }
 
-    private suspend fun read(prepare: ((PackReview) -> Unit) -> Unit) {
+    private suspend fun read(prepare: CoroutineScope.((PackReview) -> Unit) -> Unit) {
         val reading = PackPage.Reading(currentCoroutineContext().job)
         page = reading
         var staging: PackReview? = null
         try {
-            withContext(Dispatchers.IO) { prepare { staging = it } }
+            withContext(Dispatchers.IO) {
+                ensureActive()
+                prepare { staging = it }
+            }
             if (page === reading) {
                 page = PackPage.Preview(checkNotNull(staging))
                 staging = null
@@ -204,7 +212,7 @@ internal fun rememberPackTransfer(
     val activity = LocalActivity.current as ComponentActivity
     val resolver = activity.applicationContext.contentResolver
     val state = remember(activity) { ViewModelProvider(activity)[PackTransferState::class.java] }
-    LaunchedEffect(state, store) { state.load(store) }
+    LaunchedEffect(state, store) { if (state.loadError == null) state.load(store) }
     LaunchedEffect(state.loadError) {
         if (state.loadError != null) home.notice = HomeNotice("菜品库未完整载入，可在「设置 → 资源包」重新读取")
     }
