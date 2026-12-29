@@ -44,7 +44,7 @@ internal class DiningTable private constructor(
     init { present() }
 
     private fun present() {
-        state.present(current.seats) { index ->
+        state.present(current.seats, library != null) { index ->
             stamp == null && recipe.alternatives(current, index, true).isNotEmpty()
         }
     }
@@ -110,7 +110,7 @@ internal class DiningTable private constructor(
         val confirmed = stamp ?: return current == ledger.order(menu.id)
         val record = ledger.record(confirmed) ?: return false
         if (record.order != current) return false
-        state.present(record.display()) { false }
+        state.present(record.display(), library != null) { false }
         return true
     }
 }

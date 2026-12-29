@@ -122,6 +122,15 @@ internal class FeastDesk(
         resumeTrack=false
         host.releaseTrack()
     }
+    /** 空景在预读中缺帧：从当前一桌继续入格，不走 open(true) 的整餐重抽。 */
+    fun simpleShow() {
+        if(activeStage==null || host.isFinishing || host.isDestroyed)return
+        val carried=show.elapsed(show.current(now()-started)).toLong().coerceAtLeast(0L)
+        closeStage("error")
+        show=showing(false)
+        started=now()-carried
+        invalidate()
+    }
     fun landed(place:Serving.Place){
         if(contacts.strike(place)) sounds?.play("set",place.seat.x)
     }

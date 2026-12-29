@@ -15,8 +15,10 @@ internal class FamilyApplication : Application(), DiningRoom {
 
     override fun openRecords() { ledger }
 
-    override val catalog get() = FamilyMeals.pickerCatalog
-    override val packs by lazy { PackStore(File(noBackupFilesDir, "packs")) }
+    override val catalog: List<Food> get() = emptyList()
+    override val packs by lazy {
+        PackStore(File(noBackupFilesDir, "packs"), bundled = { assets.open("packs/base.sypack") })
+    }
 
     override fun migrate(old: MenuBook, menus: List<MealMenu>, legacyCount: Int): List<MealMenu> =
         ledger.migrate(old, menus, legacyCount, getSharedPreferences("feast19", MODE_PRIVATE).all)
@@ -32,14 +34,17 @@ internal class FamilyApplication : Application(), DiningRoom {
         context: Context, menu: MealMenu, plan: Combination, rules: TableRules,
         quality: Quality, allowRepeat: Boolean,
     ): Boolean {
-        val ready = DiningTable.serve(ledger, menu, plan, rules, quality, allowRepeat, packs.snapshot()) { adjustment = it }
+        val ready = DiningTable.serve(ledger, menu, plan, rules, quality, allowRepeat,
+            packs.snapshot() ?: PackLibrary()) { adjustment = it }
             ?: return false
         enter(context, ready)
         return true
     }
 
     override fun resume(context: Context, menu: MealMenu, rules: TableRules, quality: Quality): Boolean {
-        val ready = DiningTable.resume(ledger, menu, rules, quality, packs.snapshot()) { adjustment = it } ?: return false
+        val ready = DiningTable.resume(ledger, menu, rules, quality, packs.snapshot() ?: PackLibrary()) {
+            adjustment = it
+        } ?: return false
         enter(context, ready)
         return true
     }

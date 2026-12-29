@@ -34,6 +34,7 @@ internal class PackLibrary(
     val disabled: List<ResourcePack> = emptyList(),
     // 只留私有副本的引用。回退时才读，不参与当前解析或依赖判断。
     val previous: Map<String, File> = emptyMap(),
+    private val preinstalled: List<Food> = emptyList(),
 ) {
     val order = PackOrder(packs.map { it.manifest.id }, disabled.map { it.manifest.id })
     val installed = (packs + disabled).associateBy { it.manifest.id }
@@ -43,7 +44,7 @@ internal class PackLibrary(
 
     fun arranged(order: PackOrder): PackLibrary = PackLibrary(
         order.enabled.map(installed::getValue), order.disabled.map(installed::getValue),
-        previous.filterKeys { it in order.enabled || it in order.disabled }
+        previous.filterKeys { it in order.enabled || it in order.disabled }, preinstalled
     )
 
     fun inserting(pack: ResourcePack, position: Int?): PackLibrary {
@@ -51,10 +52,10 @@ internal class PackLibrary(
         val old = installed[id]
         if (old != null) {
             fun replace(list: List<ResourcePack>) = list.map { if (it.manifest.id == id) pack else it }
-            return PackLibrary(replace(packs), replace(disabled), previous + (id to old.file))
+            return PackLibrary(replace(packs), replace(disabled), previous + (id to old.file), preinstalled)
         }
-        return if (position == null) PackLibrary(packs, listOf(pack) + disabled, previous)
-        else PackLibrary(packs.toMutableList().apply { add(position, pack) }, disabled, previous)
+        return if (position == null) PackLibrary(packs, listOf(pack) + disabled, previous, preinstalled)
+        else PackLibrary(packs.toMutableList().apply { add(position, pack) }, disabled, previous, preinstalled)
     }
 
     private val files = buildMap<String, MutableList<ResourcePack>> {
@@ -68,6 +69,7 @@ internal class PackLibrary(
             if (id !in this) put(id, food)
         }
     }
+    private val builtIn = preinstalled.mapNotNull { LegacyFoods.foodId(it.key) }.toSet()
     val labels = PackLabels(this)
 
     fun candidates(path: String): List<ResourcePack> = files[path].orEmpty()
@@ -151,8 +153,4 @@ internal class PackLibrary(
             winner === pack && path.endsWith("/food.json") && foodIdAt(path) in builtIn)
     }
 
-    companion object {
-        // 在官方目录也迁到包之前，允许给现有模型键只补一份素材，不另注册菜。
-        private val builtIn = LegacyFoods.menuZipV1.mapNotNull { LegacyFoods.foodId(it.key) }.toSet()
-    }
 }

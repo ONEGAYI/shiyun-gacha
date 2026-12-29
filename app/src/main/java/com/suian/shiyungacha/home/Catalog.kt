@@ -86,7 +86,7 @@ internal fun catalogDish(food: Food, categories: List<MenuCategory>): MenuDish {
 }
 
 internal fun MealMenu.stock(
-    catalog: List<Food>, loose: List<MenuDish> = emptyList(), library: PackLibrary = PackLibrary(),
+    catalog: List<Food>, loose: List<MenuDish> = emptyList(), library: PackLibrary = PackLibrary(preinstalled = catalog),
 ): List<MenuDish> {
     // 库内按引用找回已选或暂时取消的原行，不能用目录键替换用户的单品 ID 和编辑内容。
     val remaining = (loose + dishes).associateByTo(linkedMapOf()) { it.id }

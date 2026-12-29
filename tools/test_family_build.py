@@ -38,6 +38,7 @@ gradle.taskGraph.whenReady { graph ->
     def usesDinner = [] as Set
     def usesFoldAudio = [] as Set
     def usesPlates = [] as Set
+    def usesPack = [] as Set
     graph.allTasks.each { task ->
         if (task.path == ':app:prepareSparrow' ||
                 graph.getDependencies(task).any { it in usesSparrow }) usesSparrow.add(task)
@@ -49,6 +50,8 @@ gradle.taskGraph.whenReady { graph ->
                 graph.getDependencies(task).any { it in usesFoldAudio }) usesFoldAudio.add(task)
         if (task.path == ':app:prepareFeastPlates' ||
                 graph.getDependencies(task).any { it in usesPlates }) usesPlates.add(task)
+        if (task.path == ':app:prepareBasePack' ||
+                graph.getDependencies(task).any { it in usesPack }) usesPack.add(task)
     }
     def info = [
         id: variant.applicationId.get(), code: variant.outputs.first().versionCode.get(),
@@ -57,7 +60,7 @@ gradle.taskGraph.whenReady { graph ->
         java: sources.java.srcDirs.collect(path), tests: tests.java.srcDirs.collect(path),
         assets: sources.assets.srcDirs.collect(path), res: sources.res.srcDirs.collect(path),
         tasks: graph.allTasks.findAll { it.project == app }*.name,
-        plateConsumers: usesPlates*.name, sparrowConsumers: usesSparrow*.name,
+        plateConsumers: usesPlates*.name, packConsumers: usesPack*.name, sparrowConsumers: usesSparrow*.name,
         birdSoundConsumers: usesBirdSound*.name, dinnerConsumers: usesDinner*.name, foldAudioConsumers: usesFoldAudio*.name,
     ]
     println 'FAMILY=' + groovy.json.JsonOutput.toJson(info)
@@ -104,6 +107,12 @@ class FamilyBuild(unittest.TestCase):
         self.assertIn("src/animatic/java", model["java"])
         self.assertNotIn("compileAnimaticKotlin", model["tasks"])
         self.assert_feast(model, "Probe")
+        self.assertIn("build/generated/base-pack/assets", model["assets"])
+        self.assertNotIn("testProbeUnitTest", model["packConsumers"])
+        for name in ("mergeProbeAssets", "generateProbeLintVitalReportModel", "lintVitalAnalyzeProbe"):
+            self.assertIn(name, model["packConsumers"])
+        for before in ("prepareFeastPlates", "prepareDinnerBowl", "prepareFeastInk"):
+            self.assertLess(model["tasks"].index(before), model["tasks"].index("prepareBasePack"))
         self.assertIn("build/generated/sparrow/assets", model["assets"])
         self.assertIn("prepareSparrow", model["tasks"])
         self.assertIn("prepareDinnerBowl", model["tasks"])
@@ -132,6 +141,8 @@ class FamilyBuild(unittest.TestCase):
         self.assertEqual("src/feast/AndroidManifest.xml", model["manifest"])
         self.assertNotIn("compileProbeKotlin", model["tasks"])
         self.assert_feast(model, "Animatic")
+        self.assertNotIn("build/generated/base-pack/assets", model["assets"])
+        self.assertFalse(model["packConsumers"])
         self.assertNotIn("prepareSparrow", model["tasks"])
         self.assertNotIn("prepareDinnerBowl", model["tasks"])
         self.assertFalse(model["dinnerConsumers"] or model["birdSoundConsumers"])
@@ -149,6 +160,7 @@ class FamilyBuild(unittest.TestCase):
                 self.assertNotIn("src/feast/java", model["java"])
                 self.assertNotIn("src/feastTest/java", model["tests"])
                 self.assertFalse(any("feast-" in path for path in model["assets"]))
+                self.assertFalse(model["packConsumers"])
                 self.assertFalse(model["dinnerConsumers"] or model["birdSoundConsumers"])
                 self.assertFalse(model["foldAudioConsumers"])
                 self.assertTrue((FEAST | LUNCH).isdisjoint(model["tasks"]))

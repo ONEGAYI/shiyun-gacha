@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "@shiyun/base",
+  "name": "食运家常",
+  "version": "1.0.0",
+  "authors": ["食运制作组"],
+  "description": "从一笼早点到一碗红烧肉饭，21 道家常菜，三餐都能选。",
+  "textureLayouts": {
+    "assets/shiyun/food/egg/textures/plate.png": "plate-v1",
+    "assets/shiyun/food/egg/textures/egg.png": "egg-v1"
+  }
+}
