@@ -147,6 +147,13 @@ private fun FamilyMarket(
     BackHandler(!settled && free) { move(scroll.value.select(current)) }
     var width by remember { mutableIntStateOf(1) }
     val drag = rememberDraggableState { dx -> move(scroll.value.drag(-dx / width, last)) }
+    // 文档选择器返回时编辑页可能已被系统重建，回调始终使用最新菜单。
+    val catalog = home.room?.catalog.orEmpty()
+    val transfer = rememberMenuTransfer(catalog, { home.path.previewImport(it) }) { menu ->
+        home.importMenu(menu).also { saved ->
+            if (saved) move(MarketScroll(menu.meal.ordinal))
+        }
+    }
     val edit = route.basket
     if (edit == null) {
         Box(Modifier.fillMaxSize()
@@ -177,8 +184,8 @@ private fun FamilyMarket(
             PickerActions(home::change, { home.back() }, { home.back(true) }, { home.edit(it) },
                 { home.edit(create = true) }, home::deleteMenu, home::measure, home::save)
         }
-        PantryEditor(edit, home.room?.catalog.orEmpty(), book.here, book.active?.id,
-            book.menus.any { it.id == edit.menu.id }, route.supplying, actions)
+        PantryEditor(edit, catalog, book.here, book.active?.id,
+            book.menus.any { it.id == edit.menu.id }, route.supplying, actions, transfer)
     }
 
     if (route.panel != null && !route.supplying) PortionSheet(home, route.panel)

@@ -120,4 +120,88 @@ class MealPathTest {
         assertEquals(a, useOther.basket!!.plan)
         assertEquals(a.name, useOther.save().lobby.active!!.selected)
     }
+
+    @Test fun incomingCopyKeepsLocalChoicesEditsAndTheOtherMealsIntactAfterRestart() {
+        val edit = home.edit().change(EditBasket(menu.copy(name = "东巷（2）"), more, writing = "没写完"))
+        val interrupted = edit.measure().tune(two)
+        val before = MealPath(MenuCodec.decode(MenuCodec.encode(interrupted.lobby))).edit()
+        val copy = menu.copy(id = "from-file")
+        val preview = before.previewImport(copy)
+        assertEquals("东巷（3）", preview.name)
+        assertEquals(listOf(menu), before.lobby.menus)
+        val received = requireNotNull(before.importCopy(preview))
+        assertNull(received.basket)
+        assertNull(received.panel)
+        val saved = MenuCodec.decode(MenuCodec.encode(received.lobby))
+        assertEquals(listOf(menu, preview), saved.menus)
+        assertEquals(preview, saved.active)
+        assertEquals(more, saved.active!!.defaultCombination)
+        assertEquals(edit.basket, saved.begin(id = menu.id))
+        assertEquals(before.lobby.tuning, saved.tuning)
+        assertEquals(before.lobby.rules, saved.rules)
+        assertNull(received.importCopy(preview))
+    }
+
+    @Test fun importedDinnerKeepsItsMealAndDoesNotUseAnEmptyEditorsProvisionalName() {
+        val dinner = menu.copy(id = "supper", meal = Meal.DINNER)
+        val editing = home.edit()
+        assertEquals(dinner, editing.previewImport(dinner))
+        val received = requireNotNull(editing.importCopy(dinner))
+        assertEquals(Meal.DINNER, received.lobby.meal)
+        assertEquals(dinner, received.lobby.active)
+        assertEquals(menu, received.lobby.copy(meal = Meal.BREAKFAST).active)
+        val empty = MealPath(FamilyLobby()).edit()
+        val unnamed = menu.copy(id = "first-copy", name = "早餐菜单")
+        assertEquals(unnamed, empty.previewImport(unnamed))
+        assertTrue(requireNotNull(empty.importCopy(unnamed)).lobby.drafts.isEmpty())
+    }
+
+    @Test fun importNeverOverwritesAStoredIdOrNameOrTakesOverAnAdjustment() {
+        val newId = menu.copy(id = "not-yet-saved")
+        val draft = EditBasket(newId.copy(name = "南门"), more)
+        val editing = home.copy(lobby = home.lobby.edit(draft))
+        assertNull(editing.importCopy(menu.copy(name = "不同名字")))
+        assertNull(editing.importCopy(newId.copy(name = "冲突草稿")))
+        assertNull(editing.importCopy(menu.copy(id = "another-id")))
+        val clean = newId.copy(id = "new", name = "新的一套")
+        assertNull(editing.measure().supply().importCopy(clean))
+    }
+
+    @Test fun copySuffixFitsTheFileLimitWithoutSplittingAnEmoji() {
+        val longName = "面".repeat(4092) + "🍜好吃"
+        val current = menu.copy(name = longName)
+        val again = MealPath(FamilyLobby().save(current)).previewImport(current.copy(id = "new"))
+        assertEquals("面".repeat(4092) + "（2）", again.name)
+    }
+
+    @Test fun selectingAPresetAtHomeCannotRestoreItsNameToADraftThatRemovedIt() {
+        val left = home.edit().measure().removePreset("赶车").closePanel().back()
+        val book = left.lobby.pickPreset(null).pickPreset("赶车")
+        assertEquals("赶车", book.active!!.selected)
+        assertNull(book.begin().menu.selected)
+        val stale = book.begin().let { it.copy(menu = it.menu.copy(selected = "赶车")) }
+        val restored = MenuCodec.decode(MenuCodec.encode(book.edit(stale)))
+        assertNull(restored.begin().menu.selected)
+        MenuArchive.write(java.io.ByteArrayOutputStream(), restored.begin().menu, emptyList()) { error("无照片") }
+    }
+
+    @Test fun savedRecipeThatNeedsADeletedCategoryCannotUndoDraftMigration() {
+        val without = requireNotNull(home.edit().basket!!.removeCategory("饮品",
+            mapOf(CURRENT_PLAN to null, 0 to null)))
+        val updated = Combination("饮品单", mapOf("饮品" to 1))
+        val saved = menu.copy(presets = listOf(more, updated), selected = updated.name)
+        val book = home.lobby.edit(without).updatePresets(saved)
+        assertEquals(saved, book.active)
+        assertEquals(without, book.begin())
+        val migrated = without.menu.presets.single()
+        val stale = without.copy(menu = without.menu.copy(
+            presets = listOf(migrated, updated), selected = updated.name), plan = updated)
+        val restored = MenuCodec.decode(MenuCodec.encode(book.edit(stale)))
+        assertEquals(saved, restored.active)
+        val repaired = restored.begin()
+        assertEquals(listOf(migrated), repaired.menu.presets)
+        assertNull(repaired.menu.selected)
+        assertFalse("饮品" in repaired.plan.counts)
+        MenuArchive.write(java.io.ByteArrayOutputStream(), repaired.menu, emptyList()) { error("无照片") }
+    }
 }

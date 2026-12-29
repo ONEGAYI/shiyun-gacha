@@ -123,7 +123,7 @@ internal object MenuCodec {
             drafts = value.rows("drafts") { obj ->
                 EditBasket(menu(obj.getJSONObject("menu")), plan(obj.getJSONObject("plan")),
                     obj.getBoolean("allow"), obj.getString("writing"), obj.text("editing"),
-                    obj.getJSONObject("fields").fields())
+                    obj.getJSONObject("fields").fields()).restorePresets()
             }.associateBy { it.menu.id },
             tuning = value.rows("tuning") { obj ->
                 obj.getString("key") to PortionEdit(obj.getBoolean("single"), obj.integerMap("counts"),

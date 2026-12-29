@@ -71,6 +71,15 @@ internal class HomeControl(
         set(if (discard) path.cancel() else path.back(), durable = discard)
     }
 
+    fun importMenu(menu: MealMenu): Boolean {
+        if (busy) return false
+        val next = path.importCopy(menu) ?: return false
+        if (!set(next, durable = true)) return false
+        sheet = null
+        notice = HomeNotice("已导入${menu.meal.title}菜单 · ${menu.dishes.size} 道")
+        return true
+    }
+
     fun deleteMenu() {
         val before = book
         val target = path.basket?.menu ?: return

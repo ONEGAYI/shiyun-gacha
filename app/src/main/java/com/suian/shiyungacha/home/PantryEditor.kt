@@ -38,7 +38,7 @@ private enum class Drawer { MENUS, CHOSEN, WRITE, CATEGORIES, RENAME }
 @Composable
 internal fun PantryEditor(
     draft: EditBasket, catalog: List<Food>, menus: List<MealMenu>, selectedId: String?,
-    saved: Boolean, adding: Boolean, actions: PickerActions,
+    saved: Boolean, adding: Boolean, actions: PickerActions, transfer: MenuTransfer,
 ) = key(draft.menu.id) {
     val menu = draft.menu
     val images = rememberModelPreviews(catalog)
@@ -65,7 +65,7 @@ internal fun PantryEditor(
             { drawer = Drawer.CHOSEN }, actions.plan, save)
     }
     when (drawer) {
-        Drawer.MENUS -> MenuEditorList(menu, menus, selectedId, saved, adding, actions, close,
+        Drawer.MENUS -> MenuEditorList(menu, menus, selectedId, saved, adding, actions, transfer, close,
             rename = { drawer = Drawer.RENAME }, categories = { drawer = Drawer.CATEGORIES })
         Drawer.RENAME -> MenuEditorName("菜单名称", menu.name, { drawer = Drawer.MENUS }) { input ->
             val next = menu.renameMenu(input, menus)
