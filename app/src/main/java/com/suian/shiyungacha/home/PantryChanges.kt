@@ -12,6 +12,7 @@ private const val UNFINISHED = "pantry.unfinished"
 private fun MenuDish.pack() = JSONObject().apply {
     put("name", name)
     put("model", model)
+    put("foodId", foodId)
     put("photo", photo)
     put("groups", JSONArray(groups))
     put("flavors", JSONArray(flavors))
@@ -25,9 +26,10 @@ private fun unpack(id: String, data: String): MenuDish {
         val values = row.getJSONArray(key)
         return (0 until values.length()).mapTo(linkedSetOf()) { values.getString(it) }
     }
-    return MenuDish(id, row.getString("name"), row.optString("model").ifEmpty { null },
+    val model = row.optString("model").ifEmpty { null }
+    return MenuDish(id, row.getString("name"), model,
         tags("groups"), tags("flavors"), tags("methods"), tags("ingredients"),
-        row.optString("photo").ifEmpty { null })
+        row.optString("photo").ifEmpty { null }, row.optString("foodId").ifEmpty { LegacyFoods.foodId(model) })
 }
 
 internal fun EditBasket.looseDishes() = fields.filterKeys { it.startsWith(LOOSE) }

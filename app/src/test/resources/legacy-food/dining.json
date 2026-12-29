@@ -1,0 +1,23 @@
+{
+  "version": 1, "migrated": true,
+  "pending": [{
+    "menu": "home", "pool": "茶楼", "meal": "BREAKFAST", "preset": "三笼", "token": "pending",
+    "seats": [
+      {"group":"主食","category":"主食","dish":"shaomai","name":"糯米烧卖","model":"shaomai"},
+      {"group":"点心","category":"茶点","dish":"photo","name":"糯米烧卖","photo":"40000000-0000-4000-8000-000000000001.jpg"},
+      {"group":"点心","category":"茶点","dish":"pen","name":"糯米烧卖"}
+    ]
+  }],
+  "meals": [{
+    "stamp": 1798502400000, "removed": false,
+    "order": {
+      "menu":"home","pool":"茶楼","meal":"BREAKFAST","preset":"双份","token":"confirmed",
+      "seats": [
+        {"group":"主食","category":"主食","dish":"shaomai","name":"糯米烧卖","model":"shaomai"},
+        {"group":"主食","category":"主食","dish":"shaomai","name":"糯米烧卖","model":"shaomai"}
+      ]
+    },
+    "correction": [{"category":"主食","name":"糯米烧卖","quantity":3}],
+    "draft": [{"category":"茶点","name":"糯米","quantity":4}]
+  }]
+}

@@ -35,6 +35,8 @@ internal object MenuArchive {
     private const val MANIFEST = "menu.json"
     private const val FORMAT = "shiyun-menu"
     private const val VERSION = 1
+    // 保留读写入口的目录参数，但 v1 的编号、模型和名称只能按当年的 21 项校验。
+    private val foods = LegacyFoods.menuZipV1.associateBy { it.key }
 
     private fun photoKey(index: Int) = "photos/$index.jpg"
 
@@ -54,7 +56,7 @@ internal object MenuArchive {
         }
     }
 
-    private fun validate(menu: MealMenu, catalog: List<Food>) {
+    private fun validate(menu: MealMenu) {
         val utf8 = Charsets.UTF_8.newEncoder()
         fun name(value: String, limit: Int = 1024) {
             ensure(value.length <= limit, "菜单里有过长的名称")
@@ -74,7 +76,6 @@ internal object MenuArchive {
             ensure(categories.add(category.id) && labels.add(category.name), "菜单里有重复的分类")
             ensure((category.id == UNGROUPED) == (category.name == UNGROUPED), "未分类的设置有误")
         }
-        val foods = catalog.associateBy { it.key }
         val ids = mutableSetOf<String>()
         for (dish in menu.dishes) {
             name(dish.id, 128)
@@ -85,10 +86,11 @@ internal object MenuArchive {
                 ensure(tags.size <= 16, "单道菜的标签过多")
                 tags.forEach { name(it, 128) }
             }
+            ensure(dish.foodId == LegacyFoods.foodId(dish.model), "旧版菜单文件无法保存这道菜的餐品引用")
             val food = foods[dish.id]
             if (dish.model != null || food != null) {
                 ensure(food != null && dish.model == food.key && dish.name == food.title && dish.photo == null,
-                    "菜单里的预置菜与本机菜品库不符")
+                    "菜单里的预置菜与旧版菜品库不符")
             }
         }
         val plans = mutableSetOf<String>()
@@ -104,7 +106,7 @@ internal object MenuArchive {
     }
 
     fun write(output: OutputStream, menu: MealMenu, catalog: List<Food>, photo: (String) -> ByteArray) {
-        validate(menu, catalog)
+        validate(menu)
         val names = linkedMapOf<String, String>()
         val portable = menu.copy(id = "menu", dishes = menu.dishes.mapIndexed { index, dish ->
             dish.copy(
@@ -113,7 +115,7 @@ internal object MenuArchive {
             )
         })
         val manifest = JSONObject().put("format", FORMAT).put("version", VERSION)
-            .put("menu", MenuCodec.menu(portable))
+            .put("menu", MenuCodec.menu(portable, legacyZip = true))
         ZipOutputStream(output).use { zip ->
             val budget = Budget()
             fun entry(name: String, bytes: ByteArray) {
@@ -214,7 +216,7 @@ internal object MenuArchive {
             ensure(root.opt("version") == VERSION, "这个版本的菜单文件暂不支持")
             val data = root.getJSONObject("menu")
             val menu = MenuCodec.menu(data)
-            ensure(same(data, MenuCodec.menu(menu)))
+            ensure(same(data, MenuCodec.menu(menu, legacyZip = true)))
             return menu
         }
     }
@@ -269,7 +271,7 @@ internal object MenuArchive {
     fun read(file: File, catalog: List<Food>): MenuParcel = try {
         val photos = unpack(file)
         val menu = Manifest(photos.remove(MANIFEST)!!).menu()
-        validate(menu, catalog)
+        validate(menu)
         ensure(menu.dishes.mapNotNull { it.photo }.toSet() == photos.keys, "菜单和照片签面对不上")
         val copy = menu.copy(id = UUID.randomUUID().toString(), dishes = menu.dishes.map { dish ->
             if (dish.model == null) dish.copy(id = UUID.randomUUID().toString()) else dish

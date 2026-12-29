@@ -35,7 +35,7 @@ class MenuArchiveTest {
         }
 
     private fun manifest(menu: MealMenu = empty) = JSONObject()
-        .put("format", "shiyun-menu").put("version", 1).put("menu", MenuCodec.menu(menu))
+        .put("format", "shiyun-menu").put("version", 1).put("menu", MenuCodec.menu(menu, legacyZip = true))
 
     private fun pack(json: String, vararg attachments: Pair<String, ByteArray>) =
         zip("menu.json" to json.encodeToByteArray(), *attachments)
@@ -65,6 +65,7 @@ class MenuArchiveTest {
             val text = zip.getInputStream(zip.getEntry("menu.json")).bufferedReader().use { it.readText() }
             assertFalse(text.contains(card))
             assertFalse(text.contains("tea_egg"))
+            assertFalse(text.contains("foodId"))
             assertFalse(text.contains(chosen.id))
             assertFalse(text.contains(hand.id))
             val manifest = JSONObject(text)
@@ -83,6 +84,30 @@ class MenuArchiveTest {
         val ids = listOf(menu, again).flatMap { listOf(it.id) + it.dishes.drop(1).map(MenuDish::id) }
         assertEquals(6, ids.map(UUID::fromString).distinct().size)
         assertEquals(card, chosen.dishes[1].photo)
+    }
+
+    @Test fun v1UsesOnlyTheFrozenTwentyOneKeysAndNeverConvertsSameNamedHandwriting() {
+        val rice = MenuDish("braise", "红烧肉饭", "braise")
+        val handwritten = MenuDish("hand-1", "红烧肉饭")
+        val source = empty.copy(dishes = listOf(rice, handwritten))
+        val json = manifest(source)
+        val original = pack(json.toString())
+        for (available in listOf(emptyList(), listOf(Food("braise", "其他菜"), Food("another", "红烧肉饭")))) {
+            val imported = MenuArchive.read(original, available).menu
+            assertEquals(rice, imported.dishes.first())
+            assertEquals("shiyun:food/braise", imported.dishes.first().foodId)
+            assertTrue(imported.dishes.last().isHandwritten)
+        }
+        val row = json.getJSONObject("menu").getJSONArray("dishes").getJSONObject(0)
+        row.put("foodId", "shiyun:food/braise")
+        reject(pack(json.toString()))
+        row.remove("foodId")
+        row.put("model", "tea_egg")
+        reject(pack(json.toString()))
+        // v1 不能表示的引用不得被悄悄改成手写菜。
+        assertThrows(MenuFileError::class.java) {
+            export(empty.copy(dishes = listOf(handwritten.copy(foodId = "home:food/rice"))))
+        }
     }
 
     @Test fun onlyMenusWithValidNamesIdentitiesAndReferencesCanTravelEitherWay() {

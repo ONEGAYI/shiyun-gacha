@@ -14,7 +14,11 @@ internal data class MenuDish(
     val methods: Set<String> = emptySet(),
     val ingredients: Set<String> = emptySet(),
     val photo: String? = null,
-)
+    // id 与菜单共同标识单品；foodId 只引用库餐品，不取代本地 ID 或菜名快照。
+    val foodId: String? = LegacyFoods.foodId(model),
+) {
+    val isHandwritten get() = foodId == null && model == null
+}
 
 /** 空 counts 表示从整套菜单任选一份；分类搭配只保存份数大于零的分类 ID。 */
 internal data class Combination(
@@ -77,7 +81,6 @@ internal data class Adjustment(val menuId: String, val plan: Combination)
 /** 家庭版开席服务。审片包保持独立入口，不依赖家庭数据。 */
 internal interface DiningRoom {
     val catalog: List<Food>
-    val legacyCatalog: List<Food> get() = catalog
     fun openRecords()
     fun migrate(old: MenuBook, menus: List<MealMenu>, legacyCount: Int): List<MealMenu>
     fun shortage(menu: MealMenu, plan: Combination, rules: TableRules, allowRepeat: Boolean): Shortage?

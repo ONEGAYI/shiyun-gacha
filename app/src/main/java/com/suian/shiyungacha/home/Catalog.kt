@@ -73,15 +73,16 @@ internal fun catalogDish(food: Food, categories: List<MenuCategory>): MenuDish {
 }
 
 internal fun MealMenu.stock(catalog: List<Food>, loose: List<MenuDish> = emptyList()): List<MenuDish> {
-    val byId = (loose + dishes).associateBy { it.id }
+    // 库内按引用找回已选或暂时取消的原行，不能用目录键替换用户的单品 ID 和编辑内容。
+    val remaining = (loose + dishes).associateByTo(linkedMapOf()) { it.id }
+    val byFood = remaining.values.filter { it.foodId != null }.associateBy { it.foodId }
     val foods = catalog.associateBy { it.key }
-    return buildList {
-        addAll(byId.values.filterNot { it.id in foods }.asReversed())
-        for (key in assortment.keys + foods.keys) {
-            val food = foods[key] ?: continue
-            add(byId[key] ?: catalogDish(food, categories))
-        }
+    val shelf = (assortment.keys + foods.keys).mapNotNull { key ->
+        val food = foods[key] ?: return@mapNotNull null
+        val item = catalogDish(food, categories)
+        remaining.remove(byFood[item.foodId]?.id ?: item.id) ?: item
     }
+    return remaining.values.reversed() + shelf
 }
 
 /** 左栏计数只套用另外三轴，切到同轴另一个标签不会被前一次的选择锁死。 */

@@ -29,10 +29,11 @@ internal object MenuCodec {
     private fun JSONObject.fields(): Map<String, String> =
         keys().asSequence().associateWith { getString(it) }
 
-    private fun dish(d: MenuDish) = JSONObject().apply {
+    private fun dish(d: MenuDish, legacyZip: Boolean) = JSONObject().apply {
         put("id", d.id)
         put("name", d.name)
         put("model", d.model)
+        if (!legacyZip) put("foodId", d.foodId)
         put("categories", JSONArray(d.groups))
         put("flavors", JSONArray(d.flavors))
         put("methods", JSONArray(d.methods))
@@ -40,10 +41,14 @@ internal object MenuCodec {
         put("photo", d.photo)
     }
 
-    private fun dish(o: JSONObject) = MenuDish(
-        o.getString("id"), o.getString("name"), o.text("model"), o.strings("categories"),
-        o.strings("flavors"), o.strings("methods"), o.strings("ingredients"), o.text("photo")
-    )
+    private fun dish(o: JSONObject): MenuDish {
+        val model = o.text("model")
+        return MenuDish(
+            o.getString("id"), o.getString("name"), model, o.strings("categories"),
+            o.strings("flavors"), o.strings("methods"), o.strings("ingredients"), o.text("photo"),
+            o.text("foodId") ?: LegacyFoods.foodId(model)
+        )
+    }
 
     fun plan(value: Combination) = JSONObject().apply {
         put("name", value.name)
@@ -52,14 +57,14 @@ internal object MenuCodec {
 
     fun plan(value: JSONObject) = Combination(value.getString("name"), value.integerMap("counts"))
 
-    fun menu(value: MealMenu) = JSONObject().apply {
+    fun menu(value: MealMenu, legacyZip: Boolean = false) = JSONObject().apply {
         put("id", value.id)
         put("meal", value.meal.name)
         put("name", value.name)
         put("categories", JSONArray(value.categories.map { category ->
             JSONObject().put("id", category.id).put("name", category.name)
         }))
-        put("dishes", JSONArray(value.dishes.map { dish(it) }))
+        put("dishes", JSONArray(value.dishes.map { dish(it, legacyZip) }))
         put("plans", JSONArray(value.presets.map { plan(it) }))
         put("selected", value.selected)
     }
@@ -160,7 +165,7 @@ internal class HomeStore(context: Context, private val dining: DiningRoom?) {
         val source = prefs.getString("menu.v1", null)
         val unknown = prefs.getStringSet("family.unreviewed", null)?.mapNotNull { it.toIntOrNull() }?.toSet()
         val legacy = if (prefs.contains("family.legacyCount")) prefs.getInt("family.legacyCount", 0) else null
-        val next = migratedLobby(source, LocalTime.now().hour, dining?.legacyCatalog.orEmpty(), unknown, legacy) {
+        val next = migratedLobby(source, LocalTime.now().hour, LegacyFoods.menuV1, unknown, legacy) {
             book, menus, total -> dining?.migrate(book, menus, total) ?: menus
         }
         if (!write(next, true)) throw IOException("菜单升级尚未写入")

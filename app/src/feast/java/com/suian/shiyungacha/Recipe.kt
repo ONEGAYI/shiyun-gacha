@@ -64,7 +64,7 @@ internal class Recipe(
     private fun seat(id: String, group: String?): OrderSeat {
         val dish = dishes.getValue(id)
         val category = group ?: categories.keys.firstOrNull { it in dish.groups } ?: "未分类"
-        return OrderSeat(group, categories[category] ?: "未分类", id, dish.name, dish.model, dish.photo)
+        return OrderSeat(group, categories[category] ?: "未分类", id, dish.name, dish.model, dish.photo, dish.foodId)
     }
 
     private fun rank(ids: List<String>, recent: Set<String>, random: Random) =

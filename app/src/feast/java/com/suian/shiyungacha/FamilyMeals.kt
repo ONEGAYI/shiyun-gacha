@@ -12,30 +12,8 @@ internal data class FeastMenu(
 )
 
 internal object FamilyMeals {
-    val catalog = listOf(
-        Food("shaomai","糯米烧卖"),
-        Food("huajuan","葱香花卷"),
-        Food("har_gow","水晶虾饺"),
-        Food("lava_bun","奶黄流沙包"),
-        Food("soy_cruller","豆浆油条"),
-        Food("scallion_pie","葱油饼"),
-        Food("jianbing","煎饼果子"),
-        Food("roujiamo","肉夹馍"),
-        Food("hot_noodles","热干面"),
-        Food("wontons","鲜肉小馄饨"),
-        Food("congee","皮蛋瘦肉粥"),
-        Food("hulatang","胡辣汤"),
-        Food("rice_roll","粢饭团"),
-        Food("sandwich","鸡蛋三明治"),
-        Food("corn_yam","玉米红薯"),
-        Food("yogurt","鲜果燕麦酸奶杯"),
-        Food("buns","鲜肉包"),
-        Food("custard","水蒸蛋"),
-        Food("tea_egg","茶叶蛋"),
-        Food("soy_milk","豆浆")
-    )
-    // 旧 menu.v1 的预置名单及独立审片保持原样，新模型只进入可手选的货架。
-    val pickerCatalog = catalog + Food("braise", "红烧肉饭")
+    val catalog = LegacyFoods.menuV1
+    val pickerCatalog = LegacyFoods.menuZipV1
     private val groups=listOf(
         FoodGroup("主食",listOf("congee","hulatang","buns","shaomai","huajuan","scallion_pie","jianbing",
             "roujiamo","hot_noodles","wontons","rice_roll","sandwich","soy_cruller")),
