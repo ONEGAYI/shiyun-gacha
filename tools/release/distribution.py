@@ -1,0 +1,131 @@
+"""在没有签名凭据的环境里核对版本和家庭包，准备独立附件。"""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[2]
+BUILD = ROOT / "app/build"
+OUT = ROOT / "build/distribution"
+VERSION = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
+APP_ID = "com.suian.shiyungacha"
+
+
+def read_version(source):
+    values = {}
+    for row in source.splitlines():
+        if not row.strip() or row.startswith("#"):
+            continue
+        key, sep, value = row.partition("=")
+        if not sep or key not in {"versionCode", "versionName"} or key in values:
+            raise ValueError("app/version.properties 只应各有一个 versionCode 和 versionName")
+        values[key] = value
+    name, code = values.get("versionName", ""), values.get("versionCode", "")
+    if not re.fullmatch(VERSION, name):
+        raise ValueError("versionName 应为 X.Y.Z")
+    if not re.fullmatch(r"[1-9][0-9]*", code) or int(code) > 2_100_000_000:
+        raise ValueError("Android versionCode 无效")
+    return name, int(code)
+
+
+def check_tag(root, tag, version, code):
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=root, text=True, encoding="utf-8").strip()
+
+    if not re.fullmatch("v" + VERSION, tag) or tag != "v" + version:
+        raise ValueError(f"标签必须与应用版本 v{version} 一致")
+    if git("rev-parse", "refs/tags/" + tag + "^{commit}") != git("rev-parse", "HEAD"):
+        raise ValueError("标签不在本次构建的提交上")
+    if subprocess.run(["git", "merge-base", "--is-ancestor", "HEAD", "origin/main"], cwd=root).returncode:
+        raise ValueError("正式版本必须来自 origin/main")
+    # 标签可以补在旧提交上，因此须看整个远端主线，而不只是候选提交的祖先。
+    for name in git("tag", "--merged", "origin/main", "--list", "v*.*.*").splitlines():
+        if not re.fullmatch("v" + VERSION, name) or name == tag:
+            continue
+        if tuple(map(int, name[1:].split("."))) >= tuple(map(int, version.split("."))):
+            raise ValueError(f"版本必须高于已发布的 {name}")
+        _, previous = read_version(git("show", f"refs/tags/{name}:app/version.properties"))
+        if code <= previous:
+            raise ValueError(f"versionCode 须大于 {name} 的 {previous}")
+
+
+def check_badging(badging, version, code):
+    package = re.search(r"^package: (.*)$", badging, re.M)
+    fields = dict(re.findall(r"(\w+)='([^']*)'", package[1])) if package else {}
+    if (fields.get("name") != APP_ID or fields.get("versionCode") != str(code)
+            or fields.get("versionName") != version or "application-debuggable" in badging):
+        raise ValueError("不是当前版本的正式家庭 APK，不能发布")
+
+
+def check_embedded(apk, pack):
+    with ZipFile(pack) as base:
+        metadata = json.loads(base.read("manifest.json"))
+    if metadata.get("id") != "@shiyun/base" or not re.fullmatch(VERSION, metadata["version"]):
+        raise ValueError("官方包身份或版本不符")
+    with ZipFile(apk) as app:
+        key = "assets/packs/base.sypack"
+        if app.namelist().count(key) != 1 or app.read(key) != pack.read_bytes():
+            raise ValueError("独立基础包必须与 APK 中的基础包完全相同")
+    return metadata["version"]
+
+
+def run(*args):
+    subprocess.run([sys.executable, "-B", *args], cwd=ROOT, check=True)
+
+
+def stage(version, code, tag):
+    apk = BUILD / "outputs/apk/probe/app-probe-unsigned.apk"
+    base = BUILD / "packs/base.sypack"
+    sdk = Path(os.environ["ANDROID_HOME"]) / "build-tools/36.0.0"
+    subprocess.run([sdk / "zipalign", "-c", "-P", "16", "4", apk], check=True)
+    check_badging(subprocess.check_output([sdk / "aapt", "dump", "badging", apk],
+                                         encoding="utf-8", errors="replace"), version, code)
+    run("tools/pack/cli.py", "validate", base)
+    pack_version = check_embedded(apk, base)
+    OUT.mkdir(parents=True, exist_ok=False)
+    catalog = f"shiyun-base-{pack_version}.sypack"
+    kit = f"shiyun-pack-kit-v{version}.zip"
+    run("tools/release/creator_kit.py", "--output", OUT / kit)
+    shutil.copyfile(base, OUT / catalog)
+    shutil.copyfile(apk, OUT / "family-unsigned.apk")
+    if tag:
+        notes = OUT / "notes.md"
+        run("tools/release/notes.py", "extract", "--tag", tag, "--output", notes)
+        repo = os.environ["GITHUB_REPOSITORY"]
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+            raise ValueError("仓库名无效")
+        with notes.open("a", encoding="utf-8", newline="\n") as stream:
+            print("\n\n### 下载与安装\n", file=stream)
+            print(f"- **手机安装**：`shiyun-{tag}.apk`，自带食运家常。新菜单由你选菜，断网也能抽。", file=stream)
+            print(f"- **官方资源包**：`{catalog}`，单独更新或恢复时才需要。点「设置 → 资源包 → 导入」，无需解压。", file=stream)
+            print(f"- **制作自己的包**：解压 `{kit}`，从 README.md 开始。"
+                  f"[在线开发指南](https://github.com/{repo}/blob/{tag}/docs/pack-developer.md)", file=stream)
+            print("\n> 正式版与 .probe 试演版可以并存。可通过菜单 ZIP 转入所选菜品与搭配，"
+                  "食记和待选餐不会自动迁移。", file=stream)
+    print(f"{APP_ID} {version} ({code}) · {catalog} · {kit}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=["check", "stage"])
+    parser.add_argument("--tag", default="")
+    args = parser.parse_args()
+    version, code = read_version((ROOT / "app/version.properties").read_text(encoding="utf-8"))
+    if args.tag:
+        check_tag(ROOT, args.tag, version, code)
+    if args.command == "check":
+        run("tools/release/notes.py", "check")
+        if args.tag:
+            run("tools/release/notes.py", "extract", "--tag", args.tag,
+                "--output", ROOT / "build/changelog-preview.md")
+    else:
+        stage(version, code, args.tag)
+
+
+if __name__ == "__main__":
+    main()

@@ -120,12 +120,20 @@ class PackTest(unittest.TestCase):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", UserWarning)
             for name, detail in [("manifest.json", "重复"), ("../bad.json", "../bad.json"),
-                                 ("menu.json", "menu.json"), ("a\\b", "a/b")]:
+                                 ("menu.json", "menu.json"), ("a/b", "a/b")]:
                 with self.subTest(name=name):
                     with zipfile.ZipFile(self.pack, "w") as z:
                         z.writestr("manifest.json", manifest)
                         z.writestr(name, b"x")
                     self.assertIn(detail, self.cli("validate", self.pack, ok=False))
+        # Windows 的 writestr 会把反斜杠改成 /。直接在本地头与中央目录中写入同一原始名称。
+        with zipfile.ZipFile(self.pack, "w") as z:
+            z.writestr("manifest.json", manifest)
+            z.writestr("dir/file", b"x")
+        archive = self.pack.read_bytes()
+        self.assertEqual(2, archive.count(b"dir/file"))
+        self.pack.write_bytes(archive.replace(b"dir/file", b"dir\\file"))
+        self.assertIn("dir\\file", self.cli("validate", self.pack, ok=False))
         with zipfile.ZipFile(self.pack, "w") as z:
             z.writestr("manifest.json", manifest)
         archive = self.pack.read_bytes()

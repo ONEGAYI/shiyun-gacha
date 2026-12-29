@@ -66,8 +66,9 @@ def part = { String name, List sourceFiles, Map commands, Closure recipe ->
 
 def scene = new File(sources, 'scene/scene.blend')
 def flight = new File(sources, 'scene/flight.json')
-part('bakeScene', [scene, flight, scripts('assets'), scripts('players'), scripts('lane'),
-                   scripts('optics')], [python:python, blender:blender]) { run, stage, work ->
+part('bakeScene', [scene, flight, new File(tools, 'render_device.py'), scripts('assets'),
+                   scripts('players'), scripts('lane'), scripts('optics')],
+     [python:python, blender:blender, renderDevice:tool('SHIYUN_RENDER_DEVICE', '')]) { run, stage, work ->
     def shoot = { String path, List extra = [] ->
         run(blender, '-b', '--factory-startup', '-noaudio', '--disable-autoexec', scene,
             '--python-exit-code', '1', '-t', '4', '-P', new File(tools, path), *extra)

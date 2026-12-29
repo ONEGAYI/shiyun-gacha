@@ -6,7 +6,11 @@
 
 ## 重建
 
-在独立工作树根目录执行。按[工程说明](../../README.md#在电脑上一键构建)准备 Python 和 Pillow、Blender 5.3.1 及可用的 OptiX 设备。命令默认查找 PATH 中的 Python 和 Blender，可用 `SHIYUN_PYTHON`、`BLENDER` 指定。Gradle 依赖已缓存时：
+在独立工作树根目录执行。按[工程说明](../../README.md#在电脑上一键构建)准备 Python 和 Pillow、Blender 5.3.1。命令默认查找 PATH 中的 Python 和 Blender，可用 `SHIYUN_PYTHON`、`BLENDER` 指定。
+
+默认用 OptiX。没有显卡时，先在 PowerShell 执行 `$env:SHIYUN_RENDER_DEVICE='CPU'`，或在 Bash 执行 `export SHIYUN_RENDER_DEVICE=CPU`。渲染、OpenImageDenoise 降噪和烛光合成都在 CPU 上完成；保留 540 × 960、32 采样、运动模糊和 JPEG 质量 92。设备切换会重烘空景，像素可能有差异。
+
+Gradle 依赖已缓存时：
 
 ~~~powershell
 .\gradlew.bat --offline :app:prepareDinner :app:prepareFoldAudio :app:prepareDinnerBowl
