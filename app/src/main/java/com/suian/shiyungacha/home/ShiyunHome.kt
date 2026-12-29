@@ -156,7 +156,7 @@ private fun FamilyMarket(
             home.measure()
         }
     }
-    val transfer = rememberMenuTransfer(catalog, { home.path.previewImport(it) }) { menu ->
+    val transfer = rememberMenuTransfer(catalog, packs, { home.path.previewImport(it) }) { menu ->
         home.importMenu(menu).also { saved ->
             if (saved) move(MarketScroll(menu.meal.ordinal))
         }

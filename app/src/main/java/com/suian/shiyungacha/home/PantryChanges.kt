@@ -16,6 +16,7 @@ private fun MenuDish.pack() = JSONObject().apply {
     put("packName", packName)
     packCategories?.let { put("packCategories", JSONArray(it)) }
     put("photo", photo)
+    put("reference", reference?.json())
     put("groups", JSONArray(groups))
     put("flavors", JSONArray(flavors))
     put("methods", JSONArray(methods))
@@ -32,7 +33,8 @@ private fun unpack(id: String, data: String): MenuDish {
     return MenuDish(id, row.getString("name"), model,
         tags("groups"), tags("flavors"), tags("methods"), tags("ingredients"),
         row.optString("photo").ifEmpty { null }, row.optString("foodId").ifEmpty { LegacyFoods.foodId(model) },
-        row.optString("packName").ifEmpty { null }, if (row.has("packCategories")) tags("packCategories") else null)
+        row.optString("packName").ifEmpty { null }, if (row.has("packCategories")) tags("packCategories") else null,
+        reference = row.optJSONObject("reference")?.let(MenuReference::read))
 }
 
 internal fun EditBasket.looseDishes() = fields.filterKeys { it.startsWith(LOOSE) }

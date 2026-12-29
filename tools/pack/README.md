@@ -33,7 +33,7 @@
 
 - 想看图片签，在 `food.json` 旁放静态 `preview.webp`，正方形居中构图最易看清。没有图时用菜名签。只有素材、不写定义不会新增菜。
 - 想建议分类，可以改成 `{"name":"葱油拌面","categories":["主食"]}`。以当前菜单已有的同名分类为准；不自动新建分类、修改份数或勾选菜。
-- 可选字段还有 `aliases`、`tags`（字符串数组，标签用 `scope:tag/key`）和 `description`（字符串）。清单还可写 `description`、`license`、`homepage`、`minEngineVersion` 和 `dependencies`（包 ID 到最低版本的映射）。不会访问作者网址或自动下载依赖。
+- 可选字段还有 `aliases`、`tags`（字符串数组，标签用 `scope:tag/key`）和 `description`（字符串）。清单还可写 `description`、`license`、`homepage`、`minEngineVersion` 和 `dependencies`（包 ID 到最低版本的映射）。需要提供补包地址时，`homepage` 填 HTTP 或 HTTPS 网页。应用不会自动访问网址或下载依赖。
 
 ## 手机断网也能装
 
@@ -41,7 +41,7 @@
 
 再次导入相同包 ID 时，先对比新旧版本和影响，点「确认替换」才生效。原来的启停状态和排序不变，也能回退到上一版。分类建议由你逐项决定，见[更新资源包与同步分类](../../docs/resource-pack-updates.md)。
 
-菜单 ZIP v1 无法表达新增餐品引用，不会把它们作为手写菜导出。
+把菜选进菜单后，还可以[分享菜单 ZIP](../../docs/menu-sharing.md)。手机导出 v2，接收端兼容 v1。缺少资源包时，家人也能先用菜名签抽取。
 
 ## 校验报错时
 

@@ -13,11 +13,11 @@ import java.io.InputStream
 import java.io.OutputStream
 
 internal object MenuFiles {
-    suspend fun export(context: Context, uri: Uri, menu: MealMenu, catalog: List<Food>) =
+    suspend fun export(context: Context, uri: Uri, menu: MealMenu, library: PackLibrary) =
         withContext(Dispatchers.IO) {
             val document = MenuDocument(context.cacheDir, uri.scheme)
             document.write({ context.contentResolver.openOutputStream(uri, "wt") }) { output ->
-                MenuArchive.write(output, menu, catalog) { name ->
+                MenuArchive.write(output, menu, library) { name ->
                     ensureActive()
                     DishPhoto.forExport(DishPhoto.folder(context), name)
                 }

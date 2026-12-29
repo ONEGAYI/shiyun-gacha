@@ -19,6 +19,8 @@ internal data class MenuDish(
     // 有建议快照时，packName 为空表示使用个人菜名。建议基准和实际分类分开。
     val packName: String? = null,
     val packCategories: Set<String>? = null,
+    // 最近可用的分享线索，缺包也不影响单品的身份、分类和抽取。
+    val reference: MenuReference? = null,
 ) {
     val isHandwritten get() = foodId == null && model == null
 }

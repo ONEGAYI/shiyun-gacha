@@ -149,11 +149,12 @@ internal class MenuTransferState : ViewModel() {
 /** 选择器常驻首页，不依附可能已关闭的抽屉，也不从返回时正在编辑的菜单重新取值。 */
 @Composable
 internal fun rememberMenuTransfer(
-    catalog: List<Food>, prepare: (MealMenu) -> MealMenu, commit: (MealMenu) -> Boolean,
+    catalog: List<Food>, packs: PackTransferState?, prepare: (MealMenu) -> MealMenu, commit: (MealMenu) -> Boolean,
 ): MenuTransfer {
     val activity = LocalActivity.current as ComponentActivity
     val context = activity.applicationContext
     val state = remember(activity) { ViewModelProvider(activity)[MenuTransferState::class.java] }
+    val library = packs?.library ?: LocalPackLibrary.current
     val scope = rememberCoroutineScope()
     fun picked(uri: Uri?, use: (Uri) -> Unit) {
         when {
@@ -165,7 +166,7 @@ internal fun rememberMenuTransfer(
     val save = rememberLauncherForActivityResult(remember { CreateDocument("application/zip") }) { result ->
         picked(result) { uri ->
             state.viewModelScope.launch {
-                if (state.export { MenuFiles.export(context, uri, it, catalog) }) {
+                if (state.export { MenuFiles.export(context, uri, it, library) }) {
                     Toast.makeText(context, "菜单已导出", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -193,7 +194,8 @@ internal fun rememberMenuTransfer(
                 TransferButtons(close, if (writing) "重新保存" else "重新选文件") { state.retry(page, launch) }
             }) { PantryError(page.message) }
         }
-        is TransferPage.Preview -> ImportPreview(page, { state.dismiss(page) }) {
+        // 补包借用设置里的管理器；保留这份预览和附件，但不在文件选择器或资源包面板上叠第二张弹窗。
+        is TransferPage.Preview -> if (packs?.page == null) ImportPreview(page, packs, { state.dismiss(page) }) {
             // 提交使用当前首页的回调；旧首页销毁时取消未提交的安装，保留预览供重试。
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 state.confirm(page, commit) { parcel, saveMenu -> MenuFiles.install(context, parcel, saveMenu) }
@@ -228,7 +230,9 @@ private fun TransferButtons(close: () -> Unit, label: String, confirm: () -> Uni
 }
 
 @Composable
-private fun ImportPreview(review: TransferPage.Preview, close: () -> Unit, confirm: () -> Unit) {
+private fun ImportPreview(
+    review: TransferPage.Preview, packs: PackTransferState?, close: () -> Unit, confirm: () -> Unit,
+) {
     val menu = review.parcel.menu
     val photos = review.parcel.photos
     Sheet("导入预览", close, {
@@ -248,6 +252,7 @@ private fun ImportPreview(review: TransferPage.Preview, close: () -> Unit, confi
         }
         Text("将新增一套菜单，原菜单和草稿都会保留。", Modifier.padding(vertical = 10.dp),
             color = Pantry.hint, fontSize = 15.sp)
+        if (packs != null) MenuPackStatus(menu, packs)
         PantryRule()
         val dishes = menu.dishes.joinToString("、", limit = 8, truncated = "…") { it.name }
         PreviewPart("${menu.dishes.size} 道菜 · ${photos.size} 张照片签面", dishes.ifEmpty { "导入后可以继续添菜。" })

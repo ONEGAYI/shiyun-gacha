@@ -43,6 +43,7 @@ internal object MenuCodec {
         put("methods", JSONArray(d.methods))
         put("ingredients", JSONArray(d.ingredients))
         put("photo", d.photo)
+        if (!legacyZip) put("reference", d.reference?.json())
     }
 
     private fun dish(o: JSONObject): MenuDish {
@@ -51,7 +52,8 @@ internal object MenuCodec {
             o.getString("id"), o.getString("name"), model, o.strings("categories"),
             o.strings("flavors"), o.strings("methods"), o.strings("ingredients"), o.text("photo"),
             o.text("foodId") ?: LegacyFoods.foodId(model),
-            o.text("packName"), if (o.has("packCategories")) o.strings("packCategories") else null
+            o.text("packName"), if (o.has("packCategories")) o.strings("packCategories") else null,
+            reference = o.optJSONObject("reference")?.let(MenuReference::read)
         )
     }
 
