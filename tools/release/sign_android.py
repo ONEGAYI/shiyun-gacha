@@ -15,12 +15,19 @@ def required(key):
     return value
 
 
+def java_command():
+    home = os.environ.get("JAVA_HOME")
+    if not home:
+        return "java"
+    return str(Path(home) / "bin" / ("java.exe" if os.name == "nt" else "java"))
+
+
 def apksigner(*args):
     # 不把私钥内容和密码放到命令行。SDK 只需读取两项密码环境变量。
     env = os.environ.copy()
     env.pop("ANDROID_KEYSTORE_BASE64", None)
     tool = Path(required("ANDROID_HOME")) / "build-tools/36.0.0/lib/apksigner.jar"
-    return subprocess.check_output(["java", "-jar", str(tool), *args], env=env,
+    return subprocess.check_output([java_command(), "-jar", str(tool), *args], env=env,
                                    stdin=subprocess.DEVNULL, text=True, encoding="utf-8")
 
 

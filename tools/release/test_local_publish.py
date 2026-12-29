@@ -1,4 +1,4 @@
-"""只用临时附件和模拟的 gh；失败时不能补传、重发或删草稿。"""
+"""只用临时附件和模拟的 git、gh；失败时不能补传、重发或删草稿。"""
 import json
 import os
 from pathlib import Path
@@ -14,11 +14,14 @@ REPO = "ONEGAYI/shiyun-gacha"
 TAG = "v1.2.3"
 COMMIT = "a" * 40
 MAIN = "b" * 40
+OLD_TAG = "v0.9.0"
+OLD_OID = "d" * 40
 URL = f"https://github.com/{REPO}/releases/tag/{TAG}"
 TAG_REF = f"/git/ref/tags/{TAG}"
 MAIN_REF = "/git/ref/heads/main"
 COMPARE = f"/compare/{COMMIT}...{MAIN}"
 LIST = "/releases?per_page=100"
+REFS = "/git/matching-refs/tags/v"
 DETAIL = f"/releases/tags/{TAG}"
 NOTES = "这次可以离线安装。\n\n### 新增\n\n- 家庭菜谱\n"
 FILES = {"shiyun-v1.2.3.apk": b"signed", "shiyun-base-0.9.2.sypack": b"pack",
@@ -42,27 +45,34 @@ class LocalPublishTests(unittest.TestCase):
             TAG_REF: ref("tags/" + TAG, COMMIT),
             MAIN_REF: ref("heads/main", MAIN),
             COMPARE: {"status": "ahead", "merge_base_commit": {"sha": COMMIT}},
-            LIST: [[{"tag_name": "v1.2.2", "draft": False}]],
+            LIST: [[{"tag_name": OLD_TAG, "draft": False}]],
+            REFS: [[ref("tags/" + TAG, COMMIT)], [ref("tags/" + OLD_TAG, OLD_OID, "tag")]],
             DETAIL: {"tag_name": TAG, "name": f"食运降临 {TAG}", "html_url": URL,
                      "draft": False, "prerelease": False, "published_at": "2026-12-29T10:00:00Z",
                      "body": NOTES.replace("\n", "\r\n").rstrip("\r\n"), "assets": self.assets},
         }
+        self.merged = {OLD_TAG: OLD_OID, TAG: COMMIT}
         self.create_result = URL + "\n"
         self.after_create = {}
         self.events = []
         self.enterContext(patch.object(os, "environ", {"GH_HOST": "other.invalid", "GH_REPO": "else/where",
                                                        "ANDROID_KEYSTORE_PASSWORD": "dummy"}))
-        self.run = self.enterContext(patch.object(subprocess, "run", side_effect=self.gh))
+        self.run = self.enterContext(patch.object(subprocess, "run", side_effect=self.command))
 
-    def gh(self, argv, **kwargs):
+    def command(self, argv, **kwargs):
         self.assertFalse(kwargs.get("shell"))
         self.assertTrue(kwargs["check"])
         self.assertNotIn("ANDROID_KEYSTORE_PASSWORD", kwargs["env"])
-        if argv[:2] == ["gh", "api"]:
+        if argv[:2] == ["git", "tag"]:
+            self.assertEqual(["--merged", "refs/remotes/origin/main", "--format=%(refname) %(objectname)",
+                              "--list", "v*.*.*"], argv[2:])
+            self.events.append("merged")
+            result = "".join(f"refs/tags/{name} {oid}\n" for name, oid in self.merged.items())
+        elif argv[:2] == ["gh", "api"]:
             self.assertEqual(["--hostname", "github.com"], argv[2:4])
             self.assertTrue(argv[4].startswith("repos/" + REPO))
             endpoint = argv[4].removeprefix("repos/" + REPO)
-            self.assertEqual(["--paginate", "--slurp"] if endpoint == LIST else [], argv[5:])
+            self.assertEqual(["--paginate", "--slurp"] if endpoint in (LIST, REFS) else [], argv[5:])
             self.assertIn(endpoint, self.api)
             self.events.append(endpoint)
             result = self.api[endpoint]
@@ -87,7 +97,7 @@ class LocalPublishTests(unittest.TestCase):
         self.assertEqual(URL, self.publish())
         before = self.events[:self.events.index("create")]
         after = self.events[self.events.index("create") + 1:]
-        self.assertCountEqual(["", TAG_REF, MAIN_REF, COMPARE, LIST], before)
+        self.assertCountEqual(["", TAG_REF, MAIN_REF, COMPARE, LIST, REFS, "merged"], before)
         self.assertCountEqual([TAG_REF, DETAIL], after)
 
     def test_annotated_tag_at_main_tip(self):
@@ -142,6 +152,30 @@ class LocalPublishTests(unittest.TestCase):
         for draft, message in [(True, "草稿"), (False, "已发布")]:
             self.api[LIST][1:] = [[{"tag_name": TAG, "draft": draft}]]
             with self.subTest(draft=draft), self.assertRaisesRegex(RuntimeError, message):
+                self.publish()
+        self.assertNotIn("create", self.events)
+
+    def test_published_version_must_have_been_checked_locally(self):
+        # 漏掉 v0.9.0 时，check_tag 无从发现候选也用了旧版的 versionCode=10。
+        self.api[MAIN_REF] = ref("heads/main", COMMIT)
+        for merged in ({TAG: COMMIT}, {TAG: COMMIT, OLD_TAG: "f" * 40}):
+            self.merged = merged
+            with self.subTest(merged=merged), self.assertRaisesRegex(RuntimeError, "v0.9.0.*同步"):
+                self.publish()
+        self.assertNotIn("create", self.events)
+
+    def test_newer_release_during_build_is_not_overridden(self):
+        local_publish.preflight(TAG, COMMIT)
+        for newer in ("v1.3.0", "v1.10.0"):
+            self.api[LIST][1:] = [[{"tag_name": newer, "draft": False}]]
+            with self.subTest(newer=newer), self.assertRaisesRegex(RuntimeError, "高于.*" + newer):
+                self.publish()
+        self.assertNotIn("create", self.events)
+
+    def test_missing_remote_history_cannot_confirm_version_order(self):
+        for refs in ([[]], [[ref("tags/" + OLD_TAG, MAIN)]], subprocess.CalledProcessError(1, "gh api")):
+            self.api[REFS] = refs
+            with self.subTest(refs=refs), self.assertRaises(RuntimeError):
                 self.publish()
         self.assertNotIn("create", self.events)
 

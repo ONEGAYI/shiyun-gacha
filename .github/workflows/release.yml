@@ -23,7 +23,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [[ ! "$GITHUB_REF" =~ ^refs/tags/v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ ]]; then
+          version='v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}'
+          if [[ ! "$GITHUB_REF" =~ ^refs/tags/$version$ ]]; then
             echo "::error::请指定正式标签：gh workflow run release.yml --ref vX.Y.Z"
             exit 1
           fi
@@ -39,10 +40,24 @@ jobs:
             exit 1
           fi
           # 独立查询，任何一页失败都不能当作尚未发布。
-          tags=$(gh api "$repo/releases?per_page=100" --paginate --jq '.[].tag_name')
-          if grep -Fxq -- "$GITHUB_REF_NAME" <<< "$tags"; then
-            echo "::error::$GITHUB_REF_NAME 已有 Release 或草稿，停止发布"
-            exit 1
+          releases=$(gh api "$repo/releases?per_page=100" --paginate --jq '.[] | [.draft, .tag_name] | @tsv')
+          versions=("$GITHUB_REF_NAME")
+          while IFS=$'\t' read -r draft tag; do
+            if [[ "$tag" == "$GITHUB_REF_NAME" ]]; then
+              echo "::error::$GITHUB_REF_NAME 已有 Release 或草稿，停止发布"
+              exit 1
+            fi
+            if [[ "$draft" == false && "$tag" =~ ^$version$ ]]; then
+              versions+=("$tag")
+            fi
+          done <<< "$releases"
+          # 共享 CI 已检查构建起点的版本顺序，公开前再拦截烘焙期间从本地发布的新版。
+          if [[ "$GITHUB_JOB" == publish ]]; then
+            latest=$(printf '%s\n' "${versions[@]}" | sort -V | tail -n 1)
+            if [[ "$latest" != "$GITHUB_REF_NAME" ]]; then
+              echo "::error::已发布更高版本 $latest，停止发布 $GITHUB_REF_NAME"
+              exit 1
+            fi
           fi
 
   check:

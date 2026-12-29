@@ -63,10 +63,40 @@ class LocalTests(unittest.TestCase):
         local.run([self.tag, "--offline"])
         self.assertEqual(self.events, ["source", "build", "source"])
         output = self.root / "build/distribution"
-        self.calls["build"].assert_called_once_with(self.tag, output, True)
+        tag, staging, offline = self.calls["build"].call_args.args
+        self.assertEqual((tag, offline), (self.tag, True))
+        self.assertNotEqual(staging, output)
+        self.assertFalse(staging.exists())
         self.assertTrue((output/"family-unsigned.apk").is_file())
         with self.assertRaises(FileExistsError):
             local.run([self.tag])
+
+    def test_preview_failure_does_not_leave_stale_apks_or_prevent_retry(self):
+        def incomplete(*args):
+            self.build(*args)
+            raise RuntimeError("说明提取失败")
+
+        output = self.root / "build/distribution"
+        self.calls["build"].side_effect = incomplete
+        with self.assertRaises(RuntimeError):
+            local.run([self.tag])
+        self.assertFalse(output.exists())
+        self.calls["build"].side_effect = self.build
+        self.calls["check_source"].side_effect = ["a"*40, "b"*40]
+        with self.assertRaises(RuntimeError):
+            local.run([self.tag])
+        self.assertFalse(output.exists())
+        self.calls["check_source"].side_effect = self.check_source
+        local.run([self.tag])
+        self.assertTrue((output/"notes.md").is_file())
+
+    def test_signing_and_verification_use_the_selected_jdk(self):
+        import sign_android
+        env = {"JAVA_HOME": str(self.root), "ANDROID_HOME": str(self.root), "PATH": ""}
+        with patch.object(os, "environ", env), patch.object(sign_android.subprocess, "check_output") as tool:
+            sign_android.apksigner("verify", "demo.apk")
+            java = self.root / "bin" / ("java.exe" if os.name == "nt" else "java")
+            self.assertEqual(java, Path(tool.call_args.args[0][0]))
 
     def test_publication_requires_explicit_consent_and_external_store(self):
         for args in (self.args[:2], self.args[:1]+self.args[2:], [self.tag, "--pub", *self.args[2:]]):

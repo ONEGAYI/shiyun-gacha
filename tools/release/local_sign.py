@@ -5,7 +5,7 @@ import subprocess
 import sys
 import tempfile
 
-from sign_android import required, verify_signed
+from sign_android import java_command, required, verify_signed
 
 # v0.9.0 公开证书的 SHA-256，不是文件摘要。更换此值影响覆盖升级。
 RELEASE_CERT_SHA256 = "0a6fe5d3ee8c111eaeb485194458123d9518dab5aa99e81effc9806b950dddbe"
@@ -26,7 +26,7 @@ def windows_adapter(folder):
 
 
 def run_signer(unsigned, signed, keystore, credential):
-    java = Path(required("JAVA_HOME")) / "bin" / ("java.exe" if os.name == "nt" else "java")
+    java = java_command()
     jar = Path(required("ANDROID_HOME")) / "build-tools/36.0.0/lib/apksigner.jar"
     if credential:
         if os.name != "nt":

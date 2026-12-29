@@ -66,7 +66,8 @@ class WorkflowTests(unittest.TestCase):
     def test_preflight_rejects_wrong_refs_moved_tags_existing_releases_and_api_errors(self):
         jobs = workflow("release.yml")["jobs"]
         self.assertIn("preflight", jobs)
-        script = steps(jobs["preflight"])
+        # 预检与公开前复检共用这一步；分别以两个作业的身份执行。
+        script = jobs["preflight"]["steps"][0]["run"]
         # 运行实际 Bash 预检，用函数替代 gh，不继承用户的令牌或配置。
         mock = """
         gh() {
@@ -74,7 +75,7 @@ class WorkflowTests(unittest.TestCase):
           case "$*" in
             "api repos/test/repo/git/ref/tags/$GITHUB_REF_NAME --jq $selector") echo "$REF_OBJECT" ;;
             "api repos/test/repo/git/tags/$TAG_SHA --jq $selector") echo "$TAG_TARGET" ;;
-            "api repos/test/repo/releases?per_page=100 --paginate --jq .[].tag_name")
+            "api repos/test/repo/releases?per_page=100 --paginate --jq .[] | [.draft, .tag_name] | @tsv")
               echo "$RELEASES"; return "$LIST_STATUS" ;;
             *) echo "unexpected gh $*" >&2; return 2 ;;
           esac
@@ -85,12 +86,15 @@ class WorkflowTests(unittest.TestCase):
             bash = Path(shutil.which("git")).parent.parent / "usr/bin/bash.exe"
         head, tag_sha, moved = "a" * 40, "b" * 40, "c" * 40
         with TemporaryDirectory() as cwd:
-            def run(ref="refs/tags/v1.2.3", target=f"commit:{head}", peeled="", releases="", status=0):
+            def run(ref="refs/tags/v1.2.3", target=f"commit:{head}", peeled="", releases="", status=0,
+                    job="preflight", drafts=""):
+                rows = [f"false\t{name}" for name in releases.splitlines()]
+                rows.extend(f"true\t{name}" for name in drafts.splitlines())
                 env = {k: os.environ[k] for k in ("SYSTEMROOT", "TMP", "TEMP") if k in os.environ}
                 env.update(PATH=str(bash.parent), GITHUB_REPOSITORY="test/repo", GITHUB_SHA=head,
-                           GITHUB_REF=ref, GITHUB_REF_NAME=ref.split("/", 2)[2],
+                           GITHUB_JOB=job, GITHUB_REF=ref, GITHUB_REF_NAME=ref.split("/", 2)[2],
                            REF_OBJECT=target, TAG_SHA=tag_sha, TAG_TARGET=peeled,
-                           RELEASES=releases, LIST_STATUS=str(status))
+                           RELEASES="\n".join(rows), LIST_STATUS=str(status))
                 return subprocess.run([bash, "--noprofile", "--norc", "-c", mock + script],
                                       env=env, cwd=cwd, capture_output=True)
 
@@ -110,6 +114,17 @@ class WorkflowTests(unittest.TestCase):
                 with self.subTest(target=target):
                     valid = run(target=target, peeled=peeled, releases="v1.2.30\nv1x2x3")
                     self.assertEqual(0, valid.returncode, valid.stderr)
+
+            # 云端烘焙期间，本地途径可能已先发新版；公开前必须重查版本顺序。
+            for newer in ("v1.2.30", "v1.3.0", "v1.10.0", "v2.0.0"):
+                with self.subTest(newer=newer):
+                    result = run(job="publish", releases=f"v0.9.0\n{newer}\nv1.0.0")
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertIn(newer.encode(), result.stdout)
+            self.assertNotEqual(0, run(job="publish", drafts="v1.2.3").returncode)
+            valid = run("refs/tags/v1.10.2", job="publish", drafts="v1.11.0",
+                        releases="v1.9.50\nv2.0.0-rc1\nv02.0.0")
+            self.assertEqual(0, valid.returncode, valid.stderr)
 
     def test_secrets_are_isolated_and_release_consumes_verified_files(self):
         jobs = workflow("release.yml")["jobs"]

@@ -19,14 +19,6 @@ def external_file(path):
     return path
 
 
-def prepare(tag, commit, output, offline):
-    if output.exists():
-        raise FileExistsError(f"{output} 已存在，请先核对上次产物，不自动覆盖")
-    build(tag, output, offline)
-    if check_source(tag) != commit:
-        raise RuntimeError("构建时检出内容发生变化，停止发布")
-
-
 def run(argv=None):
     p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     p.add_argument("tag", help="已经进入 main 的标签，如 v1.2.3")
@@ -43,17 +35,26 @@ def run(argv=None):
     credential = external_file(args.credential) if args.credential else None
     commit = check_source(args.tag)
     parent = ROOT / "build"
-    if not args.publish:
-        output = parent / "distribution"
-        prepare(args.tag, commit, output, args.offline)
-        print(f"预演完成，未签名、未上传：{output}")
-        return
+    preview = parent / "distribution"
+    if args.publish:
+        preflight(args.tag, commit)
+    elif preview.exists() or preview.is_symlink():
+        raise FileExistsError(f"{preview} 已存在，请先核对上次产物，不自动覆盖")
 
-    preflight(args.tag, commit)
     parent.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=parent, prefix="release-") as folder:
         output = Path(folder) / "candidate"
-        prepare(args.tag, commit, output, args.offline)
+        build(args.tag, output, args.offline)
+        if check_source(args.tag) != commit:
+            raise RuntimeError("构建时检出内容发生变化，停止发布")
+        if not args.publish:
+            # 最后才公开预演目录，构建失败或来源变化都不能留下看似完整的包。
+            if preview.exists() or preview.is_symlink():
+                raise FileExistsError(f"{preview} 已由其他任务生成")
+            output.rename(preview)
+            print(f"预演完成，未签名、未上传：{preview}")
+            return
+
         unsigned = output / "family-unsigned.apk"
         signed = output / f"shiyun-{args.tag}.apk"
         sign_local(unsigned, signed, key, credential)

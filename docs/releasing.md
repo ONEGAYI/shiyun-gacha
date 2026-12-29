@@ -44,10 +44,10 @@
    python -B tools/release/notes.py extract --tag v1.2.3 --output build/preview.md
    ~~~
 
-4. PR 合入后检查主线 CI。把下面的 `v1.2.3` 换成真实版本号，选定提交并建立独立工作树。在已有标签上恢复时跳过创建步骤，先确认它仍指向原提交，不移动标签。
+4. PR 合入后检查主线 CI。把下面的 `v1.2.3` 换成真实版本号，选定提交并建立独立工作树。在已有标签上恢复时跳过创建步骤，先确认它仍指向原提交，不移动标签。已发布的旧版本标签也要同步，才能检查 Android 版本号递增；若发现同名标签指向不同内容，先排查，不能强制覆盖。
 
 ~~~powershell
-git fetch --prune origin
+git fetch --prune origin --tags
 git log -1 --oneline origin/main
 git tag -a v1.2.3 origin/main -m "食运降临 v1.2.3"
 git worktree add --detach ../release-1.2.3 refs/tags/v1.2.3
@@ -61,7 +61,7 @@ cd ../release-1.2.3
 确认主线未前移、没有其他人正在发同一版后，推送**这一个**标签。若已推送，不要重复推。
 
 ~~~powershell
-git fetch --prune origin
+git fetch --prune origin --tags
 git log -1 --oneline origin/main
 git log -1 --oneline HEAD
 git push origin refs/tags/v1.2.3

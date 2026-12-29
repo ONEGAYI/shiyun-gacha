@@ -5,21 +5,29 @@ from pathlib import Path
 import re
 import subprocess
 
-from distribution import VERSION
+from distribution import ROOT, VERSION
 
 
 REPO = "ONEGAYI/shiyun-gacha"
 SHA = r"[0-9a-f]{40}"
 
 
-def _gh(*args, cwd=None):
+def _run(*args, cwd=None):
     env = {k: os.environ[k] for k in os.environ if not k.upper().startswith("ANDROID_KEY")}
-    return subprocess.run(["gh", *args], cwd=cwd, env=env, check=True, encoding="utf-8",
+    return subprocess.run(list(args), cwd=cwd, env=env, check=True, encoding="utf-8",
                           stdin=subprocess.DEVNULL, capture_output=True).stdout
 
 
 def _api(path, *options):
-    return json.loads(_gh("api", "--hostname", "github.com", f"repos/{REPO}{path}", *options))
+    return json.loads(_run("gh", "api", "--hostname", "github.com", f"repos/{REPO}{path}", *options))
+
+
+def _records(path):
+    pages = _api(path, "--paginate", "--slurp")
+    if not isinstance(pages, list) or not pages or not all(isinstance(p, list) for p in pages):
+        raise RuntimeError(f"无法确认远端列表：{path}")
+    for page in pages:
+        yield from page
 
 
 def _commit(ref):
@@ -43,6 +51,34 @@ def _check_tag(tag, commit):
         raise RuntimeError(f"远端标签 {tag} 与本地提交不一致")
 
 
+def _check_history(tag):
+    published = set()
+    version = tuple(map(int, tag[1:].split(".")))
+    for release in _records("/releases?per_page=100"):
+        name, draft = release["tag_name"], release["draft"]
+        if not isinstance(name, str) or not name or type(draft) is not bool:
+            raise RuntimeError("无法确认远端发行或草稿的标签")
+        if name == tag:
+            state = "已有草稿" if draft else "已发布"
+            raise RuntimeError(f"{tag} {state}，停止发布，请人工核对")
+        if not draft and re.fullmatch("v" + VERSION, name):
+            if tuple(map(int, name[1:].split("."))) > version:
+                raise RuntimeError(f"版本必须高于已发布的 {name}")
+            published.add("refs/tags/" + name)
+    if not published:
+        return
+
+    # distribution.check_tag 只比较主线可达的本地标签和 versionCode。
+    # 逐个对齐原始标签对象（附注标签也不剥离），不能遗漏或用同名旧引用顶替。
+    tags = _run("git", "tag", "--merged", "refs/remotes/origin/main", "--format=%(refname) %(objectname)",
+                "--list", "v*.*.*", cwd=ROOT)
+    merged = dict(row.split(" ", 1) for row in tags.splitlines())
+    remote = {item["ref"]: item["object"]["sha"] for item in _records("/git/matching-refs/tags/v")}
+    for ref in sorted(published):
+        if ref not in merged or merged[ref] != remote.get(ref):
+            raise RuntimeError(f"无法核对已发布的 {ref}，请同步 origin/main 和标签后重新检查版本")
+
+
 def preflight(tag: str, commit: str) -> None:
     if not re.fullmatch("v" + VERSION, tag) or not re.fullmatch(SHA, commit):
         raise ValueError("正式发布需要 vX.Y.Z 标签和完整提交号")
@@ -60,17 +96,7 @@ def preflight(tag: str, commit: str) -> None:
             if comparison["status"] != "ahead" or comparison["merge_base_commit"]["sha"] != commit:
                 raise RuntimeError(f"远端 main 未包含 {tag} 对应的提交")
 
-        pages = _api("/releases?per_page=100", "--paginate", "--slurp")
-        if not isinstance(pages, list) or not pages or not all(isinstance(p, list) for p in pages):
-            raise RuntimeError("无法确认远端发行列表")
-        for page in pages:
-            for release in page:
-                name, draft = release["tag_name"], release["draft"]
-                if not isinstance(name, str) or not name or type(draft) is not bool:
-                    raise RuntimeError("无法确认远端发行或草稿的标签")
-                if name == tag:
-                    state = "已有草稿" if draft else "已发布"
-                    raise RuntimeError(f"{tag} {state}，停止发布，请人工核对")
+        _check_history(tag)
     except (KeyError, TypeError, ValueError, subprocess.CalledProcessError) as error:
         raise RuntimeError(f"无法核实 {REPO} 的发布条件：{error}") from error
 
@@ -114,8 +140,8 @@ def publish(tag: str, commit: str, output: Path) -> str:
     url = f"https://github.com/{REPO}/releases/tag/{tag}"
     preflight(tag, commit)
     try:
-        created = _gh("release", "create", tag, "--repo", "github.com/" + REPO, "--verify-tag",
-                      "--title", title, "--notes-file", "notes.md", *sizes, cwd=output)
+        created = _run("gh", "release", "create", tag, "--repo", "github.com/" + REPO, "--verify-tag",
+                       "--title", title, "--notes-file", "notes.md", *sizes, cwd=output)
         if created.strip() != url:
             raise RuntimeError("创建结果与预期发布地址不符")
         _check_tag(tag, commit)
