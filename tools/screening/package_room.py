@@ -23,7 +23,7 @@ def publish(dest, menu_pack=None):
                 z.write(SOURCE/f, f)
             for f in sorted(STATIC):
                 z.write(SOURCE/"static"/f, "static/"+f)
-            for name, data in menu_assets(menu_pack).items():
+            for name, data in menu_assets(menu_pack, strict=True).items():
                 z.writestr("static/"+name, data)
         for verb,params in [("打开","--background --open"),("关闭","--stop")]:
             script=stage/(verb+"样片室.cmd")

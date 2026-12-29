@@ -66,7 +66,7 @@ $dest = "build/screening-room"
 python -B tools/screening/package_room.py $dest --menu-pack app/build/packs/base.sypack
 ~~~
 
-打包时省略 `--menu-pack`，或从源码启动时没有 `app/build/packs/base.sypack`，菜单只显示文字，仍可搜索和筛选。打包只更新 `Shiyun-Screening.pyz` 和两个 `.cmd` 脚本，不带 3D 模型、样片、索引或缓存。
+源码启动时若缺少 `app/build/packs/base.sypack`，或上次构建的包缺少新菜小图，自动使用可搜索、可筛选的文字菜单，不影响放映。打包时省略 `--menu-pack` 只带文字，显式指定残缺包会报错，保留原程序。打包只更新 `Shiyun-Screening.pyz` 和两个 `.cmd` 脚本，不带 3D 模型、样片、索引或缓存。
 
 ~~~powershell
 python -B -m unittest discover -s tools/screening -p "test_*.py"

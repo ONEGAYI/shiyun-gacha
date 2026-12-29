@@ -441,6 +441,8 @@ class Vault:
                 break
             number += 1
         state = {k: row[k] for k in ("version", "order", "kind", "poster", "chapters", "anchor", "note")}
+        if "series" in row:
+            state["series"] = row["series"]
         state.update(filename=filename, title=row["title"][:75] + " · 副本")
         with path.open("rb") as source:
             return self._receive(state, source, row["size"])

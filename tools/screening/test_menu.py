@@ -21,6 +21,41 @@ class MenuTests(unittest.TestCase):
                              (row["version"], row.get("series"), row["title"], row["primary"]))
         self.assertEqual("V22.3", history.describe("v22_3-animatic/test.mp4", 3)["version"])
 
+    def test_managed_copies_keep_the_meal_after_reopening(self):
+        from unittest.mock import patch
+        from vault import Vault
+        with tempfile.TemporaryDirectory() as tmp, patch("vault._probe", return_value={"duration": 10}):
+            root = Path(tmp)
+            for key in history._FINAL:
+                folder, name = key.split("-", 1)
+                path = root / folder.replace("_", ".") / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"fixture")
+            args = (root, root/"research", root/"temp", root/"screening-room")
+            room = Vault(*args)
+            for film in room.items():
+                room.change(film["id"], "copy", {})
+            copies = [film for film in Vault(*args).items() if film["managed"]]
+            self.assertCountEqual([("早餐", "1.0"), ("午餐", "1.0"), ("晚餐", "1.0")],
+                                  [(f.get("series"), f["version"]) for f in copies])
+
+    def test_stale_local_art_cannot_break_the_shelf_or_be_published(self):
+        from menu_catalog import menu_assets
+        with tempfile.TemporaryDirectory() as tmp:
+            pack = Path(tmp) / "stale.sypack"
+            with zipfile.ZipFile(pack, "w") as z:
+                z.writestr("assets/shiyun/food/egg/preview.webp", b"preview")
+            for issue in (KeyError, zipfile.BadZipFile):
+                with self.subTest(issue=issue.__name__):
+                    if issue is zipfile.BadZipFile:
+                        pack.write_bytes(b"PK")
+                    with self.assertLogs(level="WARNING"):
+                        self.assertEqual(menu_assets(), menu_assets(pack))
+                    dest = Path(tmp) / "release"
+                    with self.assertRaises(issue):
+                        publish(dest, pack)
+                    self.assertFalse((dest / "Shiyun-Screening.pyz").exists())
+
     def test_phone_catalog_and_stills_only(self):
         from menu_catalog import menu_assets
         data = json.loads(menu_assets(None)["menu.json"])
