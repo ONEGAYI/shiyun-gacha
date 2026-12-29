@@ -49,6 +49,18 @@ class FoldLensTest {
     private val card = DishCard.key("dinner.42", "番茄炒蛋", "photo.jpg")
     private val wall = listOf(card, "buns", "soy_milk")
 
+    @Test fun theMaskScratchAreaNeverLeaksAcrossClosedSlitAndClearFrames() {
+        val cover = PaperCover()
+        val last = lens.at(202)
+        val clear = cover.build(last.index, last.sheet)!!
+        for (f in listOf(182, 189, 194, 185, 202, 182)) {
+            val shot = lens.at(f)
+            val rebuilt = cover.build(f, shot.sheet)!!
+            assertTrue("F$f", shot.cover == rebuilt)
+            assertTrue("全透快照被改写", last.cover == clear)
+        }
+    }
+
     @Test fun useTheActualSheetForBothPlateAndShadowThenClearItOnSkip() {
         val stride = 360 * 640
         assertNull(lens.at(181).cover)

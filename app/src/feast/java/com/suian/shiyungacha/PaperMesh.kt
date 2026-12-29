@@ -3,6 +3,10 @@ package com.suian.shiyungacha
 /** 每张纸都是 UV 矩形。按四角深度内插三维边线，最后才除以深度，尖角处仍保留正确透视。 */
 internal class PaperMesh(val columns: Int, val rows: Int) {
     val xy = FloatArray((columns+1)*(rows+1)*2)
+    private val across = FloatArray(columns+1) { it.toFloat()/columns }
+    private val xTerm = FloatArray(columns+1)
+    private val yTerm = FloatArray(columns+1)
+    private val depthTerm = FloatArray(columns+1)
 
     fun leaf(p: PaperSheet, face: Int) {
         var k = 0
@@ -17,7 +21,7 @@ internal class PaperMesh(val columns: Int, val rows: Int) {
             val y0 = a*p.y(face,0) + d*p.y(face,3)
             val y1 = b*p.y(face,1) + c*p.y(face,2)
             for (i in 0..columns) {
-                val u = i.toFloat()/columns
+                val u = across[i]
                 val z = (1-u)*(a+d) + u*(b+c)
                 xy[k++] = ((1-u)*x0 + u*x1)/z
                 xy[k++] = ((1-u)*y0 + u*y1)/z
@@ -29,14 +33,31 @@ internal class PaperMesh(val columns: Int, val rows: Int) {
     fun plane(
         p: PaperSheet, x: Float, y: Float, z: Float, width: Float, height: Float, vertical: Boolean
     ) {
+        // 同一列的世界 x 相同，同一行的 y、z 相同。只复用乘积，不合并加项，
+        // 以保持与灯笼、茶盏的逐点投影完全相同的浮点顺序。
+        val m = p.values
+        for (i in 0..columns) {
+            val u = x+width*i/columns
+            xTerm[i] = m[0]*u
+            yTerm[i] = m[4]*u
+            depthTerm[i] = m[8]*u
+        }
         var k = 0
         for (j in 0..rows) {
             val v = height*j/rows
             val b = if (vertical) y else y-v
             val c = if (vertical) z-v else z
+            val xb = m[1]*b
+            val xc = m[2]*c
+            val yb = m[5]*b
+            val yc = m[6]*c
+            val wb = m[9]*b
+            val wc = m[10]*c
             for (i in 0..columns) {
-                project(p.values, x+width*i/columns, b, c, xy, k)
-                k += 2
+                val w = depthTerm[i] + wb + wc + m[11]
+                val pad = maxOf(0f, 8f-w)
+                xy[k++] = (xTerm[i] + xb + xc + m[3] + 180f*pad)/(w+pad)
+                xy[k++] = (yTerm[i] + yb + yc + m[7] + 320f*pad)/(w+pad)
             }
         }
     }
