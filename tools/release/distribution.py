@@ -43,7 +43,8 @@ def check_tag(root, tag, version, code):
         raise ValueError("标签不在本次构建的提交上")
     if subprocess.run(["git", "merge-base", "--is-ancestor", "HEAD", "origin/main"], cwd=root).returncode:
         raise ValueError("正式版本必须来自 origin/main")
-    for name in git("tag", "--merged", "HEAD", "--list", "v*.*.*").splitlines():
+    # 标签可以补在旧提交上，因此须看整个远端主线，而不只是候选提交的祖先。
+    for name in git("tag", "--merged", "origin/main", "--list", "v*.*.*").splitlines():
         if not re.fullmatch("v" + VERSION, name) or name == tag:
             continue
         if tuple(map(int, name[1:].split("."))) >= tuple(map(int, version.split("."))):

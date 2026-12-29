@@ -34,6 +34,8 @@ class WorkflowTests(unittest.TestCase):
         release = workflow("release.yml")
         self.assertEqual({"push"}, set(release["on"]))
         self.assertEqual({"tags"}, set(release["on"]["push"]))
+        self.assertEqual("android-release",release["concurrency"]["group"])
+        self.assertEqual("false",release["concurrency"]["cancel-in-progress"])
         jobs = release["jobs"]
         self.assertEqual("./.github/workflows/ci.yml",jobs["check"]["uses"])
         self.assertNotIn("secrets",jobs["check"])

@@ -57,7 +57,7 @@
    - 没装包也能先抽，装好后原格自动恢复。
    ~~~
 
-2. 修改 [app/version.properties](../app/version.properties)：`versionName` 与最新版本段一致，`versionCode` 是递增正整数。仅官方资源包内容变化时，记得同步更新 [art/pack/manifest.json](../art/pack/manifest.json) 中独立的包版本。它不必等于应用版本。
+2. 修改 [app/version.properties](../app/version.properties)：`versionName` 与最新版本段一致，`versionCode` 是递增正整数。如果官方资源包内容变化，同步更新 [art/pack/manifest.json](../art/pack/manifest.json) 中独立的包版本。它不必等于应用版本。
 3. 提交前在仓库根目录检查格式并预看正文，例中的版本号要换成计划发布的版本。正文保留原有 Markdown，发版时再附安装、换包、制作指南；不把开发中或历史版本的条目发出去。
 
    ~~~powershell
@@ -65,7 +65,7 @@
    python -B tools/release/notes.py extract --tag v1.2.3 --output build/preview.md
    ~~~
 
-4. PR 合入后，查看目标提交的 CI 结果。首次发版或调整构建链时建议先在 `main` 手动跑一次完整 CI。**确认要公开发布后**，在已同步的仓库核对目标提交，再推送这一个标签。不要一次推送历史分镜标签。
+4. PR 合入后，查看目标提交的 CI 结果。首次发版或调整构建链时建议先在 `main` 手动跑一次完整 CI。**确认要公开发布后**，在已同步的仓库核对目标提交，再推送这一个标签。正式标签共用同一个发布队列。请等前一版发布完成后再推下一版，不要批量推送旧标签。
 
    ~~~powershell
    git fetch --prune origin
@@ -79,7 +79,7 @@
 ## 排查与重试
 
 - **检查失败**：标签、提交、版本、变更日志不一致，或者上次发布的版本号未递增时，先改源码走新版本，不强移已推送的标签。第一次发布没有历史版本也能检查。普通 CI 接受只有开发中内容的 CHANGELOG，标签发布不接受。
-- **没有签名或证书不符**：在环境中核对密码、证书别名及指纹，不要上传测试签名顶替。缺密钥时不会创建 Release。正式版 ID 是 `com.suian.shiyungacha`，本机 [build.cmd](../build.cmd) 保持 `.probe` 及测试签名。
+- **没有签名或证书不符**：在环境中核对密码、证书别名及指纹，不要上传测试签名顶替。缺密钥时不会创建 Release。「食运降临·正式」的 ID 是 `com.suian.shiyungacha`，本机 [build.cmd](../build.cmd) 保持 `.probe` 及测试签名。
 - **网络中断或临时凭据不全**：先检查同名 Release 有没有发布或留下草稿。未创建且标签未变时，可在本次 Actions 运行中重跑失败的作业；中间附件仅保留 1 天，过期后请重跑全部作业。若已有草稿，先人工核对处理；已有正式版本不得覆盖。发布脚本不强制替换任何旧附件。
 
 [发布工作流](../.github/workflows/release.yml) · [签名与发布边界](adr/0011-release-boundary.md) · [官方包重建与恢复](base-pack.md)
