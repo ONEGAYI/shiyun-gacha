@@ -5,7 +5,9 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.experimental.categories.Category
 
+@Category(BakedAssets::class)
 class HeroShotTest {
     private val film = FilmSample { File(Original.stage,it).readBytes() }
 

@@ -4,7 +4,9 @@ import java.io.File
 import kotlin.math.abs
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.experimental.categories.Category
 
+@Category(BakedAssets::class)
 class StageExtensionTest {
     private val stage = Original.stage
     private fun table() = Storefront.read(File(stage, "market/stalls.json").readText())

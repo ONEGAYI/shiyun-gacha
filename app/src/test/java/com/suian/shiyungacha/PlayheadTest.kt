@@ -2,6 +2,7 @@ package com.suian.shiyungacha
 
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.experimental.categories.Category
 
 class PlayheadTest {
     @Test fun theFirstSubmittedFrameAnchorsTheCamera() {
@@ -78,6 +79,7 @@ class PlayheadTest {
         assertEquals("error", stuck.ending(10_600_000_000L))
     }
 
+    @Category(BakedAssets::class)
     @Test fun originalImpactPulseComesFromTheShotNotAnExtraWhiteout() {
         val rail = Rail(java.io.File(Original.stage,"rail.bin").readBytes())
         val sample = FloatArray(rail.stride)

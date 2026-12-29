@@ -4,11 +4,15 @@ import java.io.File
 import kotlin.math.abs
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.experimental.categories.Category
 
 class NoonLensTest {
-    private val noon = NoonLens(File("build/generated/lunch-camera/assets/noon/camera.bin").readBytes())
+    private val noon by lazy {
+        NoonLens(File("build/generated/lunch-camera/assets/noon/camera.bin").readBytes())
+    }
     private val dishes = listOf(DishCard.key("家常小炒"), "buns", "soy_milk", "shaomai")
 
+    @Category(BakedAssets::class)
     @Test fun compactInscriptionFitsBelowSkipAndAboveTheTallCup() {
         // yogurt.tray 杯口最高处的实测顶点，按实际的整桌机位投到短屏画布。
         val camera = TrayGLCamera()
@@ -42,6 +46,7 @@ class NoonLensTest {
         assertNull(NoonStage.sound(false, false))
     }
 
+    @Category(BakedAssets::class)
     @Test fun projectedMealIsRealAndHandOffIsContinuous() {
         for (h in listOf(675f, 800f, 878f)) for (n in listOf(1, 2, 3, 4, 17)) {
             val meal = List(n) { dishes[it % dishes.size] }
@@ -73,6 +78,7 @@ class NoonLensTest {
         }
     }
 
+    @Category(BakedAssets::class)
     @Test fun highCupAndRimAgreeWithFilmCameraAtTheBrake() {
         // motion.rig('A',6.85) 投影的 16.8 cm 食器；实际 GL 矩阵含偏心项。
         val h = 675f
@@ -92,6 +98,7 @@ class NoonLensTest {
         check(.50f, .10f, 288.842f, 505.612f)
     }
 
+    @Category(BakedAssets::class)
     @Test fun quickReplayAndSwapDoNotRevisitTheSpoon() {
         val fast = Serving(null, dishes, 800f, 0f, 0f)
         assertTrue(fast.items.isEmpty())

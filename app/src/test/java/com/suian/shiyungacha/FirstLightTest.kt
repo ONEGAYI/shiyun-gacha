@@ -3,6 +3,7 @@ package com.suian.shiyungacha
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.experimental.categories.Category
 
 class FirstLightTest {
     @Test fun theTableStaysInPlaceUntilTheSteamHidesTheJoin() {
@@ -23,6 +24,7 @@ class FirstLightTest {
         assertEquals(0f,FirstLight.cover(40f),1e-5f)
     }
 
+    @Category(BakedAssets::class)
     @Test fun followOneSparkOutOfTheLidAndIntoTheOriginalDrop() {
         val rail=Rail(File(Original.stage,"rail.bin").readBytes())
         val row=FloatArray(rail.stride)

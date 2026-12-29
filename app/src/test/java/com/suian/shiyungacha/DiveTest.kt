@@ -3,6 +3,7 @@ package com.suian.shiyungacha
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.experimental.categories.Category
 
 /** 固定证据来自 V12/flight.json 和 Blender，不由安卓的烘焙脚本生成。 */
 internal object Original {
@@ -20,6 +21,7 @@ internal object Original {
     }
 }
 
+@Category(BakedAssets::class)
 class DiveTest {
     private val path = Rail(File(Original.stage,"rail.bin").readBytes())
     private fun frame(n:Int) = FloatArray(path.stride).also { path.sample(n.toFloat(),it) }

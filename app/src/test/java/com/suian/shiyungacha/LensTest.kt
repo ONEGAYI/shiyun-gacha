@@ -2,6 +2,7 @@ package com.suian.shiyungacha
 
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import kotlin.math.abs
 
 class LensTest {
@@ -39,6 +40,7 @@ class LensTest {
         assertEquals(20f,vel(m,0f,2f),.002f)
     }
 
+    @Category(BakedAssets::class)
     @Test fun openingAndClosingTheShutterCannotCrossTheCut() {
         val s=FilmSample { name -> java.io.File(Original.stage,name).readBytes() }
         for (n in 0..471) {
