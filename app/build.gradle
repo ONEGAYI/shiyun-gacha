@@ -8,6 +8,14 @@ def feast = providers.gradleProperty('feast').isPresent()
 def triple = providers.gradleProperty('triptych').isPresent()
 if (feast && !triple) throw new GradleException('请同时使用 -Ptriptych -Pfeast')
 
+// 发布沿用家庭版的代码、资源和测试，不复用试演安装身份或测试证书。
+def distribution = providers.gradleProperty('shiyunDistribution').getOrElse('false')
+if (!(distribution in ['true', 'false'])) throw new GradleException('shiyunDistribution 只接受 true 或 false')
+def official = distribution == 'true'
+if (official && (feast || triple)) throw new GradleException('正式家庭版不接受独立审片开关')
+def familyVersion = new Properties()
+file('version.properties').withInputStream { familyVersion.load(it) }
+
 android {
     namespace 'com.suian.shiyungacha'
     compileSdk 36
@@ -33,7 +41,7 @@ android {
         // 家庭试演沿用原包名和本机签名，保留升级安装时的菜单。
         probe {
             initWith release
-            signingConfig signingConfigs.debug
+            signingConfig = official ? null : signingConfigs.debug
             matchingFallbacks = ['release']
             debuggable false
         }
@@ -58,9 +66,10 @@ android {
 
 androidComponents {
     onVariants(selector().withBuildType('probe')) { variant ->
+        if (official) variant.applicationId.set('com.suian.shiyungacha')
         variant.outputs.each {
-            it.versionCode.set(10)
-            it.versionName.set('0.9.0')
+            it.versionCode.set(familyVersion.getProperty('versionCode').toInteger())
+            it.versionName.set(familyVersion.getProperty('versionName'))
         }
     }
 }
@@ -206,7 +215,10 @@ def signs = layout.buildDirectory.dir('generated/feast-signs/assets')
 def stampTask = tasks.register('prepareFeastInk', Exec) {
     workingDir rootProject.projectDir
     inputs.files(rootProject.file('tools/breakfast/feast_type.py'),rootProject.file('tools/breakfast/recipes.py'))
-    inputs.property('font',providers.environmentVariable('SHIYUN_CALLIGRAPHY').getOrElse('simkai.ttf'))
+    def font = providers.environmentVariable('SHIYUN_CALLIGRAPHY').getOrElse('simkai.ttf')
+    inputs.property('font',font)
+    if (new File(font).isAbsolute()) inputs.file(font)
+    inputs.property('python',providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python'))
     outputs.dir(signs)
     commandLine providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python'), '-B',
         'tools/breakfast/feast_type.py', signs.get().asFile
