@@ -18,10 +18,10 @@ internal class RiverScene(source: NoonAssets) {
     private val glaze = steps.map { source.image("glaze$it.jpg") }
     private val eyes = steps.map { FloatArray(12).also { row -> film.sample(it.toFloat(), row) } }
     private val bank = source.image("shore.jpg")
-    private val bridge = source.image("bridge.png")
-    private val tunnel = source.image("vault.png")
-    private val willow = source.image("willow.png")
-    private val leaf = source.image("leaf.png")
+    private val bridge = source.layer("bridge")
+    private val tunnel = source.layer("vault")
+    private val willow = source.layer("willow")
+    private val leaf = source.layer("leaf")
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val rect = RectF()
     private val mouth = Path()

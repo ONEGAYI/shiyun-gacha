@@ -28,6 +28,7 @@ gradle.taskGraph.whenReady {
     ['prepareDinnerBowl', 'prepareThreeTakes'].each { name ->
         assert font in tasks.named(name).get().inputs.files.files : name
     }
+    assert file('tools/lunch/river/room_grid.py') in tasks.named('prepareLunchRoom').get().inputs.files.files
     def paper = tasks.named('prepareDinnerPaper').get()
     def rail = tasks.named('prepareDinnerRail').get()
     def stock = tasks.named('prepareDinnerStock').get()
