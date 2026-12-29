@@ -23,6 +23,18 @@ def unpack(data):
         size = data[at]
         names.append(data[at+1:at+1+size].decode('ascii'))
         at += 1+size
+    blocks = []
+
+    def block(size, shared):
+        nonlocal at
+        if shared:
+            index, = struct.unpack_from('<H', data, at)
+            at += 2
+            return blocks[index]
+        blocks.append(at)
+        at += size
+        return blocks[-1]
+
     track = []
     for _ in range(frames):
         count, = struct.unpack_from('<H', data, at)
@@ -35,14 +47,12 @@ def unpack(data):
             xy = light = None
             if cols:
                 n = (cols+1)*(rows+1)
-                xy = np.frombuffer(data, '<i2', 2*n, at).reshape(rows+1, cols+1, 2) / 8.
-                at += 4*n
+                xy = np.frombuffer(data, '<i2', 2*n, block(4*n, flags & 32)).reshape(rows+1, cols+1, 2) / 8.
                 if flags & 2:
-                    light = np.frombuffer(data, 'u1', n, at).reshape(rows+1, cols+1)
-                    at += n
+                    light = np.frombuffer(data, 'u1', n, block(n, flags & 64)).reshape(rows+1, cols+1)
             outline = np.frombuffer(data, '<i2', 2*clip, at).reshape(-1, 2) / 8.
             at += 4*clip
-            stack.append((names[part], matrix, alpha, flags, xy, light, outline))
+            stack.append((names[part], matrix, alpha, flags & 31, xy, light, outline))
         track.append(stack)
     if at != len(data):
         raise ValueError('trailing data')
@@ -82,6 +92,52 @@ class LiveTest(unittest.TestCase):
 
     def part(self, f, name):
         return next(layer for layer in self.track[f] if layer[0] == name)
+
+    def test_fixed_planes_keep_visible_pixels_but_not_offscreen_borders(self):
+        import paint_garden as garden
+        import painted
+        art, _ = painted.read_art(painted.ROOT, with_plate=False)
+        _, _, _, lip, under, *_ = garden.pieces(art)
+        for name, original, plane in (
+            ('lip', lip, ((-44,-16,0), (44,-16,0), (-44,-16,-4))),
+            ('under', under, ((-44,-16,-4), (44,-16,-4), (-44,-10,-4))),
+        ):
+            _, webp = cv.imencode('.webp', original, [cv.IMWRITE_WEBP_QUALITY, 97])
+            full = cv.imdecode(webp, -1)
+            crop = cv.imdecode(np.fromfile(self.out/'parts'/(name+'.webp'), np.uint8), -1)
+            self.assertLess(crop.shape[1], 1600, name)
+            self.assertEqual(crop.shape[0], full.shape[0])
+            # 用原始投影反解裁切位置。每个被删条带都必须完全处于画幅之外。
+            for f, layers in enumerate(self.track):
+                if not any(row[0] == name for row in layers):
+                    continue
+                a, b, c = garden.projection(f/30, *plane)
+                base = np.column_stack((b-a, c-a, a)) / a[2]
+                change = np.linalg.solve(base, self.part(f, name)[1])
+                width = full.shape[1]
+                left = round(change[0,2]*width)
+                right = left + crop.shape[1]
+                expected = [[crop.shape[1]/width,0,left/width], [0,1,0], [0,0,1]]
+                np.testing.assert_allclose(self.part(f, name)[1], base @ expected, rtol=1e-6, atol=1e-4)
+                np.testing.assert_array_equal(crop, full[:, left:right])
+                for x0, x1 in ((0, left+2), (right-2, width)):
+                    rect = np.float64([[x0/width,0,1],[x1/width,0,1],[x1/width,1,1],[x0/width,1,1]])
+                    xy = rect @ base.T
+                    polygon = (xy[:,:2] / xy[:,2:]).astype('f')
+                    screen = np.float32([[0,0],[720,0],[720,1280],[0,1280]])
+                    self.assertEqual(cv.intersectConvexConvex(polygon, screen)[0], 0, (name, f))
+
+    def test_reused_geometry_keeps_each_frames_lighting(self):
+        import paint_garden as garden
+        # 频繁重复的石面格点和帘前帘后经纬不必随每次绘制常驻。
+        self.assertLess((self.out / 'rig.bin').stat().st_size, 2304 * 1024)
+        stone = np.stack(np.meshgrid(np.arange(65)*16, np.arange(17)*64), -1)
+        for f, layers in enumerate(self.track):
+            for name, _, _, _, grid, light, _ in layers:
+                if name == 'stone':
+                    expected = garden.wet_light(65, 17, lens.opening(f/30))
+                    np.testing.assert_array_equal(grid, stone)
+                    np.testing.assert_array_equal(light, np.rint(expected*255))
 
     def test_peck_flip_hold_and_peek(self):
         for f, expected in ((52,(523,537)), (62,(534,547))):

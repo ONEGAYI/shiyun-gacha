@@ -80,6 +80,45 @@ class SparrowPlaybackTest {
         assertThrows(IllegalArgumentException::class.java) { SparrowRig(rail, data) }
     }
 
+    @Test fun repeatedGridAndLightAreIndependentlySeekableAndValidatedAtLoad() {
+        val rail = ByteArray(300 * 24)
+        val data = ByteBuffer.allocate(17000).order(ByteOrder.LITTLE_ENDIAN)
+        data.put("SG26".toByteArray()).putShort(300).putShort(1).put(5).put("stone".toByteArray())
+        var firstReference = 0
+        repeat(300) { f ->
+            data.putShort(1)
+            val flags = when (f) { 0 -> 2; 1 -> 2 + 32; else -> 2 + 32 + 64 }
+            data.put(0).put(-1).put(flags.toByte()).put(1).put(1).put(0)
+            floatArrayOf(1f,0f,f.toFloat(), 0f,1f,0f, 0f,0f,1f).forEach { data.putFloat(it) }
+            if (f == 0) {
+                repeat(8) { data.putShort((it - 4).toShort()) }  // 块 0：四角
+            } else {
+                if (f == 1) firstReference = data.position()
+                data.putShort(0)
+            }
+            when (f) {
+                0 -> data.putInt(0x04030201) // 块 1：暗
+                1 -> data.putInt(0x48474645) // 块 2：亮
+                else -> data.putShort((1 + f % 2).toShort())
+            }
+        }
+        val bytes = data.array().copyOf(data.position())
+        val scene = SparrowRig(rail, bytes)
+        for (f in listOf(299, 0, 1, 216, 299)) {
+            scene.draw(f) { layer ->
+                assertEquals(f.toFloat(), layer.matrix[2], 0f)
+                assertEquals(-.5f, layer.vertices.first(), 0f)
+                assertEquals(.375f, layer.vertices.last(), 0f)
+                assertEquals(if (f % 2 == 0) 0xff040404.toInt() else 0xff484848.toInt(), layer.colors.last())
+            }
+        }
+        for (bad in listOf(1, 2, 65535)) { // 明暗不能作顶点，也不能前引或越界。
+            bytes[firstReference] = bad.toByte()
+            bytes[firstReference + 1] = (bad ushr 8).toByte()
+            assertThrows(IllegalArgumentException::class.java) { SparrowRig(rail, bytes) }
+        }
+    }
+
     @Test fun actualBackdropDrawsAreCountedOnceWithoutTheFinalHoldOrQuickRedraw(){
         val samples = SceneSamples(FamilyScene.SPARROW)
         assertTrue(samples.include(0))
