@@ -33,7 +33,7 @@ def bake = { String part, inputsForPart, Closure extra ->
 }
 def lens = bake('camera', []) {}
 def water = bake('canal', pigment) { task ->
-    task.dependsOn 'generateStage', 'prepareFeastTable'
+    task.dependsOn 'syncStageAssets', 'prepareFeastTable'
     task.inputs.files(market.map { it.asFileTree.matching { include 'noon.glb', 'atlunch.glb', 'willow.webp' } }, lacquer)
     task.args market.get().asFile, lacquer.get().asFile
 }

@@ -53,7 +53,7 @@ python -B tools/lunch/river/compose.py D:/CODE/temp/shiyun-gacha/lunch-v22 --ste
 $work = 'D:/CODE/temp/shiyun-gacha/lunch-v22'
 New-Item -ItemType Directory -Force $work | Out-Null
 $env:BLENDER = 'D:/APP/_ForArt/Blender/blender.exe'
-.\gradlew.bat --offline :app:generateStage :app:prepareFeastPlates :app:prepareFeastInk :app:prepareFeastTable > "$work/assets.log" 2>&1
+.\gradlew.bat --offline :app:generateStageVisuals :app:prepareFeastPlates :app:prepareFeastInk :app:prepareFeastTable > "$work/assets.log" 2>&1
 $rc = $LASTEXITCODE; Add-Content "$work/assets.log" "EXIT=$rc"
 if ($rc) { throw '请检查 assets.log' }
 python -B tools/lunch/river/compose.py $work > "$work/render.log" 2>&1
@@ -113,7 +113,7 @@ python -B tools/lunch/shoot.py through_window app/build/lunch
 在独立工作树根目录使用[安卓构建工具链](../../README.md)及 FFmpeg / FFprobe。Python 3.13 需有 NumPy、Numba、Pillow、OpenCV。先准备生成物，不需要 APK 或设备。以《瓷匙捞日》为例：
 
 ~~~powershell
-.\gradlew.bat --offline :app:generateStage :app:prepareFeastPlates :app:prepareFeastInk :app:prepareFeastTable
+.\gradlew.bat --offline :app:generateStageVisuals :app:prepareFeastPlates :app:prepareFeastInk :app:prepareFeastTable
 python -B -m unittest discover -s tools/lunch -p "test_*.py"
 python -B tools/lunch/shoot.py sunfish app/build/lunch --step look
 python -B tools/lunch/shoot.py sunfish app/build/lunch

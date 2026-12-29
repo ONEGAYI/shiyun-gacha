@@ -177,7 +177,8 @@ Windows 下在项目根目录双击 **build.cmd**，或在终端执行：
 
 | 想做什么 | 在根目录执行 |
 | --- | --- |
-| 生成模型、纹理、动作与混音 | `.\gradlew.bat :app:generateStage` |
+| 生成共用的模型、纹理、动作和界面图 | `.\gradlew.bat :app:generateStageVisuals` |
+| 为原版单抽和独立审片生成完整舞台（含旧混音） | `.\gradlew.bat :app:generateStage` |
 | 生成随附的 21 道餐品和[资源清单](docs/base-pack.md#21-道迁移清单) | `.\gradlew.bat :app:prepareBasePack` |
 | 只生成早雀部件、动作谱、帘沿与分轨 | `.\gradlew.bat :app:prepareSparrow` |
 | 只生成午餐摄影表、场景与分轨 | `.\gradlew.bat :app:prepareLunch` |
@@ -190,7 +191,7 @@ Windows 下在项目根目录双击 **build.cmd**，或在终端执行：
 - **制作原件**：[场景和相机校准](art/scene/)、[街景原画](art/illustrations/)、[早雀原画](art/gust/)、[折夜原画](art/fold/)、[握筷原画](art/celestial/hand.png)、[摊位配方](art/market/stalls.json)与[配乐和拟音原件](art/audio/)。这些输入保留在 Git 中。
 - **代码**：[Android](app/src/main/java/)、[着色器](app/src/main/materials/)、[美术生成器](tools/art/ART_DIRECTION.md)。[构建任务](app/art.gradle)分组跟踪输入，改菜名或 Kotlin 不重新烘焙竹笼。
 - **随附菜品**：在[目录原件](art/pack/catalog.json)改菜名、分类和标签。家庭版从 `app/build/packs/base.sypack` 取整包，菜单根据生效的模型和贴图重拍小图。独立开席审片仍读取原食器。
-- **家庭版资源**：`app/build/generated/storefront/` 只带三餐首页需要的模型、材质和插画。早雀 `sparrow-live/` 和折夜 `dinner-live/` 收原画部件、动作数据和镜头轨迹，由手机按时间绘制；午餐 `lunch-*/` 保留关键视图与投影网格。揭晓时的菜和食器从同一真实餐单取出。
+- **家庭版资源**：家庭版只制作当下的三餐音轨和食器拟音，不需要原版的 `air.wav` 或 `score.wav`。`app/build/generated/storefront/` 只带三餐首页需要的模型、材质和插画。早雀 `sparrow-live/` 和折夜 `dinner-live/` 收原画部件、动作数据和镜头轨迹，由手机按时间绘制；午餐 `lunch-*/` 保留关键视图与投影网格。揭晓时的菜和食器从同一真实餐单取出。
 - **独立审片和制作中间件**：`app/build/generated/shiyun/`、`animatic/`、`three/` 和 `app/build/three-materials/` 仍服务制作与独立审片，家庭版不会整目录打入。构建产物、模拟器、预览和运行日志都不进 Git。
 
 [核对体积与版本差额](docs/apk-size.md)：使用正式构建计量。正式版开启 R8 和资源缩减，日常 `.probe` 仍方便排查，二者体积不能直接对比。

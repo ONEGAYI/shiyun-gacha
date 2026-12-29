@@ -72,6 +72,9 @@ gradle.taskGraph.whenReady { graph ->
         boardActivity: kotlin.sources.files.any { it.name == "AnimaticActivity.kt" },
         homeTrack: variant.buildConfigFields.get()["HOME_TRACK"]?.value,
         storefrontConsumers: usesStorefront*.name,
+        legacyAudio: graph.allTasks.findAll { it.name in ['bakeSound', 'mixAnimatic'] }.collectEntries {
+            [(it.name): it.inputs.files.asFileTree.files.findAll { it.name.endsWith('.wav') }*.name.sort()]
+        },
         tasks: graph.allTasks.findAll { it.project == app }*.name,
         staging: graph.allTasks.findAll { it.path == ':app:buildBasePack' }.collectMany {
             it.outputs.files.files.collect(path)
@@ -92,6 +95,7 @@ def inspect(variant, *flags):
         result = subprocess.run([
             WRAPPER, "--offline", "--dry-run", "--console=plain", "-I", init, *flags,
             f":app:test{variant}UnitTest", f":app:assemble{variant}",
+            *([":app:lintProbe"] if variant == "Probe" else []),
         ], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             encoding="utf-8", errors="replace")
         for line in result.stdout.splitlines():
@@ -117,8 +121,18 @@ class FamilyBuild(unittest.TestCase):
             self.assertEqual(triple, path in assets, path)
         self.assertEqual(THREE if triple else set(), THREE.intersection(model["tasks"]))
         self.assertEqual(set() if family else BOARD, BOARD.intersection(model["tasks"]))
-        # 拍菜、午餐和几何测试仍使用完整制作目录，不能为减包而删掉这些生产任务。
-        self.assertIn("generateStage", model["tasks"])
+        # 家庭版的组装、单测和 lint 均不能触发旧混音；原版审片仍要提供完整舞台。
+        tasks = model["tasks"]
+        self.assertEqual(not family, "bakeSound" in tasks)
+        self.assertEqual(not family, "generateStage" in tasks)
+        masters = ["air.wav", "foley.wav", "score.wav"]
+        self.assertEqual({} if family else {"bakeSound": masters, "mixAnimatic": masters},
+                         model["legacyAudio"])
+        self.assertTrue({"bakeScene", "bakeMotion", "bakeClouds", "bakeIllustrations", "bakePorcelain"}
+                        .issubset(tasks))
+        if family:
+            self.assertIn("lintAnalyzeProbe", tasks)
+            self.assertIn("testProbeUnitTest", tasks)
         self.assertIn("compileStage", model["tasks"])
         for scene in ("sparrow", "dinner"):
             self.assertNotIn(f"build/generated/{scene}/assets", assets)

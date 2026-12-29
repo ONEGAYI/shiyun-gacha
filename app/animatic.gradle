@@ -9,7 +9,7 @@ def stage = layout.buildDirectory.dir('generated/shiyun/assets/stage')
 def table = new File(tools,'timing.csv')
 def shoot = tasks.register('shootAnimatic', Exec) {
     group = 'art'
-    dependsOn tasks.named('generateStage')
+    dependsOn tasks.named('syncStageAssets')
     inputs.files(new File(tools,'dive.py'), table)
     inputs.files(stage.map { it.asFileTree.matching { include '**/*.bin' } })
     inputs.property('python',python)
@@ -25,7 +25,7 @@ def shoot = tasks.register('shootAnimatic', Exec) {
 def mix = tasks.register('mixAnimatic', Exec) {
     group = 'art'
     inputs.files(new File(tools,'sound.py'), table, new File(repo,'tools/art/sound/mix.py'))
-    inputs.dir(new File(repo,'art/audio'))
+    inputs.files(rootProject.files('art/audio/score.wav', 'art/audio/air.wav', 'art/audio/foley.wav'))
     inputs.properties(python:python, ffmpeg:providers.environmentVariable('FFMPEG').getOrElse('ffmpeg'))
     def dest = resources.get().dir('raw').asFile
     outputs.dir(dest)

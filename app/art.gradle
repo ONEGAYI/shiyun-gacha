@@ -11,7 +11,6 @@ def repo = rootProject.projectDir
 def tools = new File(repo, 'tools/art')
 def sources = new File(repo, 'art')
 def generated = layout.buildDirectory.dir('generated/shiyun')
-def parts = []
 def tool = { key, fallback -> providers.environmentVariable(key).getOrElse(fallback) }
 def python = tool('SHIYUN_PYTHON', System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3')
 def blender = tool('BLENDER', 'blender')
@@ -61,12 +60,12 @@ def part = { String name, List sourceFiles, Map commands, Closure recipe ->
             ops.files.delete { delete(work) }
         }
     }
-    parts << registration
+    registration.map { product.get() }
 }
 
 def scene = new File(sources, 'scene/scene.blend')
 def flight = new File(sources, 'scene/flight.json')
-part('bakeScene', [scene, flight, new File(tools, 'render_device.py'), scripts('assets'),
+def geometry = part('bakeScene', [scene, flight, new File(tools, 'render_device.py'), scripts('assets'),
                    scripts('players'), scripts('lane'), scripts('optics')],
      [python:python, blender:blender, renderDevice:tool('SHIYUN_RENDER_DEVICE', '')]) { run, stage, work ->
     def shoot = { String path, List extra = [] ->
@@ -84,47 +83,67 @@ part('bakeScene', [scene, flight, new File(tools, 'render_device.py'), scripts('
     shoot('optics/lettering.py')
 }
 
-part('bakeMotion', [flight, new File(repo, 'tools/bake_stage.py'), scripts('motion')],
+def motion = part('bakeMotion', [flight, new File(repo, 'tools/bake_stage.py'), scripts('motion')],
      [python:python]) { run, stage, work ->
     run(python, '-B', 'tools/bake_stage.py')
 }
 
-part('bakeClouds', [scripts('heaven')], [python:python, cxx:compiler]) { run, stage, work ->
+def clouds = part('bakeClouds', [scripts('heaven')], [python:python, cxx:compiler]) { run, stage, work ->
     def exe = new File(work, 'cloud.exe')
     run(compiler, '-O3', '-std=c++17', '-fopenmp', 'tools/art/heaven/cloud.cpp', '-o', exe)
     run(exe, new File(stage, 'cloud.rgba'))
     run(python, '-B', 'tools/art/heaven/bank.py')
 }
 
-part('bakePorcelain', [scripts('porcelain')], [python:python]) { run, stage, work ->
+def porcelain = part('bakePorcelain', [scripts('porcelain')], [python:python]) { run, stage, work ->
     run(python, '-B', 'tools/art/porcelain/market.py')
 }
 
-part('bakeIllustrations', [scripts('illustrations'), new File(sources, 'illustrations')],
+def illustrations = part('bakeIllustrations', [scripts('illustrations'), new File(sources, 'illustrations')],
      [python:python, magick:magick]) { run, stage, work ->
     run(python, '-B', 'tools/art/illustrations/bake.py')
 }
 
-part('bakeSound', [new File(sources, 'audio'), new File(tools, 'sound/mix.py')],
+// 旧镜头只使用这三份母带。改动今天的三餐分轨不应触发重混。
+def sound = part('bakeSound', [new File(tools, 'sound/mix.py'),
+    new File(sources, 'audio/air.wav'), new File(sources, 'audio/score.wav'), new File(sources, 'audio/foley.wav')],
      [python:python, ffmpeg:ffmpeg]) { run, stage, work ->
     run(python, '-B', 'tools/art/sound/mix.py')
 }
 
-def generate = tasks.register('generateStage', Sync) {
+// 三个 Sync 各拥有一个互不重叠的目录，单独生成画面不会清掉上一次审片的声音。
+def assets = tasks.register('syncStageAssets', Sync) {
     group = 'art'
-    description = '从原始场景、原画和脚本生成舞台模型、纹理、镜头、声音与界面图。'
-    from(parts)
-    from(new File(sources, 'market/stalls.json')) { into 'assets/stage/market' }
-    into generated
+    [geometry, motion, clouds, porcelain, illustrations].each { source ->
+        from(source.map { it.dir('assets') })
+    }
+    from(new File(sources, 'market/stalls.json')) { into 'stage/market' }
+    into generated.map { it.dir('assets') }
     includeEmptyDirs = false
     duplicatesStrategy = DuplicatesStrategy.FAIL
+}
+
+def visuals = tasks.register('generateStageVisuals', Sync) {
+    group = 'art'
+    description = '生成舞台模型、纹理、镜头和界面图，不制作旧版单抽混音。'
+    dependsOn assets
+    from(illustrations.map { it.dir('res/drawable-nodpi') })
+    into generated.map { it.dir('res/drawable-nodpi') }
+}
+
+def generate = tasks.register('generateStage', Sync) {
+    group = 'art'
+    description = '为原版与独立审片生成完整舞台，包含旧版混音。'
+    dependsOn visuals
+    from(sound.map { it.dir('res/raw') })
+    into generated.map { it.dir('res/raw') }
 }
 
 // 首页只取 Market 和 Gpu 使用的文件。餐品、午餐与原版镜头测试仍读完整制作目录。
 def storefront = layout.buildDirectory.dir('generated/storefront')
 def home = tasks.register('prepareStorefront', Sync) {
     group = 'art'
-    dependsOn generate, 'compileStage'
+    dependsOn visuals, 'compileStage'
     def recipe = new File(sources, 'market/stalls.json')
     inputs.file(recipe)
     def pictures = ['assets/stage/market/stalls.json', 'assets/stage/grain.rgba',
@@ -162,11 +181,12 @@ android.sourceSets.probe.res.srcDir(storefront.map { it.dir('res') })
 tasks.matching { it.name == 'preProbeBuild' }.configureEach { dependsOn home }
 
 tasks.withType(Test).configureEach {
-    dependsOn generate
-    inputs.dir(generated).withPathSensitivity(PathSensitivity.RELATIVE)
     if (name == 'testProbeUnitTest') {
         dependsOn home
-        inputs.dir(storefront).withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.files(assets, visuals, storefront).withPathSensitivity(PathSensitivity.RELATIVE)
+    } else {
+        dependsOn generate
+        inputs.dir(generated).withPathSensitivity(PathSensitivity.RELATIVE)
     }
     systemProperty 'shiyun.generated', generated.get().asFile.absolutePath
 }

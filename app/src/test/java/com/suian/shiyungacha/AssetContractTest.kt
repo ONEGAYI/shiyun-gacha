@@ -55,9 +55,14 @@ class AssetContractTest {
         }
     }
 
-    @Test fun soundIsMixedFromMastersBeforePackaging() {
+    @Test fun oldMixBelongsOnlyToTheOriginalScene() {
         val path = "res/raw/plunge.ogg"
         assertFalse("不能从源集读取上次混好的声轨",File("src/main",path).exists())
+        if (BuildConfig.BUILD_TYPE == "probe") {
+            assertEquals(0, BuildConfig.HOME_TRACK)
+            assertFalse(File(Original.generated.parentFile, "storefront/$path").exists())
+            return
+        }
         val sound = File(Original.generated,path)
         val header = ByteArray(4)
         sound.inputStream().use { assertEquals(4,it.read(header)) }

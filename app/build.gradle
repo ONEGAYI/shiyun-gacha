@@ -174,7 +174,7 @@ def mesh = tasks.register('prepareFeastPlates') {
     def actor=layout.buildDirectory.dir('generated/shiyun/assets/stage/acting')
     def blender=providers.environmentVariable('BLENDER').getOrElse('blender')
     group = 'art'
-    dependsOn compileHost, 'generateStage'
+    dependsOn compileHost, 'syncStageAssets'
     inputs.property('blender',blender)
     inputs.files(fileTree(source) {
         include '*.py','WritePlates.java'
