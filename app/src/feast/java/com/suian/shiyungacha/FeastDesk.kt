@@ -122,15 +122,6 @@ internal class FeastDesk(
         resumeTrack=false
         host.releaseTrack()
     }
-    /** 空景在预读中缺帧：从当前一桌继续入格，不走 open(true) 的整餐重抽。 */
-    fun simpleShow() {
-        if(activeStage==null || host.isFinishing || host.isDestroyed)return
-        val carried=show.elapsed(show.current(now()-started)).toLong().coerceAtLeast(0L)
-        closeStage("error")
-        show=showing(false)
-        started=now()-carried
-        invalidate()
-    }
     fun landed(place:Serving.Place){
         if(contacts.strike(place)) sounds?.play("set",place.seat.x)
     }
@@ -329,7 +320,7 @@ internal class FeastDesk(
         film?.startRecording()
         film?.seek(show.firstFrame)
         resetScroll()
-        activeStage?.start()
+        activeStage?.start(width, height)
         if(show.playTrack){
             // 家庭场景只演一次，准备好的播放器就在首样本，不在开演前重复异步 seek。
             if(!host.integrated) audio?.seekTo(show.firstFrame.toLong()*1000L/60L,MediaPlayer.SEEK_CLOSEST)

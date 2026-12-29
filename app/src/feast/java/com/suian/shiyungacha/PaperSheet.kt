@@ -1,0 +1,123 @@
+package com.suian.shiyungacha
+
+import java.nio.ByteBuffer
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.hypot
+
+/** 对应 hinges.shot：齐次相机，4 壁、4 盖、匣底各四个 (x,y,深度)，画序，床高。 */
+internal class PaperSheet(val values: FloatArray) {
+    val bed get() = values[129]
+    fun layer(i: Int) = values[120+i].toInt()
+    fun x(face: Int, i: Int) = values[12 + face*12 + i*3]
+    fun y(face: Int, i: Int) = values[13 + face*12 + i*3]
+    fun depth(face: Int, i: Int) = values[14 + face*12 + i*3]
+
+    init {
+        require(values.all { it.isFinite() })
+        var seen = 0
+        for (i in 0..8) {
+            val face = layer(i)
+            require(face in 0..8 && values[120+i] == face.toFloat() && seen and (1 shl face) == 0)
+            seen = seen or (1 shl face)
+            for (j in 0..3) require(depth(face, j) > 0f)
+        }
+    }
+
+    // 屏幕左上为原点，顺时针时靛背迎向观众，才遮住食器。
+    fun back(n: Int) = (x(n,1)-x(n,0))*(y(n,2)-y(n,0)) > (y(n,1)-y(n,0))*(x(n,2)-x(n,0))
+}
+
+/** 开场准备一次，绝不改写交给 GL 的 direct buffer。翻过最后一张纸后共用全透遮罩。 */
+internal class PaperCover {
+    private val width = FoldFrame.WIDTH
+    private val height = FoldFrame.HEIGHT
+    private val pixels = ByteArray(width*height)
+    private val bits = IntArray(pixels.size)
+    private val xs = FloatArray(6)
+    private val ys = FloatArray(6)
+    private val edges = FloatArray(6)
+    private var clear: ByteBuffer? = null
+
+    fun build(frame: Int, paper: PaperSheet): ByteBuffer? {
+        if (frame !in 182..202) return null
+        if (frame == 182) return snapshot()
+        val standing = frame <= 189
+        if (!standing && (0..7).none { paper.back(it) }) {
+            clear?.let { return it }
+            pixels.fill(-1)
+            return snapshot().also { clear = it }
+        }
+        bits.fill(if (standing) 0 else 65535)
+        if (standing) {
+            // 竖壁内只能看见两扇内盖之间的开口，不能让高杯从匣外探出。
+            val corners = intArrayOf(0,3,2, 3,2,1)
+            for (i in corners.indices) {
+                xs[i] = paper.x(4+i/3, corners[i])
+                ys[i] = paper.y(4+i/3, corners[i])
+            }
+            stamp(6, true)
+        }
+        for (n in 0..7) {
+            if (!paper.back(n)) continue
+            for (i in 0..3) {
+                xs[i] = paper.x(n,i)
+                ys[i] = paper.y(n,i)
+            }
+            stamp(4, false)
+            // 纸芯和铰链也在前景。沿四条边各向外挪 5/8 单位，等效原版 4× 下 5px 描边。
+            for (i in 0..3) {
+                val j = (i+1)%4
+                val dx = paper.x(n,j) - paper.x(n,i)
+                val dy = paper.y(n,j) - paper.y(n,i)
+                val w = .625f / hypot(dx,dy)
+                xs[0] = paper.x(n,i); ys[0] = paper.y(n,i)
+                xs[1] = paper.x(n,j); ys[1] = paper.y(n,j)
+                xs[2] = xs[1]+dy*w; ys[2] = ys[1]-dx*w
+                xs[3] = xs[0]+dy*w; ys[3] = ys[0]-dx*w
+                stamp(4, false)
+            }
+        }
+        for (i in bits.indices) pixels[i] = ((Integer.bitCount(bits[i])*255+8)/16).toByte()
+        return snapshot()
+    }
+
+    private fun snapshot() = ByteBuffer.allocateDirect(pixels.size).apply {
+        put(pixels)
+        flip()
+    }.asReadOnlyBuffer()
+
+    // 4×4 子像素存在一个整数的低 16 位。按扫描线填区间，重叠纸边不重复扣透明度。
+    private fun stamp(n: Int, open: Boolean) {
+        var low = ys[0]
+        var high = low
+        for (i in 1 until n) {
+            low = minOf(low, ys[i])
+            high = maxOf(high, ys[i])
+        }
+        val end = ceil(high*4).toInt().coerceAtMost(height*4)
+        for (y in floor(low*4).toInt().coerceAtLeast(0) until end) {
+            val v = (y+.5f)*.25f
+            var count = 0
+            for (i in 0 until n) {
+                val j = (i+1)%n
+                if ((ys[i]>v) == (ys[j]>v)) continue
+                edges[count++] = xs[i] + (xs[j]-xs[i])*((v-ys[i])/(ys[j]-ys[i]))
+            }
+            java.util.Arrays.sort(edges, 0, count)
+            val row = (y/4)*width
+            val shift = (y%4)*4
+            for (i in 0 until count step 2) {
+                val l = (edges[i]*4+.5f).toInt().coerceAtLeast(0)
+                val r = (edges[i+1]*4+.5f).toInt().coerceAtMost(width*4)
+                for (x in l/4 until (r+3)/4) {
+                    val a = maxOf(0, l-4*x)
+                    val b = minOf(4, r-4*x)
+                    val mask = ((1 shl b) - (1 shl a)) shl shift
+                    val k = row+x
+                    bits[k] = if (open) bits[k] or mask else bits[k] and mask.inv()
+                }
+            }
+        }
+    }
+}

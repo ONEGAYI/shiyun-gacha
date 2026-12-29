@@ -1,5 +1,25 @@
 package com.suian.shiyungacha
 
+/** 只有留在首页揭晓的旧试演才用本地电影。家庭版由独立的开席页准备三餐。 */
+internal class HomeFilmWarmup(private val localDraw: Boolean) {
+    private var ready = false
+
+    inline fun idle(nanos: Long, warmNext: () -> Boolean, primeSound: () -> Unit) {
+        if (!localDraw || ready || nanos <= 340_000_000L) return
+        ready = warmNext()
+        if (ready) primeSound()
+    }
+
+    inline fun prepare(load: () -> Unit): Boolean {
+        check(localDraw) { "家庭版应由开席页揭晓" }
+        if (ready) return true
+        load()
+        ready = true
+        // 从下一次真实垂直同步起算，不把首次加载时间算进流星下落。
+        return false
+    }
+}
+
 /** 同一个时钟驱动镜头、表演、星与雾。若接触拍被跳掉，先交这张，下一拍即追上真实时钟。 */
 internal class Playhead {
     private var firstAttempt: Long? = null

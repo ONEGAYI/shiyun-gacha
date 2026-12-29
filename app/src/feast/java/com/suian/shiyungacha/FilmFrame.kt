@@ -1,6 +1,6 @@
 package com.suian.shiyungacha
 
-/** 早、晚餐的每张空景对应一个盘底快照。先随原片，再连着同一只盘子送到餐位。 */
+/** 早、晚餐实时景与盘底共用同一时刻的快照。先随相机，再连着同一只盘子送到餐位。 */
 internal sealed interface FilmFrame {
     val index: Int
     val visible: Boolean

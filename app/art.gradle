@@ -1,7 +1,7 @@
 import org.gradle.api.file.FileSystemOperations
 import org.gradle.process.ExecOperations
 
-// 每组只写自己的目录。全部成功后才把运行时文件同步到 Android 的两个生成源集。
+// 每组只写自己的目录。全部成功后先汇总制作原件，各变体再选自己的运行资源。
 interface ArtServices {
     @Inject ExecOperations getExec()
     @Inject FileSystemOperations getFiles()
@@ -120,11 +120,53 @@ def generate = tasks.register('generateStage', Sync) {
     duplicatesStrategy = DuplicatesStrategy.FAIL
 }
 
-android.sourceSets.main.assets.srcDir(generated.map { it.dir('assets') })
-android.sourceSets.main.res.srcDir(generated.map { it.dir('res') })
-tasks.named('preBuild').configure { dependsOn generate }
+// 首页只取 Market 和 Gpu 使用的文件。餐品、午餐与原版镜头测试仍读完整制作目录。
+def storefront = layout.buildDirectory.dir('generated/storefront')
+def home = tasks.register('prepareStorefront', Sync) {
+    group = 'art'
+    dependsOn generate, 'compileStage'
+    def recipe = new File(sources, 'market/stalls.json')
+    inputs.file(recipe)
+    def pictures = ['assets/stage/market/stalls.json', 'assets/stage/grain.rgba',
+                    'res/drawable-nodpi/wordmark.webp', 'res/drawable-nodpi/fortune.webp'] as Set
+    new groovy.json.JsonSlurper().parse(recipe).values().each { stall ->
+        // 早餐主角在 market/ 之外，同一模型也可以被多个摊位复用。
+        pictures.add("assets/stage/${stall.hero}.glb".toString())
+        pictures.add("assets/stage/${stall.sides}.glb".toString())
+        pictures.add("assets/stage/market/${stall.horizon}.webp".toString())
+    }
+    def materials = layout.buildDirectory.dir('stage-materials')
+    def shaders = ['black', 'breath', 'canal', 'passage', 'vessel'].collect {
+        "materials/${it}.filamat".toString()
+    }
+    // Sync 的 include 遇到缺文件只会跳过；逐项声明必需输入，缺模型或材质时让构建失败。
+    pictures.each { path -> inputs.file(generated.map { it.file(path) }) }
+    shaders.each { path -> inputs.file(materials.map { it.file(path) }) }
+    from(generated) { include pictures }
+    from(materials) { include shaders; into 'assets' }
+    into storefront
+    includeEmptyDirs = false
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    // Gradle 默认忽略后来放回输出目录的文件；发现多余文件时必须让 Sync 真正执行清理。
+    def expected = pictures + shaders.collect { "assets/$it".toString() }
+    outputs.upToDateWhen {
+        def base = storefront.get().asFile.toPath()
+        def actual = storefront.get().asFileTree.files.collect {
+            base.relativize(it.toPath()).toString().replace(File.separator, '/')
+        } as Set
+        actual == expected
+    }
+}
+android.sourceSets.probe.assets.srcDir(storefront.map { it.dir('assets') })
+android.sourceSets.probe.res.srcDir(storefront.map { it.dir('res') })
+tasks.matching { it.name == 'preProbeBuild' }.configureEach { dependsOn home }
+
 tasks.withType(Test).configureEach {
     dependsOn generate
     inputs.dir(generated).withPathSensitivity(PathSensitivity.RELATIVE)
+    if (name == 'testProbeUnitTest') {
+        dependsOn home
+        inputs.dir(storefront).withPathSensitivity(PathSensitivity.RELATIVE)
+    }
     systemProperty 'shiyun.generated', generated.get().asFile.absolutePath
 }

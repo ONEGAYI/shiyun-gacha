@@ -1,5 +1,5 @@
 """发版与本机试演共用资产；发布入口须校验身份、版本与实际附件。"""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
 import os
@@ -87,11 +87,10 @@ class DistributionTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     dist.check_embedded(apk,archive)
 
-    def test_local_and_cloud_stage_the_same_four_files_to_separate_directories(self):
+    def stage_fixture(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         build = root / "app/build"
         cloud = root / "build/distribution"
-        local = root / "本地 预演"
         apk = build / "outputs/apk/probe/app-probe-unsigned.apk"
         base = build / "packs/base.sypack"
         apk.parent.mkdir(parents=True)
@@ -99,6 +98,8 @@ class DistributionTests(unittest.TestCase):
         base.write_bytes(pack())
         with ZipFile(apk, "w") as archive:
             archive.writestr("assets/packs/base.sypack", base.read_bytes())
+            # 有残留时逐条列出；stage 是旁路诊断，不额外阻断或重打 APK。
+            archive.writestr("assets/fold/frames/001.jpg", b"legacy")
 
         def generate(script, *args):
             if script == "tools/pack/cli.py":
@@ -110,7 +111,7 @@ class DistributionTests(unittest.TestCase):
                 self.assertEqual("tools/release/creator_kit.py", script)
                 args[-1].write_bytes(b"kit")
 
-        self.enterContext(patch.multiple(dist, BUILD=build, OUT=cloud))
+        self.enterContext(patch.multiple(dist, ROOT=root, BUILD=build, OUT=cloud))
         # Windows 清空再写回系统环境会丢失空值变量（如 GIT_CONFIG_VALUE_0）。
         env = dict(os.environ, ANDROID_HOME=str(root), GITHUB_REPOSITORY="ci/fork")
         self.enterContext(patch.object(os, "environ", env))
@@ -118,9 +119,30 @@ class DistributionTests(unittest.TestCase):
         align = self.enterContext(patch.object(subprocess, "run"))
         badging = f"package: name='{dist.APP_ID}' versionName='1.2.3' versionCode='15'"
         aapt = self.enterContext(patch.object(subprocess, "check_output", return_value=badging))
+        return root, apk, base, cloud, align, aapt
+
+    def test_local_and_cloud_stage_the_same_four_files_to_separate_directories(self):
+        root, apk, base, cloud, align, aapt = self.stage_fixture()
+        local = root / "本地 预演"
+        reports = root / "build/reports"
+        detail = reports / "apk-size.json"
+        summary = reports / "apk-size.md"
+
+        def check_report():
+            data = json.loads(detail.read_text(encoding="utf-8"))
+            self.assertFalse(data["passed"])
+            self.assertEqual("family-unsigned.apk", data["current"]["apk"])
+            self.assertEqual(apk.stat().st_size, data["current"]["apk_bytes"])
+            self.assertEqual(base.stat().st_size, data["current"]["groups"]["base_pack"]["stored_bytes"])
+            self.assertIn("assets/fold/frames/", summary.read_text(encoding="utf-8"))
+
         with redirect_stdout(io.StringIO()):
             dist.stage("1.2.3", 15, "v1.2.3")
+            check_report()
+            detail.write_text("old")
+            summary.write_text("old")
             dist.stage("1.2.3", 15, "v1.2.3", output=local, repo="ONEGAYI/shiyun-gacha")
+            check_report()
         sdk = root / "build-tools/36.0.0"
         ext = ".exe" if os.name == "nt" else ""
         align.assert_called_with([sdk / ("zipalign" + ext), "-c", "-P", "16", "4", apk], check=True)
@@ -133,3 +155,23 @@ class DistributionTests(unittest.TestCase):
             text = (folder / "notes.md").read_text(encoding="utf-8")
             self.assertTrue(text.startswith("家庭版\n"))
             self.assertIn(f"https://github.com/{repo}/blob/v1.2.3/docs/pack-developer.md", text)
+
+    def test_stage_warns_when_report_directory_unavailable_without_changing_delivery(self):
+        root, apk, _, cloud, _, _ = self.stage_fixture()
+        (root / "build").mkdir()
+        (root / "build/reports").write_text("occupied")
+        with redirect_stderr(io.StringIO()) as warning, redirect_stdout(io.StringIO()):
+            dist.stage("1.2.3", 15, "v1.2.3")
+        self.assertIn("体积报告", warning.getvalue())
+        self.assertEqual("occupied", (root / "build/reports").read_text())
+        self.assertEqual(4, len(list(cloud.iterdir())))
+        self.assertEqual(apk.read_bytes(), (cloud / "family-unsigned.apk").read_bytes())
+
+    def test_stage_never_puts_reports_in_a_custom_delivery_directory(self):
+        root, _, _, _, _, _ = self.stage_fixture()
+        output = root / "build/reports"
+        with redirect_stderr(io.StringIO()) as warning, redirect_stdout(io.StringIO()):
+            dist.stage("1.2.3", 15, "v1.2.3", output=output)
+        self.assertCountEqual([p.name for p in output.iterdir()], [
+            "family-unsigned.apk", "shiyun-base-1.2.0.sypack", "shiyun-pack-kit-v1.2.3.zip", "notes.md"])
+        self.assertIn("体积报告", warning.getvalue())

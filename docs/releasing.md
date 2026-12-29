@@ -4,7 +4,7 @@
 
 | 入口 | 做什么 | 公开发布 |
 | --- | --- | --- |
-| PR 到 main 或推送 main | 日常 CI：检查发行工具、官方包、家庭版和兼容性，不烘焙全片 | 否 |
+| PR 到 main 或推送 main | 日常 CI：检查发行工具、官方包、家庭版和兼容性，不组装完整 APK | 否 |
 | 本机 `local.py v1.2.3` | 用本地标签完整构建，检查并暂存未签名 APK 和发布材料 | 否 |
 | 本机 `local.py v1.2.3 --publish --keystore …` | 核对远端，构建、签名、验签，再上传并回读 | 是 |
 | Actions → **CI** → Run workflow | 用托管机 CPU 完整构建，不签名 | 否 |
@@ -98,6 +98,10 @@ gh workflow run release.yml --ref v1.2.3
 | Variable | `ANDROID_CERT_SHA256` | 与本地入口核对一致的正式证书 SHA-256 指纹，有无冒号均可。不是 APK 文件摘要 |
 
 云端只在独立签名作业读取签名 Secret，不运行 Gradle。仅最后的发布作业有 `contents: write`。不要对来自 fork 的 PR 开放签名环境。
+
+## 包体计量
+
+正式构建保留双 ABI、三餐和 21 道菜，启用 R8 和资源缩减。暂存完成后，在 `build/reports/apk-size.md` 查看未签名 APK 的分类与异常路径。比较已发布版本或核对 80 MiB 上限，用[体积对账命令](apk-size.md)检查同口径的签名包。报告和 R8 映射表不属于三份公开附件；发布时另存 `app/build/outputs/mapping/probe/mapping.txt`，便于定位崩溃。
 
 ## 发布后与中断恢复
 

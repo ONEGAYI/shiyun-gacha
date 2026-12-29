@@ -9,7 +9,6 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
-import java.io.FileNotFoundException
 import java.time.ZoneId
 
 /** 家庭版只展示已保存的整桌；独立审片仍保留原来的搭配台和确定性取景入口。 */
@@ -68,19 +67,7 @@ class FeastActivity : ComponentActivity() {
                     true
                 }
                 val quality = checkNotNull(family).quality.choose(this, checkNotNull(order).quality)
-                FamilyStage(this, scene, quality, track) { error ->
-                    frame.post {
-                        if (::desk.isInitialized && desk.activeStage?.scene == scene) {
-                            if (error is FileNotFoundException) {
-                                Log.w("Feast19", "${scene.version} 缺帧，直接上桌", error)
-                                desk.simpleShow()
-                            } else {
-                                Log.e("Feast19", "${scene.version} 空景解码失败", error)
-                                desk.fail()
-                            }
-                        }
-                    }
-                }
+                FamilyStage(this, scene, quality, track)
             }
             desk = FeastDesk(this, state, backdrop, lens, rules.effects, stage)
         } catch (failure: Exception) {

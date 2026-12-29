@@ -53,7 +53,7 @@ def point(t,xyz):
     return round(x*W),round(y*H)
 
 
-def fan(im,t):
+def fan_pose(t):
     if t>4.85:
         return
     x,y,z,angle=cues.leaf(t)
@@ -63,6 +63,16 @@ def fan(im,t):
         return
     a=radians(angle)
     k=.60+.29*sin(10*t)*step(t,2.68,3.2)
+    return cx, cy, r, a, k
+
+
+def fan(im,t):
+    pose = fan_pose(t)
+    if pose:
+        fan_shape(im, *pose)
+
+
+def fan_shape(im,cx,cy,r,a,k):
     def ray(rad,ang):
         u=rad*r*sin(ang)
         v=rad*r*cos(ang)*k
@@ -110,15 +120,18 @@ def steam(im,t,cx,cy,w):
     return cv.add(im,cv.merge([haze,haze,haze]))
 
 
-def shadow(t,*,scale=1.,center=(W*.5,H*.55)):
+def shadow_pose(t):
     # 落在桌角的逆光剪影：两根额羽先入画，啄一下又定住。
-    a=np.zeros((H+160,W),np.uint8)
     rise=step(t,7.74,8.54)
     cock=pulse(t,8.47,8.83,9.21)
     nod=pulse(t,9.15,9.31,9.50)
     x=round(W*(.008+.102*rise+.008*cock))
     y=round(H*(1.21-.287*rise+.008*nod-.009*cock))
     theta=radians(-11+7*nod-8*cock)
+    return x, y, theta, nod
+
+
+def shadow_shape(a,t,x,y,theta,nod):
     def pt(dx,dy):
         return round(x+dx*cos(theta)-dy*sin(theta)),round(y+dx*sin(theta)+dy*cos(theta))
     cv.ellipse(a,pt(-32,93),(100,140),26,0,360,255,-1,cv.LINE_AA)
@@ -133,6 +146,11 @@ def shadow(t,*,scale=1.,center=(W*.5,H*.55)):
                  -72-(41 if side>0 else 55)*(2*u-u*u))
             cv.line(a,prev,p,255,round(12-7*u),cv.LINE_AA)
             prev=p
+
+
+def shadow(t,*,scale=1.,center=(W*.5,H*.55)):
+    a=np.zeros((H+160,W),np.uint8)
+    shadow_shape(a,t,*shadow_pose(t))
     # 雀影落在桌上，随桌面一起被拍进来，画幅之外留余量给影子的肩。
     x0,y0=project(10.,(0,41,.2))
     tx,ty=center
@@ -158,6 +176,21 @@ def framing(t):
     return x*W+4*drift,y*H+19*drift,w
 
 
+def wall_and_table(empty, xx, yy, y, z, light):
+    grid=xx/W-.5
+    depth=np.clip((yy/H-.23)/.36,0,1)
+    zoom=1.012+.21*z+.085*depth*z
+    sx=grid/zoom+.5+.028*(1-z)*(depth-.52)
+    sy=(yy/H-y)/zoom+.55+.016*(1-z)*(1-depth)
+    bg=cv.remap(empty,sx*940,sy*1671,cv.INTER_LINEAR,borderMode=cv.BORDER_REFLECT_101)
+    bg=cv.GaussianBlur(bg,(0,0),1.2+z*.9)
+    # 林隙的长条暖光：轻轻减弱透在雀喙后面的深色棂影，不漂白木纹。
+    dy=yy-(1115+.20*xx+18*z)
+    shaft=np.clip(1.35-(dy/91)**2,0,1)*np.clip((350-xx)/95,0,1)*light
+    lux=shaft*np.clip((202-bg.mean(axis=2))/95,0,1)
+    return np.minimum(255,bg.astype(np.float32)+lux[...,None]*np.array([66,83,78],np.float32))
+
+
 def kitchen_layer(d,empty):
     """d 为原片餐盘；手机端传 None，只留桌面、晨光和动态雀影。"""
     mask=plate_cut() if d is not None else None
@@ -174,18 +207,7 @@ def kitchen_layer(d,empty):
         xx=(xi-cx)/k+x*W
         yy=(yi-cy)/k+y*H
         z=step(ref,7.,9.68)
-        grid=xx/W-.5
-        depth=np.clip((yy/H-.23)/.36,0,1)
-        zoom=1.012+.21*z+.085*depth*z
-        sx=grid/zoom+.5+.028*(1-z)*(depth-.52)
-        sy=(yy/H-y)/zoom+.55+.016*(1-z)*(1-depth)
-        bg=cv.remap(empty,sx*940,sy*1671,cv.INTER_LINEAR,borderMode=cv.BORDER_REFLECT_101)
-        bg=cv.GaussianBlur(bg,(0,0),1.2+z*.9)
-        # 林隙的长条暖光：轻轻减弱透在雀喙后面的深色棂影，不漂白木纹。
-        dy=yy-(1115+.20*xx+18*z)
-        shaft=np.clip(1.35-(dy/91)**2,0,1)*np.clip((350-xx)/95,0,1)*step(t,8.,8.52)
-        lux=shaft*np.clip((202-bg.mean(axis=2))/95,0,1)
-        bg=np.minimum(255,bg.astype(np.float32)+lux[...,None]*np.array([66,83,78],np.float32))
+        bg=wall_and_table(empty,xx,yy,y,z,step(t,8.,8.52))
         # 盘底的椭圆接触影和餐品同进退，手机端由实时食器投影。
         ambient=0.
         if d is not None:

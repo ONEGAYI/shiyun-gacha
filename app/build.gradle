@@ -25,6 +25,7 @@ android {
         targetSdk 36
         versionCode 5
         versionName '0.4.0'
+        buildConfigField 'int', 'HOME_TRACK', 'R.raw.plunge'
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
     }
     buildTypes {
@@ -42,27 +43,49 @@ android {
         probe {
             initWith release
             manifestPlaceholders = [familyTitle: official ? '食运降临·正式' : '食运降临']
+            // 家庭开席从所选餐段取声轨，不在首页放映本地单抽电影。
+            buildConfigField 'int', 'HOME_TRACK', '0'
             signingConfig = official ? null : signingConfigs.debug
+            if (official) {
+                minifyEnabled = true
+                shrinkResources = true
+                proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            }
             matchingFallbacks = ['release']
             debuggable false
         }
     }
-    buildFeatures { compose true }
+    buildFeatures { compose true; buildConfig true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = '17' }
-    androidResources { noCompress += ['glb','filamat','rg8','rgba','bin','ogg','sypack'] }
-    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('stage-materials'))
-    // 只借用放映代码，不借用会替换 MainActivity 的审片清单。
+    androidResources {
+        // 音轨以文件描述符播放；首页网格与场景轨道按流读取，正式包可做无损压缩。
+        noCompress += ['filamat', 'ogg', 'sypack']
+        if (!official) noCompress += ['glb', 'rg8', 'rgba', 'bin']
+    }
+    // 旧版单抽和独立审片继续读取原始舞台。家庭版通过 prepareStorefront 取首页所需的子集。
+    ['debug', 'release', 'animatic'].each { name ->
+        sourceSets[name].assets.srcDirs(layout.buildDirectory.dir('stage-materials'),
+            layout.buildDirectory.dir('generated/shiyun/assets'))
+        sourceSets[name].res.srcDir(layout.buildDirectory.dir('generated/shiyun/res'))
+    }
+    // 开席页共用审片的摄影接口，不借用审片 Activity 及其独有的 R.raw.board_mix。
     sourceSets.probe.java.srcDirs('src/animatic/java', 'src/feast/java')
+    sourceSets.probe.java.exclude('**/AnimaticActivity.kt')
     sourceSets.testProbe.java.srcDir('src/feastTest/java')
     if (feast) {
         sourceSets.animatic.java.srcDir('src/feast/java')
         sourceSets.testAnimatic.java.srcDir('src/feastTest/java')
         sourceSets.animatic.manifest.srcFile('src/feast/AndroidManifest.xml')
     }
+}
+
+// AGP 的 Java 源集过滤器不会传给 Kotlin 编译任务。
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+    if (name == 'compileProbeKotlin') exclude('**/AnimaticActivity.kt')
 }
 
 androidComponents {
@@ -124,7 +147,9 @@ def compileMaterials = { taskName, compiled, stageSources ->
 def specials = ['banquet.mat', 'special.mat']
 def stageSources = fileTree('src/main/materials') { include '**/*.mat'; exclude specials }
 def compileStage = compileMaterials('compileStage', layout.buildDirectory.dir('stage-materials/materials'), stageSources)
-tasks.named('preBuild').configure { dependsOn compileStage }
+tasks.matching { it.name in ['preDebugBuild', 'preReleaseBuild', 'preAnimaticBuild'] }.configureEach {
+    dependsOn compileStage, 'generateStage'
+}
 def extra = layout.buildDirectory.dir('three-materials')
 def films = fileTree('src/main/materials') { include specials }
 def lens = compileMaterials('compileThreeMaterials', extra.map { it.dir('materials') }, films)
@@ -275,7 +300,7 @@ tasks.matching {
 ['probe', 'animatic'].each { name ->
     def assets = android.sourceSets[name].assets
     def pre = "pre${name.capitalize()}Build"
-    if (name == 'probe' || triple) {
+    if (name == 'animatic' && triple) {
         assets.srcDir(extra)
         tasks.matching { it.name == pre }.configureEach { dependsOn lens }
     }

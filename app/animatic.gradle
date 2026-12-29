@@ -1,4 +1,4 @@
-// 家庭试演与独立审片共用摄影机、时钟和工作声轨。
+// 旧分镜的摄影机、时钟和工作声轨仅供独立审片使用。
 def repo = rootProject.projectDir
 def tools = new File(repo, 'tools/animatic')
 def python = providers.environmentVariable('SHIYUN_PYTHON').getOrElse(
@@ -84,15 +84,10 @@ def assembleTakes = tasks.register('prepareThreeTakes') {
     }
 }
 
-def triple = providers.gradleProperty('triptych').isPresent()
-['probe', 'animatic'].each { name ->
-    def sources = android.sourceSets[name]
-    def pre = "pre${name.capitalize()}Build"
-    sources.assets.srcDir(assets)
-    sources.res.srcDir(resources)
-    tasks.matching { it.name == pre }.configureEach { dependsOn shoot, mix }
-    if (name == 'probe' || triple) {
-        sources.assets.srcDir(takes)
-        tasks.matching { it.name == pre }.configureEach { dependsOn assembleTakes }
-    }
+android.sourceSets.animatic.assets.srcDir(assets)
+android.sourceSets.animatic.res.srcDir(resources)
+tasks.matching { it.name == 'preAnimaticBuild' }.configureEach { dependsOn shoot, mix }
+if (providers.gradleProperty('triptych').isPresent()) {
+    android.sourceSets.animatic.assets.srcDir(takes)
+    tasks.matching { it.name == 'preAnimaticBuild' }.configureEach { dependsOn assembleTakes }
 }

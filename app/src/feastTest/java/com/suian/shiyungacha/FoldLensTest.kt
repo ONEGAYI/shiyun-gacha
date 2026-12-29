@@ -23,26 +23,56 @@ class FoldLensTest {
         row(242, 180f, 382.50803f, 255.70474f, 20.58125f, 25.06875f, 0f, 0f, 2.16583f, 3.9203f, 1f)
         row(299, 180f, 382.69699f, 270.75180f, 35f, 5f, 0f, 0f, 2.10525f, 0f, 1f)
     }.array()
-    private val masks = ByteArray(21 * 360 * 640)
-    private val lens by lazy { FoldLens(rail, ByteArrayInputStream(masks)) }
+    // score.page 的真实前翼和两扇内盖；其余面朝上、对遮挡无贡献。
+    private val sheets = ByteBuffer.allocate(300 * 130 * 4).order(ByteOrder.LITTLE_ENDIAN).apply {
+        fun page(f: Int, n: Int, vararg xy: Float) {
+            position((130*f + 12 + n*12)*4)
+            for (i in 0..3) {
+                putFloat(xy[i*2])
+                putFloat(xy[i*2+1])
+                putFloat(50f)
+            }
+        }
+        for (f in 0..299) {
+            for (n in 0..8) page(f, n, 0f,0f, 0f,1f, 1f,1f, 1f,0f)
+            for (n in 0..8) putFloat(n.toFloat())
+        }
+        page(185,4, 66.80f,355.39f, 139.59f,245.19f, 205.01f,247.67f, 140.74f,367.91f)
+        page(185,5, 280.99f,284.65f, 233.64f,413.88f, 149.57f,370.94f, 212.45f,249.69f)
+        page(185,6, 232.84f,412.99f, 65.96f,354.54f, 136.32f,325.40f, 143.44f,327.69f)
+        page(189,4, 78.04f,356.34f, 135.27f,246.21f, 162.65f,204.80f, 102.54f,322.97f)
+        page(189,5, 271.00f,277.20f, 237.94f,400.91f, 203.33f,349.42f, 246.41f,222.34f)
+        page(189,6, 236.91f,400.36f, 77.86f,356.03f, 147.33f,328.17f, 154.09f,329.93f)
+        page(194,6, 237.44f,407.74f, 84.24f,377.56f, 145.59f,380.29f, 152.26f,381.59f)
+    }.array()
+    private val lens by lazy { FoldLens(rail, ByteArrayInputStream(sheets)) }
     private val card = DishCard.key("dinner.42", "番茄炒蛋", "photo.jpg")
     private val wall = listOf(card, "buns", "soy_milk")
 
     @Test fun useTheActualSheetForBothPlateAndShadowThenClearItOnSkip() {
         val stride = 360 * 640
-        for (i in 0..20) masks[i*stride + 320*360 + 180] = (i + 1).toByte()
         assertNull(lens.at(181).cover)
         assertNull(lens.at(203).cover)
+        fun pixel(i: Int, x: Int, y: Int) = lens.at(i).cover!![360*y+x].toInt() and 255
+        assertEquals(listOf(0,255,0), listOf(140,171,210).map { pixel(185,it,320) })
+        assertEquals(255, pixel(189,180,322))
+        assertEquals(0, pixel(189,154,350))
+        assertEquals(0, pixel(189,225,305))
+        assertEquals(255, pixel(194,154,350))
+        assertEquals(255, pixel(194,225,305))
+        assertTrue((140..210).any { pixel(185,it,320) in 1..254 })
         val queued = TrayGLFrames()
         val uv = FloatArray(3)
-        for (i in listOf(182, 194, 202)) {
+        for (i in listOf(182, 185, 189, 194, 202)) {
             val row = lens.at(i)
             val items = Serving(null, wall, 800f, -3500f, 0f, film = row).items
             val frame = TrayGLFrame(items, 800f, 0f, 800f, film = row)
             val cover = checkNotNull(frame.paper)
             assertTrue(cover.isDirect)
             assertEquals(stride, cover.remaining())
-            assertEquals(i-181, cover[320*360 + 180].toInt())
+            assertSame(cover, lens.at(i).cover)
+            assertTrue(cover.isReadOnly)
+            assertEquals(if (i in listOf(182,185)) 0 else 255, cover[320*360 + 180].toInt() and 255)
             // 720×1600 画面，顶底各多 160px；源遮罩左上为原点，GL 左下为原点。
             frame.glPaper(720, 1600, uv)
             assertEquals(.5f, uv[0] * 360, .0001f)
@@ -59,10 +89,13 @@ class FoldLensTest {
             assertArrayEquals(FloatArray(3), uv, 0f)
         }
         assertThrows(java.io.EOFException::class.java) {
-            FoldLens(rail, ByteArrayInputStream(masks, 0, masks.size - 1))
+            FoldLens(rail, ByteArrayInputStream(sheets, 0, sheets.size - 1))
         }
         assertThrows(IllegalArgumentException::class.java) {
-            FoldLens(rail.copyOf(299 * 40), ByteArrayInputStream(masks))
+            FoldLens(rail.copyOf(299 * 40), ByteArrayInputStream(sheets))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            FoldLens(rail, ByteArrayInputStream(sheets + 0.toByte()))
         }
     }
 

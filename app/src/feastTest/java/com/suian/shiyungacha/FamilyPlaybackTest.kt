@@ -41,6 +41,18 @@ class FamilyPlaybackTest {
         }
     }
 
+    @Test fun liveSceneReportsActualCanvasAndKeepsMotionClockSeparate() {
+        val clock = FrameWindow(30)
+        clock.frame(0L, true, 2_000_000L)
+        val record = clock.stats(3).record(
+            1, Quality.BALANCED, 720, 1600, "complete", 10_000, null, null,
+            backgroundFrames = 300, meal = Meal.DINNER
+        )
+        assertTrue(record.contains("画布 720×1600"))
+        assertTrue(record.contains("场景时标 30 帧/秒"))
+        assertFalse(record.contains("片源"))
+    }
+
     @Test fun eachNewMealUsesItsOwnMixOrStemAndRestoringNeverLoadsAScene() {
         for ((meal, dir) in listOf(
             Meal.BREAKFAST to "sparrow", Meal.LUNCH to "noon", Meal.DINNER to "fold"

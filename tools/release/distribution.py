@@ -9,6 +9,11 @@ import subprocess
 import sys
 from zipfile import ZipFile
 
+if __package__:
+    from . import apk_size
+else:
+    import apk_size
+
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "app/build"
 OUT = ROOT / "build/distribution"
@@ -85,6 +90,22 @@ def run(*args):
     subprocess.run([sys.executable, "-B", *args], cwd=ROOT, check=True)
 
 
+def write_size_report(output):
+    """只读本次暂存的未签名 APK；旁路报告不能交给签名或上传任务。"""
+    reports = ROOT / "build/reports"
+    if reports.resolve().is_relative_to(output.resolve()):
+        print("警告：体积报告路径位于交付目录，已跳过写入", file=sys.stderr)
+        return
+    data = apk_size.report(output / "family-unsigned.apk")
+    try:
+        apk_size.write_json(data, reports / "apk-size.json")
+        (reports / "apk-size.md").write_text(apk_size.markdown(data), encoding="utf-8", newline="\n")
+    except OSError as error:
+        print(f"警告：本次体积报告未完整写入，勿使用旧报告：{error}", file=sys.stderr)
+    else:
+        print(f"未签名 APK：{data['current']['apk_bytes']} B · build/reports/apk-size.md")
+
+
 def stage(version, code, tag, *, output=None, repo=None):
     if output is None:
         output = OUT
@@ -118,6 +139,7 @@ def stage(version, code, tag, *, output=None, repo=None):
                   f"[在线开发指南](https://github.com/{repo}/blob/{tag}/docs/pack-developer.md)", file=stream)
             print("\n> 正式版与 .probe 试演版可以并存。可通过菜单 ZIP 转入所选菜品与搭配，"
                   "食记和待选餐不会自动迁移。", file=stream)
+    write_size_report(output)
     print(f"{APP_ID} {version} ({code}) · {catalog} · {kit}")
 
 

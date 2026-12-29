@@ -1,12 +1,14 @@
-// 家庭早餐独有的空景和摄影标尺，不让独立试镜或 JVM 单测依赖整片。
-def out = layout.buildDirectory.dir('generated/sparrow/assets')
-def target = out.get().dir('sparrow')
+// 旧 generated/sparrow 含逐帧底片，不能与家庭版源集合并。
+def out = layout.buildDirectory.dir('generated/sparrow-live/assets')
+def staging = layout.buildDirectory.dir('sparrow-stage').get()
+def target = staging.dir('sound')
+def scene = staging.file('scene.zip')
 def python = providers.environmentVariable('SHIYUN_PYTHON').getOrElse(
     System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3')
 def ffmpeg = providers.environmentVariable('FFMPEG').getOrElse('ffmpeg')
 android.sourceSets.probe.assets.srcDir(out)
 
-// V26.7 只换音轨时不重画 300 帧。两个任务在同一资产目录内各自声明独占的文件。
+// V26.7 只换音轨时不重做部件。
 def sound = tasks.register('prepareSparrowSound', Exec) {
     group = 'art'
     workingDir rootProject.projectDir
@@ -23,21 +25,31 @@ def sound = tasks.register('prepareSparrowSound', Exec) {
     environment 'OPENBLAS_NUM_THREADS','1'
     commandLine python, '-B', 'tools/gust/mobile.py', '--sound-only', target.asFile
 }
-def sparrow = tasks.register('prepareSparrow', Exec) {
+def drawings = tasks.register('prepareSparrowArt', Exec) {
     group = 'art'
-    dependsOn sound
     workingDir rootProject.projectDir
     inputs.files(rootProject.fileTree('tools/gust') {
-        include 'mobile.py', 'painted.py', 'lens.py', 'paint_garden.py', 'paint_tumble.py',
+        include 'live.py', 'mobile.py', 'painted.py', 'lens.py', 'paint_garden.py', 'paint_tumble.py',
                 'paint_veil.py', 'tumble.py', 'veil.py', 'cues.py'
     }, rootProject.files('art/gust/a.png','art/gust/b.png','art/gust/c.png','art/gust/room.png')
     ).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.property('python', python)
-    outputs.file(target.file('rail.bin'))
-    outputs.dir(target.dir('frames'))
+    outputs.file(scene)
     environment 'PYTHONUTF8','1'
     environment 'OPENBLAS_NUM_THREADS','1'
-    commandLine python, '-B', 'tools/gust/mobile.py', '--scene-only', target.asFile
+    commandLine python, '-B', 'tools/gust/live.py', '--archive', scene.asFile
+}
+def sparrow = tasks.register('prepareSparrow', Sync) {
+    group = 'art'
+    dependsOn sound, drawings
+    // Sync 默认忽略后来塞进输出目录的文件。只强制执行轻量同步，不重跑两个生产者。
+    outputs.upToDateWhen { false }
+    into out
+    from(zipTree(scene.asFile)) { into 'sparrow' }
+    from(target) {
+        into 'sparrow'
+        include 'music.ogg', 'effects.ogg', 'mix.ogg'
+    }
 }
 tasks.matching {
     it.name in ['mergeProbeAssets', 'generateProbeLintVitalReportModel', 'lintVitalAnalyzeProbe',

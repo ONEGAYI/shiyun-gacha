@@ -60,7 +60,7 @@ internal class Theatre(val app: Context) {
     private var last60P95Ms: Float? = null
     private var cue: MediaPlayer? = null
 
-    private fun localSound() = runCatching { MediaPlayer.create(app, R.raw.plunge) }
+    private fun localSound() = runCatching { MediaPlayer.create(app, BuildConfig.HOME_TRACK) }
         .onFailure { Log.w(TAG,"无法载入本地声轨",it) }.getOrNull()
 
     fun primeSound() {
@@ -205,7 +205,7 @@ private class Director(
     private var lastDraw = 0L
     private var lastMove = 0L
     private var lastRequest: Request? = null
-    private var warmed = false
+    private val film = HomeFilmWarmup(localDraw = theatre.app !is DiningRoom)
     private var streetStarted = false
 
     fun offer(street: MarketFrame,draw: Draw?,playing: Boolean) {
@@ -411,10 +411,7 @@ private class Director(
                             ui.post { if (!disposed) firstMarketFrame() }
                         }
                         lastDraw=tick
-                        if (!warmed && tick-lastMove>340_000_000L) {
-                            warmed=stage.warmNext()
-                            if (warmed) theatre.primeSound()
-                        }
+                        film.idle(tick-lastMove, stage::warmNext, theatre::primeSound)
                     }
                 } else {
                     if (texture==null) return
@@ -422,10 +419,7 @@ private class Director(
                     resolve(stage,draw.quality)
                     val chain=checkNotNull(chain)
                     val budget=checkNotNull(budget)
-                    if (!warmed) {
-                        stage.prepareFilm()
-                        warmed=true
-                        // 从下一次真实垂直同步起算，不把首次加载时间算进流星下落。
+                    if (!film.prepare(stage::prepareFilm)) {
                         schedule()
                         return
                     }

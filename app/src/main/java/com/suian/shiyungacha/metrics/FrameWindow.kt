@@ -110,7 +110,7 @@ internal data class FrameStats(
         val heat = thermal?.let { heatLevels.getOrNull(it) } ?: "未知"
         if (backgroundFrames != null) return """
             #$drawId · ${meal.title} · ${meal.sceneTitle()} · ${quality.title} · $ending · $elapsedMs ms
-            ${width}×$height · 片源 $targetFps 帧/秒
+            画布 ${width}×$height · 场景时标 $targetFps 帧/秒
             $firstUpdate · 空景绘制 $submitted/$backgroundFrames
             新帧间隔 P95 ${ms(intervalP95Ns)} · 最长 ${ms(intervalMaxNs)}
             画布指令耗时 P95 ${ms(cpuP95Ns)}

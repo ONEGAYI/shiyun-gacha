@@ -171,7 +171,7 @@ Windows 下在项目根目录双击 **build.cmd**，或在终端执行：
 
 它会重建所需的模型、纹理、动作、混音与着色器，运行家庭版单元测试，再生成 `app/build/outputs/apk/probe/app-probe.apk`。日志在 `build/logs/one-click.log`，末行是退出码。构建失败时不要取用旧 APK。不会自动连接或安装到手机。测试包为 Android 9 起、arm64-v8a / x86_64、OpenGL ES 3；包名 `com.suian.shiyungacha.probe`，使用本机测试签名，`debuggable=false`。
 
-**首次准备**：需要 JDK 17、Android SDK 36（含 Build Tools 36，设置 `JAVA_HOME`、`ANDROID_HOME`）、Python 3.13、Blender 5.3.1（默认用 OptiX 烘焙晚餐空景；没有显卡时可设 `SHIYUN_RENDER_DEVICE=CPU`）、带 OpenMP 的 g++（C++17）、支持 WebP 的 ImageMagick 7，以及带 `libvorbis` 编码器和 `alimiter` 滤镜的 FFmpeg（用 8.0.1 验证）。用 `python -m pip install -r tools/art/requirements.txt` 在你的开发环境准备 Python 包。题字默认使用 Windows 楷体，其他系统可用 `SHIYUN_CALLIGRAPHY` 指定中文字体的绝对路径。命令默认从 PATH 查找；`SHIYUN_PYTHON`、`BLENDER`、`CXX`、`MAGICK`、`FFMPEG` 可分别指定可执行文件的完整路径。脚本不安装软件，也不改系统配置。
+**首次准备**：需要 JDK 17、Android SDK 36（含 Build Tools 36，设置 `JAVA_HOME`、`ANDROID_HOME`）、Python 3.13、Blender 5.3.1（默认用 OptiX 制作场景纹理；没有显卡时可设 `SHIYUN_RENDER_DEVICE=CPU`）、带 OpenMP 的 g++（C++17）、支持 WebP 的 ImageMagick 7，以及带 `libvorbis` 编码器和 `alimiter` 滤镜的 FFmpeg（用 8.0.1 验证）。用 `python -m pip install -r tools/art/requirements.txt` 在你的开发环境准备 Python 包。题字默认使用 Windows 楷体，其他系统可用 `SHIYUN_CALLIGRAPHY` 指定中文字体的绝对路径。命令默认从 PATH 查找；`SHIYUN_PYTHON`、`BLENDER`、`CXX`、`MAGICK`、`FFMPEG` 可分别指定可执行文件的完整路径。脚本不安装软件，也不改系统配置。
 
 首次构建需能访问 Gradle 分发源、Google Maven 和 Maven Central。依赖已缓存时用 `.\build.cmd --offline`，无需外接旧工程、视频或生图服务。也可以直接用 Gradle Wrapper：
 
@@ -179,9 +179,9 @@ Windows 下在项目根目录双击 **build.cmd**，或在终端执行：
 | --- | --- |
 | 生成模型、纹理、动作与混音 | `.\gradlew.bat :app:generateStage` |
 | 生成随附的 21 道餐品和[资源清单](docs/base-pack.md#21-道迁移清单) | `.\gradlew.bat :app:prepareBasePack` |
-| 只生成早雀空景、帘沿与分轨 | `.\gradlew.bat :app:prepareSparrow` |
+| 只生成早雀部件、动作谱、帘沿与分轨 | `.\gradlew.bat :app:prepareSparrow` |
 | 只生成午餐摄影表、场景与分轨 | `.\gradlew.bat :app:prepareLunch` |
-| 只生成折夜空景、遮挡、分轨与红烧肉饭 | `.\gradlew.bat :app:prepareDinner :app:prepareFoldAudio :app:prepareDinnerBowl` |
+| 只生成折夜纸片、折页轨迹、分轨与红烧肉饭 | `.\gradlew.bat :app:prepareDinner :app:prepareFoldAudio :app:prepareDinnerBowl` |
 | 只打 APK（仍会生成所需资源） | `.\gradlew.bat :app:assembleProbe` |
 | 丢弃构建缓存后从头构建 | `.\build.cmd :app:clean` |
 
@@ -190,6 +190,9 @@ Windows 下在项目根目录双击 **build.cmd**，或在终端执行：
 - **制作原件**：[场景和相机校准](art/scene/)、[街景原画](art/illustrations/)、[早雀原画](art/gust/)、[折夜原画](art/fold/)、[握筷原画](art/celestial/hand.png)、[摊位配方](art/market/stalls.json)与[配乐和拟音原件](art/audio/)。这些输入保留在 Git 中。
 - **代码**：[Android](app/src/main/java/)、[着色器](app/src/main/materials/)、[美术生成器](tools/art/ART_DIRECTION.md)。[构建任务](app/art.gradle)分组跟踪输入，改菜名或 Kotlin 不重新烘焙竹笼。
 - **随附菜品**：在[目录原件](art/pack/catalog.json)改菜名、分类和标签。家庭版从 `app/build/packs/base.sypack` 取整包，菜单根据生效的模型和贴图重拍小图。独立开席审片仍读取原食器。
-- **生成物**：分镜轨道、时钟副本和工作混音在 `app/build/generated/animatic/`。家庭版与三菜审片共用 `app/build/generated/three/` 和 `app/build/three-materials/`。`app/build/generated/shiyun/` 下的 `assets/stage/` 和 `res/` 是运行资源，包括从母带混出的 `res/raw/plunge.ogg`；`app/build/stage-materials/` 存放编译好的材质。它们和家庭版的 `app/build/generated/sparrow/`、`app/build/generated/lunch-*/`、`app/build/generated/dinner*/`、`app/build/generated/fold-audio/`、`app/build/generated/feast-*/`、生成的资源包、APK、日志、预览、模拟器都不进 Git。
+- **家庭版资源**：`app/build/generated/storefront/` 只带三餐首页需要的模型、材质和插画。早雀 `sparrow-live/` 和折夜 `dinner-live/` 收原画部件、动作数据和镜头轨迹，由手机按时间绘制；午餐 `lunch-*/` 保留关键视图与投影网格。揭晓时的菜和食器从同一真实餐单取出。
+- **独立审片和制作中间件**：`app/build/generated/shiyun/`、`animatic/`、`three/` 和 `app/build/three-materials/` 仍服务制作与独立审片，家庭版不会整目录打入。构建产物、模拟器、预览和运行日志都不进 Git。
+
+[核对体积与版本差额](docs/apk-size.md)：使用正式构建计量。正式版开启 R8 和资源缩减，日常 `.probe` 仍方便排查，二者体积不能直接对比。
 
 [原轨与手机镜头取舍](docs/adr/0002-locked-optics.md) · [资产构建边界](docs/adr/0003-source-assets.md) · [领域用语](CONTEXT.md) · [协作约定](AGENTS.md)

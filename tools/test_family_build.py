@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WRAPPER = ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
 PACKAGE = "com.suian.shiyungacha.probe"
 THREE = {"prepareThreeTakes", "compileThreeMaterials"}
+BOARD = {"shootAnimatic", "mixAnimatic"}
 FEAST = {"prepareFeastTable", "prepareFeastPlates", "prepareFeastInk"}
 LUNCH = {"prepareLunch" + key for key in ("Canal", "Room", "Sound", "Camera")}
 
@@ -30,7 +31,9 @@ gradle.taskGraph.whenReady { graph ->
     def variant = variants[name]
     def build = app.android.buildTypes[name]
     def sources = app.android.sourceSets[name]
+    def main = app.android.sourceSets.main
     def tests = app.android.sourceSets['test' + name.capitalize()]
+    def kotlin = app.tasks.named("compile${name.capitalize()}Kotlin").get()
     def path = { file -> app.relativePath(file).replace(File.separator, '/') }
     // assemble 的任务排序不能证明 lint 单独运行时能拿到食器；沿依赖边检查。
     def usesSparrow = [] as Set
@@ -39,6 +42,7 @@ gradle.taskGraph.whenReady { graph ->
     def usesFoldAudio = [] as Set
     def usesPlates = [] as Set
     def usesPack = [] as Set
+    def usesStorefront = [] as Set
     graph.allTasks.each { task ->
         if (task.path == ':app:prepareSparrow' ||
                 graph.getDependencies(task).any { it in usesSparrow }) usesSparrow.add(task)
@@ -52,15 +56,22 @@ gradle.taskGraph.whenReady { graph ->
                 graph.getDependencies(task).any { it in usesPlates }) usesPlates.add(task)
         if (task.path == ':app:prepareBasePack' ||
                 graph.getDependencies(task).any { it in usesPack }) usesPack.add(task)
+        if (task.path == ':app:prepareStorefront' ||
+                graph.getDependencies(task).any { it in usesStorefront }) usesStorefront.add(task)
     }
     def info = [
         id: variant.applicationId.get(), code: variant.outputs.first().versionCode.get(),
         signing: build.signingConfig?.name, debuggable: build.debuggable,
+        minify: build.minifyEnabled, shrink: build.shrinkResources,
         version: variant.outputs.first().versionName.get(),
         familyTitle: build.manifestPlaceholders["familyTitle"],
         manifest: path(sources.manifest.srcFile),
         java: sources.java.srcDirs.collect(path), tests: tests.java.srcDirs.collect(path),
         assets: sources.assets.srcDirs.collect(path), res: sources.res.srcDirs.collect(path),
+        commonAssets: main.assets.srcDirs.collect(path), commonRes: main.res.srcDirs.collect(path),
+        boardActivity: kotlin.sources.files.any { it.name == "AnimaticActivity.kt" },
+        homeTrack: variant.buildConfigFields.get()["HOME_TRACK"]?.value,
+        storefrontConsumers: usesStorefront*.name,
         tasks: graph.allTasks.findAll { it.project == app }*.name,
         staging: graph.allTasks.findAll { it.path == ':app:buildBasePack' }.collectMany {
             it.outputs.files.files.collect(path)
@@ -90,18 +101,45 @@ def inspect(variant, *flags):
 
 
 class FamilyBuild(unittest.TestCase):
+    def assert_projection(self, model, *, family, triple):
+        assets = set(model["commonAssets"] + model["assets"])
+        res = set(model["commonRes"] + model["res"])
+        self.assertEqual(not family, model["boardActivity"])
+        self.assertEqual("0" if family else "R.raw.plunge", model["homeTrack"])
+        self.assertEqual(family, "build/generated/storefront/assets" in assets)
+        self.assertEqual(family, "build/generated/storefront/res" in res)
+        for path in ("build/generated/shiyun/assets", "build/stage-materials",
+                     "build/generated/animatic/assets"):
+            self.assertEqual(not family, path in assets, path)
+        for path in ("build/generated/shiyun/res", "build/generated/animatic/res"):
+            self.assertEqual(not family, path in res, path)
+        for path in ("build/generated/three/assets", "build/three-materials"):
+            self.assertEqual(triple, path in assets, path)
+        self.assertEqual(THREE if triple else set(), THREE.intersection(model["tasks"]))
+        self.assertEqual(set() if family else BOARD, BOARD.intersection(model["tasks"]))
+        # 拍菜、午餐和几何测试仍使用完整制作目录，不能为减包而删掉这些生产任务。
+        self.assertIn("generateStage", model["tasks"])
+        self.assertIn("compileStage", model["tasks"])
+        for scene in ("sparrow", "dinner"):
+            self.assertNotIn(f"build/generated/{scene}/assets", assets)
+            self.assertEqual(family, f"build/generated/{scene}-live/assets" in assets)
+        self.assertNotIn("prepareDinnerFrames", model["tasks"])
+        if family:
+            for task in ("mergeProbeAssets", "mergeProbeResources",
+                         "generateProbeLintVitalReportModel", "lintVitalAnalyzeProbe"):
+                self.assertIn(task, model["storefrontConsumers"])
+        else:
+            self.assertFalse(model["storefrontConsumers"])
+
     def assert_feast(self, model, variant):
         self.assertIn("src/feast/java", model["java"])
         self.assertIn("src/feastTest/java", model["tests"])
-        self.assertIn("build/generated/animatic/res", model["res"])
-        self.assertIn("build/three-materials", model["assets"])
-        for folder in ("animatic", "three", "feast-table"):
-            self.assertIn(f"build/generated/{folder}/assets", model["assets"])
+        self.assert_projection(model, family=variant == "Probe", triple=variant == "Animatic")
+        self.assertIn("build/generated/feast-table/assets", model["assets"])
         for folder in ("feast-trays", "feast-signs"):
             self.assertEqual(variant == "Animatic", f"build/generated/{folder}/assets" in model["assets"])
         tasks = model["tasks"]
-        required = THREE | FEAST | {"generateStage", "compileStage", "shootAnimatic", "mixAnimatic"}
-        self.assertFalse(required.difference(tasks))
+        self.assertFalse(FEAST.difference(tasks))
         self.assertLess(tasks.index(f"compile{variant}Kotlin"), tasks.index("prepareFeastPlates"))
         self.assertLess(tasks.index("prepareFeastPlates"), tasks.index(f"merge{variant}Assets"))
 
@@ -110,6 +148,7 @@ class FamilyBuild(unittest.TestCase):
         self.assertEqual(PACKAGE, model["id"])
         self.assertEqual("食运降临", model["familyTitle"])
         self.assertEqual("debug", model["signing"])
+        self.assertFalse(model["minify"] or model["shrink"])
         self.assertFalse(model["debuggable"])
         self.assertGreaterEqual(model["code"], 10)
         self.assertEqual("src/probe/AndroidManifest.xml", model["manifest"])
@@ -126,13 +165,12 @@ class FamilyBuild(unittest.TestCase):
         for before in ("prepareFeastPlates", "prepareDinnerBowl", "prepareFeastInk"):
             self.assertLess(model["tasks"].index(before), model["tasks"].index("buildBasePack"))
         self.assertLess(model["tasks"].index("buildBasePack"), model["tasks"].index("prepareBasePack"))
-        self.assertIn("build/generated/sparrow/assets", model["assets"])
         self.assertIn("prepareSparrow", model["tasks"])
         self.assertIn("prepareDinnerBowl", model["tasks"])
         self.assertNotIn("build/generated/dinner-bowl/assets", model["assets"])
         self.assertNotIn("build/generated/feast-catalog/assets", model["assets"])
         self.assertIn("build/generated/feast-controls/assets", model["assets"])
-        for stem, consumers in (("sparrow", "birdSoundConsumers"), ("dinner", "dinnerConsumers"),
+        for stem, consumers in (("sparrow-live", "birdSoundConsumers"), ("dinner-live", "dinnerConsumers"),
                                 ("fold-audio", "foldAudioConsumers")):
             self.assertIn(f"build/generated/{stem}/assets", model["assets"])
             self.assertNotIn("testProbeUnitTest", model[consumers])
@@ -155,6 +193,8 @@ class FamilyBuild(unittest.TestCase):
         model = inspect("Probe", "-PshiyunDistribution=true")
         self.assertEqual("com.suian.shiyungacha", model["id"])
         self.assertIsNone(model["signing"])
+        self.assertTrue(model["minify"] and model["shrink"])
+        self.assertIn("minifyProbeWithR8", model["tasks"])
         self.assertEqual("食运降临·正式", model["familyTitle"])
         self.assertFalse(model["debuggable"])
         self.assertEqual("src/probe/AndroidManifest.xml", model["manifest"])
@@ -196,7 +236,7 @@ class FamilyBuild(unittest.TestCase):
                 self.assertFalse(model["dinnerConsumers"] or model["birdSoundConsumers"])
                 self.assertFalse(model["foldAudioConsumers"])
                 self.assertTrue((FEAST | LUNCH).isdisjoint(model["tasks"]))
-                self.assertEqual(THREE if flags else set(), THREE.intersection(model["tasks"]))
+                self.assert_projection(model, family=False, triple=bool(flags))
 
 
 if __name__ == "__main__":

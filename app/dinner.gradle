@@ -1,41 +1,71 @@
-// 折夜成席：摄影和纸翼遮挡可单独导出，空景只进家庭包。声音由 fold-audio.gradle 提供。
-def assets = layout.buildDirectory.dir('generated/dinner/assets')
-def fold = assets.map { it.dir('fold') }
+// 折夜成席：原版烘片留给离线审片。家庭包只同步纸片、刀线、摄影和铰链。
+def assets = layout.buildDirectory.dir('generated/dinner-live/assets')
+def shots = layout.buildDirectory.dir('dinner-parts/rail')
+def plates = layout.buildDirectory.dir('dinner-parts/plates')
+def stock = layout.buildDirectory.dir('dinner-parts/stock')
 def python = providers.environmentVariable('SHIYUN_PYTHON').getOrElse(
     System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3')
 def blender = providers.environmentVariable('BLENDER').getOrElse('blender')
 def script = rootProject.file('tools/fold/mobile.py')
 def optics = rootProject.files(script, 'tools/fold/score.py', 'tools/gust/lens.py')
-def tables = files(fold.map { it.file('rail.bin') }, fold.map { it.file('cover.bin') })
+def hinges = rootProject.file('tools/fold/hinges.py')
+def press = rootProject.file('tools/fold/pressroom.py')
+def cutter = rootProject.file('tools/fold/stock.py')
+def paperFiles = rootProject.files(optics, rootProject.fileTree('tools/fold') {
+    include 'studio.py', 'parlour.py', 'room.py', 'clay.py', 'vellum.py', 'vellum_quay.py',
+            'vellum_stock.py', 'amber.py', 'amber_gold.py', 'paper.py', 'seal.py', 'dinner.py', 'foley28.py'
+}, 'tools/art/render_device.py', 'tools/sparrow/film.py', 'tools/sparrow/kitchen.py', 'tools/sparrow/curtain.py',
+   'tools/sparrow/motion.py', 'tools/lunch/foley.py', 'art/fold/01.png', 'art/fold/02.png', 'art/fold/03.png')
+def device = providers.environmentVariable('SHIYUN_RENDER_DEVICE').getOrElse('')
 
 android.sourceSets.probe.assets.srcDir(assets)
 def rail = tasks.register('prepareDinnerRail', Exec) {
     group = 'art'
     workingDir rootProject.projectDir
-    inputs.files(optics).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(optics, hinges).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.property('python', python)
-    outputs.files(tables)
+    outputs.files(shots.map { it.file('rail.bin') }, shots.map { it.file('hinges.bin') })
     environment 'PYTHONUTF8', '1'
-    commandLine python, '-B', script, fold.get().asFile, '--rail-only'
+    commandLine python, '-B', hinges, shots.get().asFile
 }
 
-def frames = tasks.register('prepareDinnerFrames', Exec) {
+def paper = tasks.register('prepareDinnerPaper', Exec) {
     group = 'art'
     workingDir rootProject.projectDir
-    inputs.files(optics, rootProject.fileTree('tools/fold') {
-        include 'studio.py', 'parlour.py', 'room.py', 'clay.py', 'vellum.py', 'vellum_quay.py',
-                'vellum_stock.py', 'amber.py', 'amber_gold.py', 'paper.py', 'seal.py', 'dinner.py', 'foley28.py'
-    }, rootProject.files('tools/art/render_device.py', 'tools/sparrow/film.py', 'tools/sparrow/kitchen.py', 'tools/sparrow/curtain.py',
-        'tools/sparrow/motion.py', 'tools/lunch/foley.py', 'art/fold/01.png', 'art/fold/02.png',
-        'art/fold/03.png')).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(paperFiles, press, rootProject.file('tools/fold/filigree.py'))
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.property('blender', blender)
-    inputs.property('renderDevice', providers.environmentVariable('SHIYUN_RENDER_DEVICE').getOrElse(''))
+    inputs.property('renderDevice', device)
+    outputs.dir(plates)
+    commandLine blender, '-b', '--factory-startup', '--disable-autoexec', '-noaudio', '-t', '8',
+        '--python-exit-code', '1', '-P', press, '--', plates.get().asFile
+}
+
+def trim = tasks.register('prepareDinnerStock', Exec) {
+    group = 'art'
+    dependsOn paper
+    workingDir rootProject.projectDir
+    inputs.files(cutter, rootProject.files('tools/fold/score.py', 'tools/gust/lens.py'), plates)
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.property('python', python)
+    outputs.dir(stock)
+    commandLine python, '-B', cutter, plates.get().asFile, stock.get().asFile
+}
+
+// 仅手工审片使用，与上面的中间版、合包源集均物理隔离。
+tasks.register('prepareDinnerFrames', Exec) {
+    group = 'art'
+    workingDir rootProject.projectDir
+    inputs.files(paperFiles).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.property('blender', blender)
+    inputs.property('renderDevice', device)
+    def fold = layout.buildDirectory.dir('generated/dinner/assets/fold')
     outputs.dir(fold.map { it.dir('frames') })
     commandLine blender, '-b', '--factory-startup', '--disable-autoexec', '-noaudio', '-t', '8',
         '--python-exit-code', '1', '-P', script, '--', fold.get().asFile
 }
 
-// 与空景分开：换手写签或其他食器时，电影底片不能留下红烧肉饭。
+// 与纸景分开：换手写签或其他食器时，纸上不能留下红烧肉饭。
 def dishes = layout.buildDirectory.dir('generated/dinner-bowl/assets')
 // 食器由 buildBasePack 收取，不把单独的网格、题字和静帧再装进 APK。
 tasks.register('prepareDinnerBowl') {
@@ -70,9 +100,17 @@ tasks.register('prepareDinnerBowl') {
     }
 }
 
-def dinner = tasks.register('prepareDinner') {
+def dinner = tasks.register('prepareDinner', Sync) {
     group = 'art'
-    dependsOn rail, frames
+    dependsOn rail, paper, trim
+    // Sync 单看上游快照不会发现输出目录中的额外文件。只重做白名单同步，不重烘分版。
+    outputs.upToDateWhen { false }
+    def textures = ['river', 'quay', 'mat', 'hills', 'window', 'lamp', 'table', 'cup', 'moon', 'wax']
+    (0..7).each { textures.add('a' + it); textures.add('b' + it) }
+    from(shots) { include 'rail.bin', 'hinges.bin'; into 'fold' }
+    from(plates) { include 'gold.bin', 'waves.bin'; into 'fold' }
+    from(stock) { include textures.collect { it + '.webp' }; into 'fold/stock' }
+    into assets
 }
 tasks.matching {
     it.name in ['mergeProbeAssets', 'generateProbeLintVitalReportModel', 'lintVitalAnalyzeProbe',

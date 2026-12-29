@@ -23,12 +23,35 @@ class AssetContractTest {
             "market/noon.glb","market/night.glb","market/stalls.json",
             "market/bridge.webp","market/willow.webp","market/festival.webp"
         )
-        assertEquals("运行包只能有已约定的舞台文件，不能混入工程、缓存和临时帧", expected,stageFiles)
+        assertEquals("制作目录只能有已约定的舞台文件，不能混入工程、缓存和临时帧", expected,stageFiles)
         assertEquals(1536L*896*4,File(dir,"bankField.rgba").length())
         for (name in listOf("fortune.webp","wordmark.webp")) {
             val path = "res/drawable-nodpi/$name"
             assertFalse(File("src/main",path).exists())
             assertTrue("没有生成 $name", File(generated,path).length()>4000)
+        }
+    }
+
+    @Test fun familyStageKeepsEveryShopAndOnlyItsRuntimeAssets() {
+        org.junit.Assume.assumeTrue(BuildConfig.BUILD_TYPE == "probe")
+        val home = File(Original.generated.parentFile, "storefront")
+        val shops = Storefront.read(File(dir, "market/stalls.json").readText())
+        val expected = mutableSetOf("assets/stage/market/stalls.json", "assets/stage/grain.rgba",
+            "res/drawable-nodpi/wordmark.webp", "res/drawable-nodpi/fortune.webp")
+        for (shop in shops.values) {
+            expected += "assets/stage/${shop.hero}.glb"
+            expected += "assets/stage/${shop.sides}.glb"
+            expected += "assets/stage/market/${shop.horizon}.webp"
+        }
+        for (name in listOf("canal", "breath", "passage", "black", "vessel"))
+            expected += "assets/materials/$name.filamat"
+        val files = home.walkTopDown().filter { it.isFile }.toList()
+        assertEquals(expected, files.map { it.relativeTo(home).invariantSeparatorsPath }.toSet())
+        for (file in files) {
+            val path = file.relativeTo(home).invariantSeparatorsPath
+            assertTrue(path, file.length() > 0)
+            if (!path.startsWith("assets/materials/"))
+                assertArrayEquals(path, File(Original.generated, path).readBytes(), file.readBytes())
         }
     }
 

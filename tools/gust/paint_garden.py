@@ -18,13 +18,20 @@ def _bgra(image, alpha=None):
     return np.dstack((_byte(image * (alpha[..., None] / 255.)), alpha))
 
 
-def _put(im, t, tex, origin, right, down):
-    """由左上、右上、左下三个世界坐标投一块画。只采样落入画幅的区域。"""
+def projection(t, origin, right, down):
+    """左上、右上、左下的齐次屏幕坐标。原片和手机导出共用同一透视。"""
     eye, look, side, up, mm = lens.basis(t)
     rays = np.array([origin, right, down]) - eye
     w, h = lens.W, lens.H
     q = rays @ np.array([side, up, look]).T
     q[:, :2] = q[:, :2] * (w*mm/36, -w*mm/36) + q[:, 2:] * (w/2, h/2)
+    return q
+
+
+def _put(im, t, tex, origin, right, down):
+    """只采样落入画幅的区域。"""
+    w, h = lens.W, lens.H
+    q = projection(t, origin, right, down)
     corners = np.vstack((q, q[1] + q[2] - q[0]))
     if corners[:, 2].max() <= 0:
         return
@@ -99,7 +106,7 @@ def _sash(timber, phase):
     return _bgra(wood, mask), _bgra(_byte(wood*.60), mask), end
 
 
-def _turn(im, t, painted, sign, angle):
+def _turn(im, t, painted, sign, angle, put):
     face, recess, end = painted
     a = radians(angle)
     ca, sa = cos(a), sin(a)
@@ -115,9 +122,9 @@ def _turn(im, t, painted, sign, angle):
     count = min(36, ceil(2.15*max(abs(along), 70-eye[2])/max(1., abs(normal))))
     for i in range(count+1):
         y = near*(1.7*i/count - .85)
-        _put(im, t, face if i == count else recess, p(0, y, 70), p(32, y, 70), p(0, y, 0))
+        put(im, t, face if i == count else recess, p(0, y, 70), p(32, y, 70), p(0, y, 0))
     if along > 31.92:
-        _put(im, t, end, p(31.92, -1, 69.76), p(31.92, 1, 69.76), p(31.92, -1, .24))
+        put(im, t, end, p(31.92, -1, 69.76), p(31.92, 1, 69.76), p(31.92, -1, .24))
 
 
 def _plaster(b):
@@ -162,16 +169,20 @@ def _stone(a, b, c):
     return top, _bgra(face), _bgra(_byte(face*.57))
 
 
-def _wet(top, angles):
+def wet_light(w, h, angles):
     # 门底的软接触影随窗扇沿石面打开，不留固定暗边。
-    x = np.linspace(-44, 44, top.shape[1], dtype=np.float32)
-    y = np.linspace(4, -16, top.shape[0], dtype=np.float32)[:, None]
+    x = np.linspace(-44, 44, w, dtype=np.float32)
+    y = np.linspace(4, -16, h, dtype=np.float32)[:, None]
     distance = np.inf
     for s, angle in zip((-1, 1), angles):
         a = radians(angle)
         u = np.clip((32-s*x)*cos(a) - y*sin(a), 0, 32)
         distance = np.minimum(distance, (32-s*x - u*cos(a))**2 + (y + u*sin(a))**2)
-    shadow = 1 - .37*np.exp(-distance/6)
+    return 1 - .37*np.exp(-distance/6)
+
+
+def _wet(top, angles):
+    shadow = wet_light(top.shape[1], top.shape[0], angles)
     return _bgra(_byte(top * shadow[..., None]))
 
 
@@ -190,7 +201,7 @@ def _dew(a):
     return _bgra(bead, cv2.GaussianBlur(mask, (7, 7), 1.7))
 
 
-def build(art):
+def pieces(art):
     cv2.setNumThreads(1)
     a, b, c, _ = art
     timber = _cut(a, [(363, 2), (393, 2), (393, 378), (363, 378)], 68, 750)
@@ -200,6 +211,14 @@ def build(art):
     sashes = (_sash(timber, 6), _sash(timber, 11))
     leaves = _leaves(a)
     bead = _dew(a)
+    return wall, jamb, top, front, underside, sashes, leaves, bead
+
+
+def build(art):
+    return animate(*pieces(art))
+
+
+def animate(wall, jamb, top, front, underside, sashes, leaves, bead, *, put=_put, wet=_wet):
 
     def paint(im, t):
         eye = lens.lens(t)[0]
@@ -207,29 +226,29 @@ def build(art):
             return
         angles = lens.opening(t)
         if eye[1] < -32:
-            _put(im, t, wall, (-56, -10, -4), (56, -10, -4), (-56, -10, -66))
-            _put(im, t, jamb, (-56, 0, 80), (56, 0, 80), (-56, 0, 0))
+            put(im, t, wall, (-56, -10, -4), (56, -10, -4), (-56, -10, -66))
+            put(im, t, jamb, (-56, 0, 80), (56, 0, 80), (-56, 0, 0))
         if eye[2] > 0:
-            _put(im, t, _wet(top, angles), (-44, 4, 0), (44, 4, 0), (-44, -16, 0))
+            put(im, t, wet(top, angles), (-44, 4, 0), (44, 4, 0), (-44, -16, 0))
             if eye[1] < -16:
                 for x, y, r in ((-17, -8, .31), (-13, -13, .44), (-12, -12.7, .12),
                                 (4.6, -9.3, .54), (5.6, -9.8, .18), (7, -6, .26), (13, -7, .45)):
-                    _put(im, t, bead, (x-r, y, r*.81), (x+r, y, r*.81), (x-r, y, -.045))
+                    put(im, t, bead, (x-r, y, r*.81), (x+r, y, r*.81), (x-r, y, -.045))
         # 仰拍时石沿遮挡下框；起风后的俯拍则是窗扇飞出台沿，遮住石面。
         def windows():
             for sash, sign, angle in zip(sashes, (-1, 1), angles):
-                _turn(im, t, sash, sign, angle)
+                _turn(im, t, sash, sign, angle, put)
 
         if eye[2] <= 0:
             windows()
         if eye[2] < -4:
-            _put(im, t, underside, (-44, -16, -4), (44, -16, -4), (-44, -10, -4))
+            put(im, t, underside, (-44, -16, -4), (44, -16, -4), (-44, -10, -4))
         if eye[1] < -16:
-            _put(im, t, front, (-44, -16, 0), (44, -16, 0), (-44, -16, -4))
+            put(im, t, front, (-44, -16, 0), (44, -16, 0), (-44, -16, -4))
         if eye[2] > 0 and eye[1] < -34:
             windows()
         if eye[1] < -36:
             dx = .45*sin(2.4*t) + 1.6*lens.pulse(t, 4.95, 5.85, 6.72)
-            _put(im, t, leaves, (-24, -35, 53), (-3, -35, 53), (-24+dx, -35, 27))
+            put(im, t, leaves, (-24, -35, 53), (-3, -35, 53), (-24+dx, -35, 27))
 
     return paint

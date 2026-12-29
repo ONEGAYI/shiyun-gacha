@@ -20,7 +20,7 @@ tasks.register('preBuild')
 gradle.taskGraph.whenReady {
     def device = file('tools/art/render_device.py')
     def font = file(System.getenv('SHIYUN_CALLIGRAPHY'))
-    ['bakeScene', 'prepareDinnerFrames', 'prepareLunchRoom'].each { name ->
+    ['bakeScene', 'prepareDinnerFrames', 'prepareLunchRoom', 'prepareDinnerPaper'].each { name ->
         def inputs = tasks.named(name).get().inputs
         assert inputs.properties.renderDevice == 'CPU' : name
         assert device in inputs.files.files : name
@@ -28,6 +28,22 @@ gradle.taskGraph.whenReady {
     ['prepareDinnerBowl', 'prepareThreeTakes'].each { name ->
         assert font in tasks.named(name).get().inputs.files.files : name
     }
+    def paper = tasks.named('prepareDinnerPaper').get()
+    def rail = tasks.named('prepareDinnerRail').get()
+    def stock = tasks.named('prepareDinnerStock').get()
+    def live = tasks.named('prepareDinner').get()
+    [paper, rail, stock].each { task ->
+        assert gradle.taskGraph.hasTask(task) : task.name
+        assert file('tools/fold/score.py') in task.inputs.files.files : task.name
+    }
+    assert !gradle.taskGraph.hasTask(':prepareDinnerFrames')
+    assert live instanceof Sync
+    assert live.destinationDir == file('build/generated/dinner-live/assets')
+    assert rail.outputs.files.files*.name.toSet() == ['rail.bin', 'hinges.bin'].toSet()
+    ['tools/fold/pressroom.py', 'tools/fold/filigree.py', 'art/fold/01.png', 'art/fold/02.png',
+     'art/fold/03.png'].each { name -> assert file(name) in paper.inputs.files.files : name }
+    assert file('tools/fold/stock.py') in stock.inputs.files.files
+    assert file('tools/fold/hinges.py') in rail.inputs.files.files
     println 'BAKE_INPUTS_OK'
 }
 """
@@ -43,7 +59,7 @@ class BakeInputsTest(unittest.TestCase):
             font.touch()
             result = subprocess.run(
                 [WRAPPER, '--offline', '--dry-run', '--console=plain', '--no-daemon',
-                 f'-PsourceDir={ROOT / "app"}', 'prepareDinnerFrames'],
+                 f'-PsourceDir={ROOT / "app"}', 'prepareDinner'],
                 cwd=tmp, env=dict(os.environ, SHIYUN_RENDER_DEVICE='CPU', SHIYUN_CALLIGRAPHY=str(font)),
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding='utf-8', errors='replace')
             self.assertEqual(result.returncode, 0, result.stdout)

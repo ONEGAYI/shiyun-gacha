@@ -66,11 +66,15 @@ class _Cut:
         np.copyto(patch,lid,where=lid[:,:,3:]>=patch[:,:,3:])
         return crop
 
+    def transform(self, anchor, scale, angle, stretch):
+        m = _turn(angle)*(np.asarray(stretch)*scale/self.density)
+        move = anchor - m @ self.center
+        return m, move
+
     def draw(self, im, anchor, scale, angle=0, stretch=(1,1), opacity=1., blink=None):
         if opacity <= 0:
             return
-        m = _turn(angle)*(np.asarray(stretch)*scale/self.density)
-        move = anchor - m @ self.center
+        m, move = self.transform(anchor, scale, angle, stretch)
         h,w = self.data.shape[:2]
         corners = np.array(((0,0),(0,h),(w,h),(w,0))) @ m.T + move
         x,y = np.maximum(0,np.floor(corners.min(axis=0)).astype(int)-1)
@@ -223,7 +227,7 @@ def _look(im, part, head, scale, angle, blink, gape, flick):
     part['jaw'].draw(im,head+basis@(80,-18),scale,angle-39*(1-gape))
 
 
-def _perch(im, p, t, body, s, axis, a, b):
+def _perch(im, p, t, body, s, axis, a, b, shade):
     tap = sum(pulse(t,h-.132,h,h+.12) for h in (52/30,62/30))
     recoil = sum(pulse(t,h,h+.12,h+.21) for h in (52/30,62/30))
     lean = (axis+60)*(.55+.45*step(t,2.78,3.13))
@@ -231,12 +235,12 @@ def _perch(im, p, t, body, s, axis, a, b):
     weight = step(t,.6,.8)-step(t,2.74,2.94)
     lift = np.clip(p.feet[0][2]/5,0,1)
     floor = _xy(t,(*p.body[:2],0))
-    _shadow(im,floor+(17*s,0),148*s,22*s,.29*weight*(1-lift))
+    shade(im,floor+(17*s,0),148*s,22*s,.29*weight*(1-lift))
     jump = step(t,2.61,2.97)
     for i in (1,0):
         contact = _xy(t,p.feet[i])
         shadow = weight*(1-lift)*(1-step(t,2.83,2.94) if not i else 1)
-        _shadow(im,contact+(5,3),39*s,6*s,.6*shadow)
+        shade(im,contact+(5,3),39*s,6*s,.6*shadow)
         hip = body + basal @ (12-22*i,76*p.squash)
         if i==0 or t<3.02:
             _plant(im,a,contact,hip,s,-6*jump+(15 if not i else 0)*jump)
@@ -333,7 +337,7 @@ def _hang(im, p, t, body, s, tilt, b):
     b['jaw'].draw(im,neck+face@(77,52),s,angle-23*(1-p.gape))
 
 
-def _back(im,p,t,a,b,toes,holds):
+def _back(im,p,t,a,b,toes,holds,shade):
     # 摄影机还在窗外。以先抓住的那只脚为原点，整只雀在石沿前，随前沿出画。
     f = t*lens.FPS
     near,far = (_xy(t,pt) for pt in holds)
@@ -351,7 +355,7 @@ def _back(im,p,t,a,b,toes,holds):
     base = _turn(lean)*s
     body = head - base@(53,-96)
     beat = 1-step(f,176,182)
-    _shadow(im,body+(50*s,9*s),112*s,93*s,.28)
+    shade(im,body+(50*s,9*s),112*s,93*s,.28)
 
     # 远爪后到三格。先越过倒角再扣紧；胫骨从脚腕一直画到绒腹，不淡入爪子。
     def catch(grip,tap,tuck):
@@ -359,7 +363,7 @@ def _back(im,p,t,a,b,toes,holds):
         over = pulse(f,tap-2,tap-1,tap)
         foot = np.array(lens.mix(body+base@tuck,grip,reach))
         foot += np.array((6,-32))*over*s
-        _shadow(im,foot+(4*s,6*s),28*s,8*s,.54*step(f,tap-1,tap))
+        shade(im,foot+(4*s,6*s),28*s,8*s,.54*step(f,tap-1,tap))
         return foot
 
     left = catch(near,181,(62,99))
@@ -384,7 +388,11 @@ def _back(im,p,t,a,b,toes,holds):
 
 def build(art):
     cv2.setNumThreads(1)
-    a,b,toes = _upright(art[0]),_inverted(art[1]),_toes(art[2])
+    return animate(_upright(art[0]), _inverted(art[1]), _toes(art[2]))
+
+
+def animate(a, b, toes, shade=_shadow):
+    """原片绘制和手机部件导出共用肩、眼、喙、脚的动作与前后关系。"""
     # 从灰模两爪都扣牢的时刻取固定落点，伸爪阶段也用这两个世界坐标瞄准。
     holds = tumble.pose(184/lens.FPS).feet
 
@@ -393,7 +401,7 @@ def build(art):
             return
         p = tumble.pose(t)
         if t>=5.74:
-            _back(im,p,t,a,b,toes,holds)
+            _back(im,p,t,a,b,toes,holds,shade)
             return
         body = _xy(t,p.body)
         s = lens.W / lens.width_at(t,p.body) / 22
@@ -401,14 +409,14 @@ def build(art):
         tilt = (axis-76)*(1-step(t,4.4,4.75))+74*step(t,4.4,4.75)
         _wings(im,p,t,body,s,tilt,b,False)
         if t<3.1:
-            _perch(im,p,t,body,s,axis,a,b)
+            _perch(im,p,t,body,s,axis,a,b,shade)
         else:
             _hang(im,p,t,body,s,tilt,b)
         _wings(im,p,t,body,s,tilt,b,True)
         if t>=3.02:
             hand = _xy(t,p.feet[1])
             grip = step(t,3.02,3.1)
-            _shadow(im,hand+(4,6),37*s,11*s,.53*grip*(1-step(t,4.33,4.4)))
+            shade(im,hand+(4,6),37*s,11*s,.53*grip*(1-step(t,4.33,4.4)))
             b['hook'].draw(im,hand,1.13*s,-23*step(t,4.4,4.62),opacity=grip)
 
     return draw
