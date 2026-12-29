@@ -76,7 +76,7 @@ def check_json(path, data):
     fields = {"name", "description"}
     if path == "manifest.json":
         fields.update(("id", "format", "version", "authors", "license", "homepage",
-                       "minEngineVersion", "dependencies"))
+                       "minEngineVersion", "dependencies", "textureLayouts"))
         require(type(obj.get("format")) is int and obj["format"] == 1, "仅支持整数 format: 1")
         require(isinstance(obj.get("id"), str) and re.fullmatch(PACKAGE, obj["id"]), "id 请使用 @scope/package")
         version(obj.get("version"), "version")
@@ -93,6 +93,15 @@ def check_json(path, data):
         for key, value in deps.items():
             require(re.fullmatch(PACKAGE, key), f"dependencies：非法包 ID {key}")
             version(value, key)
+        layouts = obj.get("textureLayouts", {})
+        require(isinstance(layouts, dict), "textureLayouts 需要贴图路径到布局的映射")
+        for key, layout in layouts.items():
+            require(re.fullmatch(FOOD + rf"textures/{SEG}\.png", key),
+                    f"textureLayouts：{key} 请使用本包 textures 下 PNG 的完整路径")
+            require(isinstance(layout, str) and layout and layout == layout.strip() and
+                    not re.search(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]", layout) and
+                    len(layout.encode()) <= 255,
+                    f"textureLayouts：{key} 需要非空单行布局（最多 255 个 UTF-8 字节）")
     else:
         for key in ("aliases", "categories", "tags"):
             labels(obj.get(key, []), key)
@@ -126,7 +135,7 @@ def check_image(path, data):
         raise ValueError(f"请提供完整的 {fmt} 图片")
 
 
-def inspect(entries):
+def inspect(entries, models=None):
     manifest = None
     seen = set()
     total = 0
@@ -155,12 +164,16 @@ def inspect(entries):
                 data.decode("utf-8")
             elif path.endswith(".tray"):
                 import tray_model
-                tray_model.validate(data)
+                slots = tray_model.validate(data)
+                if models is not None:
+                    models[path] = slots
             else:
                 check_image(path, data)
         except (ValueError, OSError, RecursionError, zipfile.BadZipFile, zlib.error, EOFError) as e:
             raise ValueError(f"{path}：{e}") from e
     require(manifest is not None, "根目录缺少 manifest.json")
+    for path in manifest.get("textureLayouts", {}):
+        require(path in seen, f"manifest.json：textureLayouts：本包缺少 {path}")
     return manifest
 
 
@@ -207,9 +220,9 @@ def entries(archive, raw, count, end):
     require(pos == end, "ZIP 目录位置错误，请重新打包")
 
 
-def validate(source: Path):
+def validate(source: Path, *, models=None):
     if source.is_dir():
-        return inspect(files(source))
+        return inspect(files(source), models)
     length = source.stat().st_size
     require(22 <= length <= MAX_BYTES, "请输入完整且不超过 128 MiB 的资源包")
     with source.open("rb") as raw:
@@ -219,7 +232,28 @@ def validate(source: Path):
                 1 <= n <= MAX_ENTRIES and 0 < size <= n * 1024 and offset + size + 22 == length,
                 "ZIP 目录异常，请重新打包（单卷、无注释、最多 1024 项）")
         with zipfile.ZipFile(raw) as archive:
-            return inspect(entries(archive, raw, count, offset))
+            return inspect(entries(archive, raw, count, offset), models)
+
+
+def check_layouts(source: Path, against: Path | None):
+    """另一包只作下层模型参照。冲突是层间关系，不判为文件损坏。"""
+    models, lower = {}, {}
+    pack = validate(source, models=models)
+    base = validate(against, models=lower) if against else None
+    warnings = []
+    for path, layout in pack.get("textureLayouts", {}).items():
+        model = path.rsplit("/", 2)[0] + "/model.tray"
+        owner, slots = (pack, models[model]) if model in models else (base, lower.get(model))
+        if slots is None:
+            continue
+        name = Path(path).stem
+        slot = next((s for s in slots if s.name == name and s.mapped), None)
+        label = f"{pack['id']} {path} → {owner['id']} {model} 的 {name} 槽"
+        if slot is None:
+            warnings.append(f"{label}：未匹配到可用的 UV 槽，保留模型原样")
+        elif slot.layout and slot.layout != layout:
+            warnings.append(f"{label}：布局不匹配，贴图为 {layout}，模型需要 {slot.layout}，跳过此图")
+    return pack, warnings
 
 
 def build(root: Path, output: Path):

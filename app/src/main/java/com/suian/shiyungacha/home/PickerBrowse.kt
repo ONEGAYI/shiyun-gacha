@@ -266,17 +266,20 @@ internal fun PickerImage(dish: MenuDish, preview: ImageBitmap?, modifier: Modifi
     val context = LocalContext.current.applicationContext
     val photo = dish.photo
     val library = LocalPackLibrary.current
-    val fromPack = dish.foodId?.let { library.provider(foodDirectory(it) + "preview.webp") != null } ?: false
+    val directory = dish.foodId?.let(::foodDirectory)
+    val model = directory != null && library.provider(directory + "model.tray") != null
+    val fromPack = model || directory != null && library.provider(directory + "preview.webp") != null
     if (preview != null && !fromPack) Image(preview, null, modifier)
     else key(library, photo, dish.foodId) {
         val image = if (photo == null && !fromPack) null else produceState<ImageBitmap?>(null) {
-            value = withContext(Dispatchers.IO) {
+            value = withContext(if (fromPack) PackImage.previewWorker else Dispatchers.IO) {
                 val bitmap = if (dish.foodId != null) PackImage.preview(library, dish.foodId, 240)
                     else DishPhoto.read(context, photo)
                 bitmap?.asImageBitmap()
             }
         }.value
-        if (image != null) Image(image, null, modifier.clip(RoundedCornerShape(9.dp)), contentScale = ContentScale.Crop)
+        if (image != null) Image(image, null, modifier.clip(RoundedCornerShape(9.dp)),
+            contentScale = if (model) ContentScale.Fit else ContentScale.Crop)
         else Box(modifier, contentAlignment = Alignment.Center) {
             Text(if (dish.isHandwritten) "手写" else "菜品", Modifier.rotate(-4f)
                 .background(Color(0xffe8c995), RoundedCornerShape(6.dp))
