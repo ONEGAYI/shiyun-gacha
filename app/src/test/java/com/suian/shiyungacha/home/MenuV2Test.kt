@@ -70,12 +70,12 @@ class MenuV2Test {
     private val rice = "lake:food/rice"
     private val dir = "assets/lake/food/rice/"
 
-    private fun pack(key: String, vararg paths: String, tags: Boolean = false): ResourcePack {
+    private fun pack(key: String, vararg paths: String, tags: Boolean = false, name: String = "卤饭"): ResourcePack {
         val info = PackManifest("@lake/$key", key, "1.0.0", listOf("甲"), null, null,
             "https://example.org/$key", null, emptyMap())
         val foods = paths.filter { it.endsWith("food.json") }.associate {
             val id = foodIdAt(it)!!
-            id to PackFood(id, "卤饭", emptyList(), emptyList(), if (tags) listOf("lake:tag/local") else emptyList(), null)
+            id to PackFood(id, name, emptyList(), emptyList(), if (tags) listOf("lake:tag/local") else emptyList(), null)
         }
         val labels = if (!tags) emptyMap() else mapOf(
             "assets/lake/facet/city.json" to PackFacet("lake:facet/city", "菜系"),
@@ -217,6 +217,35 @@ class MenuV2Test {
         val lower = PackLibrary(listOf(base, stale))
         val exported = MenuArchive.read(send(original, lower), emptyList()).menu
         assertTrue(exported.dishes.first().reference!!.appearance.isEmpty())
+    }
+
+    @Test fun previewChecksLetteringAgainstTheNameAfterImportWithoutChangingTheSentMenu() {
+        val egg = "assets/shiyun/food/egg/"
+        val definition = egg + "food.json"
+        val sender = PackLibrary(listOf(pack("first", definition, name = "茶叶蛋")))
+        val receiver = PackLibrary(listOf(pack("next", definition, egg + "lettering.png", name = "五香蛋")))
+        val plain = PackLibrary(listOf(pack("plain", definition, name = "五香蛋")))
+        val menu = FamilyLobby().begin().menu
+        val picked = menu.stock(library = sender).single()
+        fun receive(dish: MenuDish) =
+            MenuArchive.read(send(menu.copy(dishes = listOf(dish)), sender), emptyList()).menu
+
+        val sent = receive(picked)
+        val before = MenuCodec.menu(MenuCodec.menu(sent))
+        val notice = sent.availability(receiver)
+        assertEquals(0, notice.missingCount)
+        assertEquals(1, notice.differentCount)
+        assertTrue(sent.availability(plain).ready)
+        assertEquals(before, sent)
+        val followed = sent.followPacks(receiver).dishes.single()
+        assertEquals("五香蛋", followed.name)
+        assertEquals(setOf("lettering.png"), followed.reference!!.appearance.keys)
+
+        val personal = receive(picked.copy(name = "妈妈的卤蛋", packName = null))
+        assertTrue(personal.availability(receiver).ready)
+        val kept = personal.followPacks(receiver).dishes.single()
+        assertEquals("妈妈的卤蛋", kept.name)
+        assertTrue(kept.reference!!.appearance.isEmpty())
     }
 
     @Test fun appearanceAcceptsOnlyCompleteZipMetadata() {

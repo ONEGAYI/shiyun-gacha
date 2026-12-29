@@ -136,7 +136,8 @@ internal fun MealMenu.availability(library: PackLibrary): MenuAvailability {
             continue
         }
         val expected = dish.reference?.appearance ?: continue
-        val actual = library.currentReference(id, dish.name).appearance
+        // 题字取决于导入后实际用的菜名。只让临时副本跟随本机资源，保留发来的快照。
+        val actual = checkNotNull(dish.followPacks(library).reference).appearance
         val changed = expected.filter { (key, hint) ->
             val from = actual[key]
             from == null || from.id != hint.id || from.version != hint.version ||
