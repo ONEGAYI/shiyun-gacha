@@ -32,7 +32,9 @@ def main():
     model.add_argument("food_id", help="餐品 ID，如 teahouse:food/egg")
     model.add_argument("--mobile", action="append", default=[], help="随惯性轻移的材质槽，可重复")
     model.add_argument("--layout", action="append", default=[], help="槽名=布局，可重复")
-    commands.add_parser("validate", help="检查源目录或 .sypack").add_argument("source", type=Path)
+    check = commands.add_parser("validate", help="检查源目录或 .sypack")
+    check.add_argument("source", type=Path)
+    check.add_argument("--against", type=Path, help="用下层模型包检查贴图布局（源目录或 .sypack）")
     build = commands.add_parser("build", help="检查并打包")
     build.add_argument("source", type=Path)
     build.add_argument("-o", "--output", type=Path, required=True)
@@ -45,6 +47,10 @@ def main():
             manifest = import_glb(args.glb, args.source, args.food_id, args.mobile, args.layout)
         elif args.command == "build":
             manifest = sypack.build(args.source, args.output)
+        elif args.command == "validate":
+            manifest, warnings = sypack.check_layouts(args.source, args.against)
+            for warning in warnings:
+                print("提示：" + warning, file=sys.stderr)
         else:
             manifest = sypack.validate(args.source)
         print(f"{manifest['id']} {manifest['version']} · {getattr(args, 'output', args.source)}")

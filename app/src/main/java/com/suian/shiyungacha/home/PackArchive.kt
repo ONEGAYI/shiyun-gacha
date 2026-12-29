@@ -156,7 +156,7 @@ internal object PackArchive {
                             jsonBytes += entry.size
                             if (jsonBytes > 4 * 1024 * 1024) throw PackError("JSON 合计超过 4 MiB，请拆分资源包")
                             val json = ArchiveJson(data, 128, 512).read()
-                            if (path == MANIFEST) manifest = PackSchema.manifest(json)
+                            if (path == MANIFEST) manifest = PackSchema.manifest(json, files.keys)
                             else {
                                 val (scope, key) = food.matchEntire(path)!!.destructured
                                 val id = "$scope:food/$key"

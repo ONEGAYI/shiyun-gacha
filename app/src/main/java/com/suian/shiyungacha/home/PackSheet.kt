@@ -19,7 +19,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -117,11 +116,12 @@ internal fun PackContents(library: PackLibrary, pack: ResourcePack) {
         val food = foodIdAt(file.path)?.let { pack.foods[it] }
         PantryRule()
         Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (active && index < 3 && file.path.endsWith("/food.json") && food != null) {
-                key(library, food.id) {
+            val id = foodIdAt(file.path)
+            if (active && index < 3 && id != null && files.take(index).none { foodIdAt(it.path) == id }) {
+                key(library, id) {
                     val image by produceState<ImageBitmap?>(null) {
-                        value = withContext(Dispatchers.IO) {
-                            PackImage.preview(library, food.id, 180)?.asImageBitmap()
+                        value = withContext(PackImage.previewWorker) {
+                            PackImage.preview(library, id, 180)?.asImageBitmap()
                         }
                     }
                     image?.let {

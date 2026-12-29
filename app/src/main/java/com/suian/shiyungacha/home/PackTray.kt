@@ -4,14 +4,14 @@ package com.suian.shiyungacha
 internal class PackTray(
     val bytes: ByteArray,
     private val directory: String,
-    private val owner: ResourcePack,
+    private val library: PackLibrary,
 ) {
     val mesh = TrayGLMesh.read(bytes)
 
     fun texture(slot: TraySlot): ByteArray? {
         if (!slot.mapped) return null
         val path = directory + "textures/" + slot.name + ".png"
-        return if (path in owner.paths) owner.bytes(path) else null
+        return library.bytes(path)
     }
 }
 
@@ -20,5 +20,5 @@ internal fun PackLibrary.tray(foodId: String?): PackTray? {
     val directory = foodDirectory(foodId)
     val path = directory + "model.tray"
     val pack = provider(path) ?: return null
-    return PackTray(pack.bytes(path), directory, pack)
+    return PackTray(pack.bytes(path), directory, this)
 }

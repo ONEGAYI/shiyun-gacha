@@ -10,6 +10,7 @@ internal data class PackManifest(
     val id: String, val name: String, val version: String, val authors: List<String>,
     val description: String?, val license: String?, val homepage: String?,
     val minEngineVersion: String?, val dependencies: Map<String, String>,
+    val textureLayouts: Map<String, String> = emptyMap(),
 )
 
 internal data class PackFood(
@@ -24,6 +25,7 @@ internal object PackSchema {
     const val SEG = "[a-z0-9_-]{1,60}"
     private val packageId = Regex("@$SEG/$SEG")
     private val tag = Regex("$SEG:tag/$SEG")
+    private val texture = Regex("""assets/$SEG/food/$SEG/textures/$SEG\.png""")
     private val version = Regex("""[0-9]{1,10}(\.[0-9]{1,10}){2}""")
     private val engine = listOf(1, 0, 0)
 
@@ -64,9 +66,9 @@ internal object PackSchema {
         parts(actual).zip(parts(minimum)).firstOrNull { it.first != it.second }
             ?.let { it.first > it.second } ?: true
 
-    fun manifest(json: JSONObject): PackManifest = with(json) {
+    fun manifest(json: JSONObject, files: Set<String>): PackManifest = with(json) {
         only("format", "id", "name", "version", "authors", "description", "license", "homepage",
-            "minEngineVersion", "dependencies")
+            "minEngineVersion", "dependencies", "textureLayouts")
         if (opt("format") != 1) throw PackError("仅支持整数 format: 1，请检查打包工具版本")
         val id = text("id")
         if (!packageId.matches(id)) throw PackError("id 请使用 @scope/package")
@@ -84,8 +86,23 @@ internal object PackSchema {
                 }
             }
         }
+        val layouts = buildMap {
+            if (has("textureLayouts")) {
+                val map = optJSONObject("textureLayouts") ?: throw PackError("textureLayouts 需要贴图路径到布局的映射")
+                for (path in map.keys()) {
+                    if (path !in files || !texture.matches(path))
+                        throw PackError("textureLayouts：$path 请使用本包 textures 下 PNG 的完整路径")
+                    val layout = map.opt(path)
+                    if (layout !is String || layout.isEmpty() || layout != layout.trim() ||
+                        layout.any { it.isISOControl() || it == '\u2028' || it == '\u2029' } ||
+                        !Charsets.UTF_8.newEncoder().canEncode(layout) || layout.encodeToByteArray().size > 255)
+                        throw PackError("textureLayouts：$path 需要非空单行布局（最多 255 个 UTF-8 字节）")
+                    put(path, layout)
+                }
+            }
+        }
         PackManifest(id, text("name"), text("version").also { parts(it) }, authors, description(),
-            optional("license"), optional("homepage"), min, deps)
+            optional("license"), optional("homepage"), min, deps, layouts)
     }
 
     fun food(id: String, json: JSONObject): PackFood = with(json) {

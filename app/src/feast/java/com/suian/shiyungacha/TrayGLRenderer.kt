@@ -95,7 +95,7 @@ internal class TrayGLRenderer(private val context: Context, private val library:
             }
             upload(mesh, tray.bytes).copy(materials = materials)
         } else if (face != null) {
-            val photo = if (face.foodId != null) PackImage.preview(library, face.foodId, 512)
+            val photo = if (face.foodId != null) PackImage.picture(library, face.foodId, 512)
                 else DishPhoto.read(context, face.photo)
             try {
                 card.copy(atlas = atlas(DishCardFace.draw(face.title, photo)))

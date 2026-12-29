@@ -81,8 +81,17 @@ internal class PackLibrary(
         source(id)?.manifest?.let { from -> requires(from)?.let { return it } }
         val directory = foodDirectory(id)
         if (path.startsWith(directory + "textures/")) {
-            val model = provider(directory + "model.tray") ?: return "缺少可匹配的 model.tray"
-            return requires(model.manifest)
+            val modelPath = directory + "model.tray"
+            val model = provider(modelPath) ?: return "缺少可匹配的 model.tray"
+            requires(model.manifest)?.let { return it }
+            val name = path.substringAfterLast('/').removeSuffix(".png")
+            val slots = model.modelSlots.getValue(modelPath)
+            if (slots.isEmpty()) return "旧版 TR01 没有独立的 $name 槽，保留整盘原样"
+            val slot = slots.find { it.name == name } ?: return "模型没有 $name 槽"
+            if (!slot.mapped) return "$name 槽没有 UV 映射，保留模型原色"
+            val actual = pack.manifest.textureLayouts[path]
+            if (slot.layout != null && actual != null && actual != slot.layout)
+                return "${pack.manifest.id} 的 $name 槽布局不匹配：贴图为 $actual，${model.manifest.id} 模型需要 ${slot.layout}"
         }
         return null
     }
@@ -91,6 +100,19 @@ internal class PackLibrary(
     fun bytes(path: String): ByteArray? = provider(path)?.bytes(path)
     fun preview(foodId: String) = bytes(foodDirectory(foodId) + "preview.webp")
     fun lettering(foodId: String) = bytes(foodDirectory(foodId) + "lettering.png")
+
+    // 一次提交、一次草稿预览各有独立快照。不能在同 ID 的新旧文件之间共用缩略图。
+    private val stills = LinkedHashMap<String, TrayPixels>(24, .75f, true)
+
+    @Synchronized
+    fun modelPreview(foodId: String, decode: (ByteArray) -> TrayPixels?): TrayPixels? {
+        stills[foodId]?.let { return it }
+        val tray = tray(foodId) ?: return null
+        val image = TrayStill(tray).render(decode)
+        if (stills.size == 24) stills.remove(stills.keys.first()) // 24 张约 4.2 MiB
+        stills[foodId] = image
+        return image
+    }
 
     fun origins(foodId: String): Map<String, ResourcePack> {
         return buildMap {
