@@ -58,6 +58,7 @@ internal class PackLibrary(
             if (id !in this) put(id, food)
         }
     }
+    val labels = PackLabels(this)
 
     fun candidates(path: String): List<ResourcePack> = files[path].orEmpty()
 

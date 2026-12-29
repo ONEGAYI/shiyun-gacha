@@ -19,6 +19,7 @@ internal data class ResourcePack(
     private val files: Map<String, Pair<Long, Long>>, // 解压长度与 ZIP CRC，确认时不得换掉预览的签面
     val foods: Map<String, PackFood>,
     val modelSlots: Map<String, List<TraySlot>> = emptyMap(),
+    val labelFiles: Map<String, PackLabelFile> = emptyMap(),
 ) {
     val paths get() = files.keys
 
@@ -40,7 +41,9 @@ internal data class ResourcePack(
 internal object PackArchive {
     const val MAX_BYTES = 128 * 1024 * 1024
     private const val MANIFEST = "manifest.json"
-    private val directory = Regex("assets/(?:$SEG/(?:food/(?:$SEG/(?:textures/)?)?)?)?")
+    private const val LABEL_KIND = "facet|tag|bindings"
+    private val directory = Regex("assets/(?:$SEG/(?:(?:$LABEL_KIND)/|food/(?:$SEG/(?:textures/)?)?)?)?")
+    private val labelFile = Regex("""assets/($SEG)/($LABEL_KIND)/($SEG)\.json""")
     private val food = Regex("""assets/($SEG)/food/($SEG)/food\.json""")
     private val model = Regex("""assets/$SEG/food/$SEG/model\.tray""")
     private val image = Regex("""assets/$SEG/food/$SEG/(?:preview\.webp|lettering\.png|textures/$SEG\.png)""")
@@ -48,7 +51,7 @@ internal object PackArchive {
 
     private fun limit(path: String) = when {
         directory.matches(path) -> 0
-        path == MANIFEST || food.matches(path) -> 64
+        path == MANIFEST || food.matches(path) || labelFile.matches(path) -> 64
         path == "LICENSE" -> 256
         model.matches(path) -> 9 * 1024
         path == "icon.png" || image.matches(path) -> 4096
@@ -116,6 +119,7 @@ internal object PackArchive {
             val remaining = entries(file)
             val files = remaining.filterValues { !it.isDirectory }.mapValues { it.value.size to it.value.crc }
             val foods = linkedMapOf<String, PackFood>()
+            val labels = linkedMapOf<String, PackLabelFile>()
             val slots = linkedMapOf<String, List<TraySlot>>()
             var manifest: PackManifest? = null
             var total = 0L
@@ -157,10 +161,13 @@ internal object PackArchive {
                             if (jsonBytes > 4 * 1024 * 1024) throw PackError("JSON 合计超过 4 MiB，请拆分资源包")
                             val json = ArchiveJson(data, 128, 512).read()
                             if (path == MANIFEST) manifest = PackSchema.manifest(json)
-                            else {
+                            else if (food.matches(path)) {
                                 val (scope, key) = food.matchEntire(path)!!.destructured
                                 val id = "$scope:food/$key"
                                 foods[id] = PackSchema.food(id, json)
+                            } else {
+                                val (scope, kind, key) = labelFile.matchEntire(path)!!.destructured
+                                labels[path] = PackSchema.labelFile(scope, kind, key, json)
                             }
                         }
                         else -> verifyImage(path, data)
@@ -168,7 +175,7 @@ internal object PackArchive {
                 }
             }
             require(remaining.isEmpty())
-            return ResourcePack(file, manifest!!, files, foods, slots)
+            return ResourcePack(file, manifest!!, files, foods, slots, labels)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

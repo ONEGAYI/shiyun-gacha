@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "id": "@china/cuisine",
+  "name": "早茶地图",
+  "version": "1.0.0",
+  "authors": ["小茶楼"],
+  "description": "给水晶虾饺和热干面标上地方风味。再装「河畔蒸笼」，粤菜里还能找到鲜虾肠粉。",
+  "dependencies": {"@river/steamer": "1.0.0"}
+}

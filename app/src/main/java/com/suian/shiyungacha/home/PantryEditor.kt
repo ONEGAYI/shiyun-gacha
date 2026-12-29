@@ -47,7 +47,7 @@ internal fun PantryEditor(
     val library = LocalPackLibrary.current
     val stock = remember(menu, catalog, draft.fields, library) { menu.stock(catalog, draft.looseDishes(), library) }
     val picked = remember(menu.dishes) { menu.dishes.mapTo(mutableSetOf()) { it.id } }
-    var filters by remember { mutableStateOf(emptyMap<PickerAxis, String>()) }
+    var filters by remember { mutableStateOf(emptyMap<String, String>()) }
     var drawer by rememberSaveable { mutableStateOf<Drawer?>(null) }
     val close = { drawer = null }
     val hand = { drawer = Drawer.WRITE }
@@ -85,10 +85,6 @@ internal fun PantryEditor(
                 hand()
             })
         Drawer.CATEGORIES -> MenuEditorCategories(draft, close) { next ->
-            val group = filters[PickerAxis.GROUP]
-            if (group != null && next.menu.categories.none { it.id == group }) {
-                filters = filters - PickerAxis.GROUP
-            }
             actions.change(next)
         }
         Drawer.WRITE -> PantryWriting(draft, actions.change,
