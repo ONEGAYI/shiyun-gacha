@@ -9,6 +9,8 @@ import numpy as np
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0,str(BASE))
 sys.path.insert(1,str(BASE.parents[1]/'art/porcelain'))
+sys.path.insert(2,str(BASE.parents[2]))
+from tools.art.render_device import set_cpu
 from motion import rig, ease, mount, frame_point, SPOON, DISH, FPS, DURATION, Camera, SENSOR
 import tableau as tab
 
@@ -17,7 +19,9 @@ def configure(device, samples, width, motion):
     tab.clear()
     s=bpy.context.scene
     s.render.engine='CYCLES'
-    if device!='CPU':
+    if device=='CPU':
+        set_cpu(s)
+    else:
         pref=bpy.context.preferences.addons['cycles'].preferences
         pref.refresh_devices()
         choices=('OPTIX','CUDA','HIP','METAL') if device=='AUTO' else (device,)

@@ -1,8 +1,12 @@
 """只烘静止的盖底和空屉。盘足和主角的接触影由 models.mat 负责。"""
 import os
 from pathlib import Path
+import sys
 import bpy
 from mathutils import Matrix
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from tools.art.render_device import cpu_requested, set_cpu
 
 BUILD = Path(__file__).resolve().parents[3] / 'app/build'
 cache = Path(os.environ.get('SHIYUN_WORK', BUILD / 'tmp/shiyun/bamboo')) / 'players'
@@ -13,7 +17,10 @@ camera = bpy.data.objects.new("正交采样", bpy.data.cameras.new("正交"))
 scene.collection.objects.link(camera)
 camera.data.type = "ORTHO"
 scene.render.engine = "CYCLES"
-scene.cycles.device = "CPU"
+if cpu_requested():
+    set_cpu(scene)
+else:
+    scene.cycles.device = "CPU"
 scene.cycles.samples = 12
 scene.cycles.max_bounces = 3
 scene.cycles.use_denoising = True
