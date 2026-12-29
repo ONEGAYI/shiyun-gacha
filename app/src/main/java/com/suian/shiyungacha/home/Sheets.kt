@@ -184,7 +184,7 @@ internal fun SettingsSheet(home: HomeControl, packs: PackTransferState?, report:
                 packs.show()
             }, verticalAlignment = Alignment.CenterVertically) {
                 Text("资源包", Modifier.weight(1f), style = ink(18, Ochre))
-                Text("查看与导入", style = ink(16, Vermilion))
+                Text("管理与导入", style = ink(16, Vermilion))
             }
             Divider()
         }

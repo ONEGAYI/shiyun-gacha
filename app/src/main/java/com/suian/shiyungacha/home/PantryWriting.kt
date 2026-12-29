@@ -107,8 +107,8 @@ internal fun PantryWriting(
             }
         } else {
             Text(dish.name, style = ink(21, Pantry.ink))
-            LocalPackLibrary.current.source(dish.foodId)?.let { source ->
-                Text(source.manifest.name + " · " + dish.foodId, fontSize = 14.sp, color = Pantry.hint)
+            LocalPackLibrary.current.pickerSource(dish, sameName = true)?.let { source ->
+                Text(source, fontSize = 14.sp, color = Pantry.hint)
             }
         }
         PickerAxis.entries.forEach { axis ->

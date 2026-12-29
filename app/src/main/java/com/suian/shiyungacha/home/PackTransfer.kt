@@ -18,8 +18,14 @@ internal sealed interface PackPage {
     class Reading(val job: Job) : PackPage
     class Preview(val review: PackReview) : PackPage
     data object Installing : PackPage
+    data object Applying : PackPage
     data object Installed : PackPage
     class Failure(val reason: String) : PackPage
+}
+
+private fun Exception.packMessage(fallback: String): String {
+    val reason = (this as? PackError)?.message ?: return fallback
+    return if (reason.startsWith("ZIP：ZIP ")) reason.removePrefix("ZIP：") else reason
 }
 
 /** 选择文件、校验和确认属于同一次导入；转屏沿用预览，不把文件或 URI 写进菜单。 */
@@ -30,16 +36,24 @@ internal class PackTransferState : ViewModel() {
         private set
     var loadError by mutableStateOf<String?>(null)
         private set
+    private var draft by mutableStateOf<PackOrder?>(null)
+    val order get() = draft ?: library?.order
+    val dirty get() = draft != null
+    var applyError by mutableStateOf<String?>(null)
+        private set
+    var notice by mutableStateOf<String?>(null)
+        private set
 
     suspend fun load(store: PackStore) {
         if (library != null) return
+        loadError = null
         try {
             val loaded = withContext(Dispatchers.IO) { store.open() }
             if (library == null) library = loaded
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            loadError = (e as? PackError)?.message ?: "没能打开资源包，请检查存储空间后重试"
+            loadError = e.packMessage("没能打开资源包，请检查存储空间后重试")
         }
     }
 
@@ -47,8 +61,35 @@ internal class PackTransferState : ViewModel() {
         if (page == null) page = PackPage.ListPacks
     }
 
+    fun arrange(next: PackOrder) {
+        if (page != PackPage.ListPacks) return
+        draft = next.takeIf { it != library?.order }
+        notice = null
+        applyError = null
+    }
+
+    suspend fun applyChanges(store: PackStore) {
+        val base = library ?: return
+        val next = draft ?: return
+        if (page != PackPage.ListPacks) return
+        page = PackPage.Applying
+        try {
+            library = withContext(Dispatchers.IO) { store.apply(base, next) }
+            draft = null
+            notice = "更改已生效"
+            applyError = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            applyError = e.packMessage("无法应用更改，请检查可用空间后重试")
+        } finally {
+            page = PackPage.ListPacks
+        }
+    }
+
     fun pick(launch: () -> Unit) {
-        if (page != PackPage.ListPacks && page !is PackPage.Failure) return
+        if (dirty || (page != PackPage.ListPacks && page !is PackPage.Failure)) return
+        notice = null
         page = PackPage.Picking
         try {
             launch()
@@ -66,7 +107,12 @@ internal class PackTransferState : ViewModel() {
         when (shown) {
             is PackPage.Reading -> shown.job.cancel()
             is PackPage.Preview -> shown.review.close()
-            PackPage.Installing -> return
+            PackPage.ListPacks -> {
+                draft = null
+                notice = null
+                applyError = null
+            }
+            PackPage.Installing, PackPage.Applying -> return
             else -> Unit
         }
         page = if (shown == PackPage.ListPacks || shown == PackPage.Installed) null else PackPage.ListPacks
@@ -90,24 +136,26 @@ internal class PackTransferState : ViewModel() {
             if (page === reading) page = PackPage.ListPacks
             throw e
         } catch (e: Exception) {
-            if (page === reading) page = PackPage.Failure((e as? PackError)?.message
-                ?: "无法读取，请选择完整的本地资源包，并检查可用空间。")
+            if (page === reading) page = PackPage.Failure(e.packMessage("无法读取，请选择完整的本地资源包，并检查可用空间。"))
         } finally {
             staging?.close()
         }
     }
 
-    suspend fun confirm(store: PackStore, shown: PackPage.Preview) {
+    suspend fun confirm(store: PackStore, shown: PackPage.Preview, position: Int? = 0) {
         if (page !== shown) return
         page = PackPage.Installing
         try {
-            library = withContext(Dispatchers.IO) { store.install(shown.review) }
+            library = withContext(Dispatchers.IO) { store.install(shown.review, position) }
             loadError = null
-            page = PackPage.Installed
+            page = if (position == null || shown.review.pack.foods.isEmpty()) {
+                notice = if (position == null) "已安装，暂未启用" else "资源包已启用"
+                PackPage.ListPacks
+            } else PackPage.Installed
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            page = PackPage.Failure((e as? PackError)?.message ?: "没能安装，请检查可用空间后重新导入。")
+            page = PackPage.Failure(e.packMessage("没能安装，请检查可用空间后重新导入。"))
         } finally {
             shown.review.close()
         }
@@ -141,8 +189,11 @@ internal fun rememberPackTransfer(home: HomeControl, store: PackStore): PackTran
             state.dismiss(page)
             home.edit()
         }
-        else -> PackSheet(page, state.library, state.loadError, { state.dismiss(page) }, pick) { shown ->
-            state.viewModelScope.launch { state.confirm(store, shown) }
+        else -> PackSheet(page, state, { state.dismiss(page) }, pick,
+            reload = { state.viewModelScope.launch { state.load(store) } },
+            apply = { state.viewModelScope.launch { state.applyChanges(store) } },
+        ) { shown, position ->
+            state.viewModelScope.launch { state.confirm(store, shown, position) }
         }
     }
     return state

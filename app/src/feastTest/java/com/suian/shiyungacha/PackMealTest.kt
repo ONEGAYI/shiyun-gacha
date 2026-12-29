@@ -22,6 +22,12 @@ class PackMealTest {
         if (path != picture || !bytes.contentEquals(encoded)) throw IOException("签面损坏")
     }
 
+    private fun assertOnlyInstalled(library: PackLibrary) {
+        val saved = library.packs.single().file
+        assertEquals("sypack", saved.extension)
+        assertEquals(setOf(saved, File(root, "index.json")), root.listFiles()!!.toSet())
+    }
+
     private fun sample(name: String = "面", preview: ByteArray? = null, key: String = "noodles",
                        register: Boolean = true): ByteArray {
         val data = ByteArrayOutputStream()
@@ -50,7 +56,11 @@ class PackMealTest {
         assertTrue(root.listFiles()!!.isEmpty())
         store.preview(first.inputStream()).use { store.install(it) }
         first.fill(0)
-        for (rejected in listOf(first, sample("同包"), sample("同菜", key = "another"),
+        store.preview(sample("同菜", key = "another").inputStream()).use { review ->
+            assertEquals("同菜", review.pack.foods.getValue(id).name)
+            assertEquals("面", store.open().foods.getValue(id).name)
+        }
+        for (rejected in listOf(first, sample("同包"),
                 sample(preview = byteArrayOf(0), key = "bad", register = false))) {
             assertThrows(IOException::class.java) { store.preview(rejected.inputStream()).close() }
         }
@@ -58,7 +68,7 @@ class PackMealTest {
         assertEquals(setOf(id), offline.foods.keys)
         assertEquals("面", offline.foods.getValue(id).name)
         assertArrayEquals(encoded, offline.preview(id))
-        assertEquals(1, root.listFiles()!!.size)
+        assertOnlyInstalled(offline)
     }
 
     @Test fun looseArtworkNeverBecomesADish() {
@@ -66,6 +76,58 @@ class PackMealTest {
         store.preview(sample(preview = encoded, register = false).inputStream()).use { store.install(it) }
         assertTrue(store.open().foods.isEmpty())
         assertNull(store.open().preview(id))
+    }
+
+    @Test fun interruptedFirstCommitCannotActivateAnOrphanAndOldInstallsStillOpen() {
+        assertTrue(root.mkdir())
+        val saved = File(root, "1800000000000-30000000-1111-2222-3333-444444444444.sypack")
+        saved.writeBytes(sample())
+        File(root, "pack-40000000-1111-2222-3333-444444444444.sypack")
+            .writeBytes(sample(name = "未生效", key = "interrupted"))
+        File(root, "index-1.part").writeText("{")
+        val library = store().open()
+        assertEquals(listOf("@home/noodles"), library.packs.map { it.manifest.id })
+        assertEquals(listOf(saved), root.listFiles()!!.toList())
+    }
+
+    @Test fun theHighestDefinitionWinsAsAWholeButImagesComeFromTheirOwnFile() {
+        val store = store()
+        fun add(bytes: ByteArray) = store.preview(bytes.inputStream()).use(store::install)
+        val original = add(sample())
+        val withPicture = add(sample(key = "photo", preview = encoded, register = false))
+        assertNull(original.preview(id))
+        assertArrayEquals(encoded, withPicture.preview(id))
+        val combined = add(sample(name = "拌面", key = "label"))
+        assertEquals("拌面", combined.foods.values.single().name)
+        assertEquals("@home/label", combined.source(id)!!.manifest.id)
+        assertArrayEquals(encoded, combined.preview(id))
+        assertEquals("面", withPicture.foods.values.single().name)
+    }
+
+    @Test fun onlyAppliedOrderSurvivesAndThePreviousViewCanFinishReading() {
+        val store = store()
+        store.preview(sample(preview = encoded).inputStream()).use { store.install(it) }
+        store.preview(sample("另一碗", key = "second").inputStream()).use { store.install(it, position = 1) }
+        val initial = store.preview(sample("面馆", key = "off").inputStream()).use {
+            store.install(it, position = null)
+        }
+        assertEquals(listOf("@home/noodles", "@home/second"), initial.order.enabled)
+        assertEquals(listOf("@home/off"), initial.order.disabled)
+        assertEquals(initial.order, store().open().order)
+
+        val moved = initial.order.place("@home/second", 0)
+        assertEquals("另一碗", initial.arranged(moved).foods.getValue(id).name)
+        assertSame(initial, store.open())
+        val active = store.apply(initial, moved)
+        assertEquals(moved, store().open().order)
+        assertEquals("@home/second", active.source(id)!!.manifest.id)
+        assertEquals("@home/noodles", active.provider(picture)!!.manifest.id)
+        val removed = store.apply(active, moved.remove("@home/noodles"))
+        assertNull(removed.preview(id))
+        assertArrayEquals(encoded, active.preview(id))
+        assertThrows(IOException::class.java) { store.apply(initial, initial.order) }
+        assertEquals(removed.order, store().open().order)
+        assertFalse(initial.source(id)!!.file.exists())
     }
 
     @Test fun damagedStagingFileCannotReplaceTheReviewedSnapshotAtConfirmation() {
@@ -100,7 +162,7 @@ class PackMealTest {
         state.confirm(store, latest)
         assertTrue(state.page is PackPage.Installed)
         assertEquals("家常面", state.library!!.foods.getValue(id).name)
-        assertEquals(1, root.listFiles()!!.size)
+        assertOnlyInstalled(state.library!!)
     }
 
     @Test fun firstPickSurvivesMenuDraftPendingRedrawAndConfirmationAtEveryMeal() {
@@ -143,5 +205,40 @@ class PackMealTest {
             assertTrue(resumed.confirm())
             assertEquals(id, ledger.record(resumed.stamp!!)!!.order!!.seats.single().foodId)
         }
+    }
+
+    @Test fun anOpenTableKeepsItsViewWhileRestoredMealsUseCurrentArtOrTheOriginalCard() {
+        val store = store()
+        fun add(bytes: ByteArray) = store.preview(bytes.inputStream()).use(store::install)
+        add(sample("原面", encoded))
+        val both = add(sample("招牌面", key = "upper"))
+        val ledger = MealLedger(temp.root.resolve("meal.json"))
+        val empty = FamilyLobby().begin().menu
+        val dish = empty.stock(emptyList(), library = both).single()
+        val saved = empty.copy(dishes = listOf(dish))
+        val rules = TableRules()
+        val table = DiningTable.serve(ledger, saved, Combination(), rules, Quality.AUTO, library = both)!!
+        val wall = table.state.wall.single()
+        val lower = store.apply(both, both.order.place("@home/upper", null))
+        assertEquals("原面", lower.foods.getValue(id).name)
+        assertArrayEquals(encoded, lower.preview(id))
+        val none = store.apply(lower, lower.order.remove("@home/noodles"))
+        assertNull(none.source(id))
+        assertNull(none.preview(id))
+        assertEquals(listOf(dish), saved.stock(emptyList(), library = none))
+        assertArrayEquals(encoded, table.library!!.preview(id))
+        assertEquals(wall, table.state.wall.single())
+        val resumed = DiningTable.resume(ledger, saved, rules, Quality.AUTO, library = none)!!
+        assertEquals(wall, resumed.state.wall.single())
+        assertEquals("招牌面", DishCard.title(wall))
+        assertEquals(id, DishCard.face(wall)!!.foodId)
+        assertTrue(resumed.redraw())
+        val again = add(sample("补齐", encoded))
+        val ready = DiningTable.resume(ledger, saved, rules, Quality.AUTO, library = again)!!
+        assertArrayEquals(encoded, ready.library!!.preview(id))
+        assertEquals(wall, ready.state.wall.single())
+        assertEquals(listOf(dish), saved.stock(emptyList(), library = again))
+        assertTrue(ready.confirm())
+        assertEquals("招牌面", ledger.record(ready.stamp!!)!!.order!!.seats.single().name)
     }
 }
