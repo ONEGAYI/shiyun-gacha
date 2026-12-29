@@ -7,7 +7,7 @@ import android.text.TextUtils
 import kotlin.math.*
 
 /** 窗光和桌面在三维层之下，食器与热气共享同一个盘底锚点。 */
-internal class FeastArt(private val context:Context){
+internal class FeastArt(private val context:Context, private val library:PackLibrary?){
     private lateinit var c:Canvas
     private lateinit var desk:FeastDesk
     private val state get()=desk.state
@@ -39,7 +39,18 @@ internal class FeastArt(private val context:Context){
         checkNotNull(BitmapFactory.decodeStream(it)) { path }
     }
     private fun mark(key:String)=labels.getOrPut(key) {
-        val name=DishCard.title(key)
+        val face=DishCard.face(key)
+        val foodId=face?.foodId ?: LegacyFoods.foodId(key)
+        if(library!=null && foodId!=null) {
+            try {
+                library.lettering(foodId)?.let { data ->
+                    PackImage.decode(data, 512)?.let { return@getOrPut it }
+                }
+            } catch (_: java.io.IOException) {
+                // 已装文件临时不可读时仍显示原菜名。
+            }
+        }
+        val name=face?.title
         if(name==null) image("ink/$key") else {
             // 签面跟食器走三维管线；这里仅为格下题名生成一次透明字模。
             val font=TextPaint(Paint.ANTI_ALIAS_FLAG).apply {

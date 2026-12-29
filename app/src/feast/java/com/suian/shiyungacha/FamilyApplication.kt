@@ -32,14 +32,14 @@ internal class FamilyApplication : Application(), DiningRoom {
         context: Context, menu: MealMenu, plan: Combination, rules: TableRules,
         quality: Quality, allowRepeat: Boolean,
     ): Boolean {
-        val ready = DiningTable.serve(ledger, menu, plan, rules, quality, allowRepeat) { adjustment = it }
+        val ready = DiningTable.serve(ledger, menu, plan, rules, quality, allowRepeat, packs.snapshot()) { adjustment = it }
             ?: return false
         enter(context, ready)
         return true
     }
 
     override fun resume(context: Context, menu: MealMenu, rules: TableRules, quality: Quality): Boolean {
-        val ready = DiningTable.resume(ledger, menu, rules, quality) { adjustment = it } ?: return false
+        val ready = DiningTable.resume(ledger, menu, rules, quality, packs.snapshot()) { adjustment = it } ?: return false
         enter(context, ready)
         return true
     }

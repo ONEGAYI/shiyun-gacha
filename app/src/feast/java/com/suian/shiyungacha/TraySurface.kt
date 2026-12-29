@@ -15,7 +15,7 @@ import android.view.ViewTreeObserver
 import java.util.concurrent.CountDownLatch
 
 /** 食签墙的透明食器层。UI 只投递快照，不等解码、绘制或交换缓冲。 */
-internal class TraySurface(context: Context, private val fail: (String) -> Unit) :
+internal class TraySurface(context: Context, private val library: PackLibrary?, private val fail: (String) -> Unit) :
     SurfaceView(context), SurfaceHolder.Callback2 {
     private val thread = HandlerThread("Shiyun-trays").apply { start() }
     private val queue = Handler(thread.looper)
@@ -155,7 +155,7 @@ internal class TraySurface(context: Context, private val fail: (String) -> Unit)
                 val output = TrayGLWindow(surface)
                 window = output
                 output.open()
-                renderer = TrayGLRenderer(context.applicationContext)
+                renderer = TrayGLRenderer(context.applicationContext, library)
             }
         }
     }

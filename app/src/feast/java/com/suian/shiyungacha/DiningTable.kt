@@ -8,6 +8,7 @@ internal class DiningTable private constructor(
     private val menu: MealMenu,
     val rules: TableRules,
     val quality: Quality,
+    val library: PackLibrary?,
     var reveal: Boolean,
     private var current: TableOrder,
     private var previous: TableOrder?,
@@ -16,20 +17,20 @@ internal class DiningTable private constructor(
     companion object {
         fun serve(
             ledger: MealLedger, menu: MealMenu, plan: Combination, rules: TableRules, quality: Quality,
-            allowRepeat: Boolean = false, adjust: (Adjustment) -> Unit = {},
+            allowRepeat: Boolean = false, library: PackLibrary? = null, adjust: (Adjustment) -> Unit = {},
         ): DiningTable? {
             val old = ledger.order(menu.id)
             val next = Recipe(menu, plan, rules).draw(allowRepeat, ledger.recent(menu.id, rules)) ?: return null
             if (!ledger.replace(old, next)) return null
-            return DiningTable(ledger, menu, rules, quality, true, next, old, adjust)
+            return DiningTable(ledger, menu, rules, quality, library, true, next, old, adjust)
         }
 
         fun resume(
             ledger: MealLedger, menu: MealMenu, rules: TableRules, quality: Quality,
-            adjust: (Adjustment) -> Unit = {},
+            library: PackLibrary? = null, adjust: (Adjustment) -> Unit = {},
         ): DiningTable? {
             val order = ledger.order(menu.id) ?: return null
-            return DiningTable(ledger, menu, rules, quality, false, order, null, adjust)
+            return DiningTable(ledger, menu, rules, quality, library, false, order, null, adjust)
         }
     }
 

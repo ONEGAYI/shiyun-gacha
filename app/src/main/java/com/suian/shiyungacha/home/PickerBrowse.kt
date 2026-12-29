@@ -42,6 +42,13 @@ internal fun PickerBrowse(
     val shelf = remember(stock, axis, filters) { PickerShelf(stock, axis, filters) }
     val names = remember(categories) { PickerAxis.GROUP.options(categories) }
     val library = LocalPackLibrary.current
+    val occurrences = remember(stock) { stock.groupingBy { it.name }.eachCount() }
+    var inspecting by rememberSaveable { mutableStateOf<String?>(null) }
+    inspecting?.let { id ->
+        stock.find { it.id == id }?.let { dish ->
+            FoodOrigin(dish, library) { inspecting = null }
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().selectableGroup()) {
             PickerAxis.entries.forEach { item ->
@@ -141,12 +148,13 @@ internal fun PickerBrowse(
                                 listOfNotNull(names[PickerAxis.GROUP.values(dish).first()],
                                     (filters[axis] ?: axis.values(dish).first()).takeUnless { it == UNTAGGED })
                             }
-                            val source = library.source(dish.foodId)?.manifest
-                            val caption = if (source != null) source.name + " · " + source.id
-                            else info.joinToString(" · ").ifEmpty {
+                            val sameName = occurrences.getValue(dish.name) > 1
+                            val source = library.pickerSource(dish, sameName)
+                            val caption = source ?: info.joinToString(" · ").ifEmpty {
                                 if (dish.isHandwritten) "手写菜名" else "菜品库"
                             }
-                            PickerItem(dish, caption, images[dish.model], dish.id in picked, grid, source != null) {
+                            val inspect = if (source == null) null else ({ inspecting = dish.id })
+                            PickerItem(dish, caption, images[dish.model], dish.id in picked, grid, inspect) {
                                 toggle(dish)
                             }
                         }
@@ -180,7 +188,7 @@ private fun PickerLabel(label: String, count: Int, selected: Boolean, enabled: B
 @Composable
 private fun PickerItem(
     dish: MenuDish, caption: String, preview: ImageBitmap?, checked: Boolean, grid: Boolean,
-    fromPack: Boolean, toggle: () -> Unit,
+    inspect: (() -> Unit)?, toggle: () -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
     val style = if (grid) Modifier.clip(shape).background(if (checked) Pantry.wash else Pantry.soft)
@@ -195,8 +203,7 @@ private fun PickerItem(
                 PickerImage(dish, preview, Modifier.fillMaxWidth().height(74.dp))
                 Text(dish.name, color = Pantry.ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
                     textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (fromPack) Text(caption, color = Pantry.hint, fontSize = 13.sp,
-                    textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (inspect != null) SourceLink(caption, inspect)
             }
             Box(Modifier.align(Alignment.TopEnd)) { PickerCheck(checked) }
         }
@@ -208,10 +215,39 @@ private fun PickerItem(
                 PickerImage(dish, preview, Modifier.fillMaxWidth(.33f).aspectRatio(192f / 152f))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(dish.name, color = Pantry.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text(caption, color = Pantry.hint, fontSize = 13.sp)
+                    if (inspect == null) Text(caption, color = Pantry.hint, fontSize = 13.sp)
+                    else SourceLink(caption, inspect)
                 }
                 PickerCheck(checked)
             }
+        }
+    }
+}
+
+@Composable
+private fun SourceLink(caption: String, inspect: () -> Unit) {
+    Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "查看来源", onClick = inspect),
+        contentAlignment = Alignment.CenterStart) {
+        Text("$caption ›", color = Pantry.jade, fontSize = 14.sp, lineHeight = 19.sp)
+    }
+}
+
+@Composable
+private fun FoodOrigin(dish: MenuDish, library: PackLibrary, close: () -> Unit) {
+    val id = dish.foodId ?: return
+    val origins = remember(library, id) { library.origins(id) }
+    Sheet("餐品来源", close, { PantryButton("返回选菜", Modifier.fillMaxWidth(), primary = true, action = close) }) {
+        Text(dish.name, style = ink(21, Pantry.ink))
+        Text(id, Modifier.padding(vertical = 6.dp), color = Pantry.seal, fontSize = 15.sp)
+        if (!library.defines(id)) {
+            Text("缺少餐品，暂用菜名签。补齐后会自动恢复。", color = Pantry.ink, fontSize = 16.sp)
+        } else if (library.source(id) == null) {
+            Text("预置菜品", style = ink(16, Pantry.jade))
+        }
+        for ((path, pack) in origins.toSortedMap()) {
+            PantryRule()
+            Text(path.removePrefix(foodDirectory(id)), Modifier.padding(top = 8.dp), style = ink(16, Pantry.ink))
+            Text(pack.manifest.label, Modifier.padding(vertical = 5.dp), color = Pantry.jade, fontSize = 15.sp)
         }
     }
 }
@@ -230,9 +266,10 @@ internal fun PickerImage(dish: MenuDish, preview: ImageBitmap?, modifier: Modifi
     val context = LocalContext.current.applicationContext
     val photo = dish.photo
     val library = LocalPackLibrary.current
-    if (preview != null) Image(preview, null, modifier)
+    val fromPack = dish.foodId?.let { library.provider(foodDirectory(it) + "preview.webp") != null } ?: false
+    if (preview != null && !fromPack) Image(preview, null, modifier)
     else key(library, photo, dish.foodId) {
-        val image = if (photo == null && library.source(dish.foodId) == null) null else produceState<ImageBitmap?>(null) {
+        val image = if (photo == null && !fromPack) null else produceState<ImageBitmap?>(null) {
             value = withContext(Dispatchers.IO) {
                 val bitmap = if (dish.foodId != null) PackImage.preview(library, dish.foodId, 240)
                     else DishPhoto.read(context, photo)

@@ -69,6 +69,8 @@ internal fun PantryChosen(
     remove: (MenuDish) -> Unit, edit: (MenuDish) -> Unit,
 ) {
     val categories = PickerAxis.GROUP.options(menu.categories)
+    val occurrences = remember(menu.dishes) { menu.dishes.groupingBy { it.name }.eachCount() }
+    val library = LocalPackLibrary.current
     Sheet("已选 ${menu.dishes.size} 道", close, {
         PantryButton("继续挑菜", Modifier.fillMaxWidth(), primary = true, action = close)
     }) {
@@ -80,6 +82,9 @@ internal fun PantryChosen(
                         PickerImage(dish, images[dish.model], Modifier.size(54.dp, 45.dp))
                         Column(Modifier.weight(1f).padding(horizontal = 7.dp)) {
                             Text(dish.name, style = ink(17, Pantry.ink))
+                            library.pickerSource(dish, occurrences.getValue(dish.name) > 1)?.let {
+                                Text(it, fontSize = 13.sp, color = Pantry.jade)
+                            }
                             Text(PickerAxis.GROUP.values(dish).joinToString(" · ") { categories[it] ?: UNGROUPED },
                                 fontSize = 13.sp, color = Pantry.hint)
                         }
