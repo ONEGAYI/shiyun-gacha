@@ -17,6 +17,9 @@ local.properties
 *.iml
 *.jks
 *.keystore
+*.p12
+*.pfx
+keystore.properties
 __pycache__/
 *.pyc
 

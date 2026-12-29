@@ -55,7 +55,8 @@ gradle.taskGraph.whenReady { graph ->
     }
     def info = [
         id: variant.applicationId.get(), code: variant.outputs.first().versionCode.get(),
-        signing: build.signingConfig.name, debuggable: build.debuggable,
+        signing: build.signingConfig?.name, debuggable: build.debuggable,
+        version: variant.outputs.first().versionName.get(),
         manifest: path(sources.manifest.srcFile),
         java: sources.java.srcDirs.collect(path), tests: tests.java.srcDirs.collect(path),
         assets: sources.assets.srcDirs.collect(path), res: sources.res.srcDirs.collect(path),
@@ -147,6 +148,21 @@ class FamilyBuild(unittest.TestCase):
         self.assertNotIn("testProbeUnitTest", model["plateConsumers"])
         self.assertIn("generateProbeLintVitalReportModel", model["plateConsumers"])
         self.assertIn("lintVitalAnalyzeProbe", model["plateConsumers"])
+
+    def test_distribution_preserves_family_but_is_unsigned_and_separate(self):
+        model = inspect("Probe", "-PshiyunDistribution=true")
+        self.assertEqual("com.suian.shiyungacha", model["id"])
+        self.assertIsNone(model["signing"])
+        self.assertFalse(model["debuggable"])
+        self.assertEqual("src/probe/AndroidManifest.xml", model["manifest"])
+        versions = dict(line.split("=", 1) for line in
+                        (ROOT / "app/version.properties").read_text().splitlines() if "=" in line)
+        self.assertEqual(versions["versionName"], model["version"])
+        self.assertEqual(int(versions["versionCode"]), model["code"])
+        self.assertIn("build/generated/base-pack/assets", model["assets"])
+        self.assertTrue({"prepareLunchRoom", "prepareSparrow", "prepareDinner", "prepareBasePack"}
+                        .issubset(model["tasks"]))
+        self.assert_feast(model, "Probe")
 
     def test_standalone_feast(self):
         model = inspect("Animatic", "-Ptriptych", "-Pfeast")
