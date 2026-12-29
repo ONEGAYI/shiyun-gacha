@@ -2,7 +2,6 @@ package com.suian.shiyungacha
 
 import org.json.JSONArray
 import org.json.JSONObject
-import org.json.JSONTokener
 import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
@@ -129,75 +128,7 @@ internal object MenuArchive {
         }
     }
 
-    // Android 的 JSONObject 会覆盖重复键、宽松转换数值，且在得到对象之前就会递归。
-    // v1 只用对象、数组、字符串和非负整数。在进入本地编解码器前限制深度和节点数。
-    private class Manifest(bytes: ByteArray) {
-        private val text = bytes.decodeToString(throwOnInvalidSequence = true)
-        private var pos = 0
-        private var nodes = 0
-
-        private fun space() {
-            while (pos < text.length && text[pos] in " \t\r\n") pos++
-        }
-
-        private fun take(c: Char): Boolean {
-            space()
-            if (text.getOrNull(pos) != c) return false
-            pos++
-            return true
-        }
-
-        private fun string(): String {
-            ensure(take('"'))
-            val start = pos
-            var escaped = false
-            while (true) {
-                val c = text[pos++]
-                ensure(c >= ' ')
-                if (c == '"') {
-                    if (!escaped) return text.substring(start, pos - 1)
-                    return JSONTokener(text.substring(start - 1, pos)).nextValue() as String
-                }
-                if (c == '\\') {
-                    escaped = true
-                    val escape = text[pos++]
-                    ensure(escape in "\"\\/bfnrtu")
-                    if (escape == 'u') repeat(4) { ensure(text[pos++] in "0123456789abcdefABCDEF") }
-                }
-            }
-        }
-
-        private fun value(depth: Int): Any {
-            ensure(depth <= 5 && ++nodes <= 128 * 1024)
-            return when {
-                take('{') -> JSONObject().apply {
-                    if (!take('}')) {
-                        do {
-                            val key = string()
-                            ensure(length() < MAX_CATEGORIES && !has(key) && take(':'))
-                            put(key, value(depth + 1))
-                        } while (take(','))
-                        ensure(take('}'))
-                    }
-                }
-                take('[') -> JSONArray().apply {
-                    if (!take(']')) {
-                        do {
-                            ensure(length() < MAX_DISHES)
-                            put(value(depth + 1))
-                        } while (take(','))
-                        ensure(take(']'))
-                    }
-                }
-                text[pos] == '"' -> string()
-                else -> {
-                    val start = pos
-                    while (pos < text.length && text[pos] in '0'..'9') pos++
-                    ensure(pos - start in 1..10 && (pos == start + 1 || text[start] != '0'))
-                    text.substring(start, pos).toInt()
-                }
-            }
-        }
+    private class Manifest(private val bytes: ByteArray) {
 
         // 拒绝本地解码时会被忽略、去重或强转的字段。不要求键的顺序或转义形式一致。
         private fun same(actual: Any?, expected: Any): Boolean = when (expected) {
@@ -209,9 +140,8 @@ internal object MenuArchive {
         }
 
         fun menu(): MealMenu {
-            val root = value(0) as JSONObject
-            space()
-            ensure(pos == text.length && root.length() == 3 && root.opt("format") == FORMAT,
+            val root = ArchiveJson(bytes, MAX_CATEGORIES, MAX_DISHES).read()
+            ensure(root.length() == 3 && root.opt("format") == FORMAT,
                 "这不是食运降临的菜单文件")
             ensure(root.opt("version") == VERSION, "这个版本的菜单文件暂不支持")
             val data = root.getJSONObject("menu")

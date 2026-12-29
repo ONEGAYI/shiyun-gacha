@@ -1,0 +1,49 @@
+"""食运降临 · 离线资源包制作。"""
+import argparse
+import json
+from pathlib import Path
+import sys
+import zipfile
+
+import sypack
+
+
+def init(root):
+    manifest = {"format": 1, "id": "@home/noodles", "name": "家常面馆",
+                "version": "1.0.0", "authors": ["我家"]}
+    root.mkdir(parents=True, exist_ok=True)
+    if any(root.iterdir()):
+        raise ValueError(f"{root}：请指定空目录，不覆盖原件")
+    for path, data in [("manifest.json", manifest), ("assets/home/food/noodles/food.json", {"name": "葱油拌面"})]:
+        target = root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("x", encoding="utf-8", newline="\n") as out:
+            json.dump(data, out, ensure_ascii=False, indent=2)
+            out.write("\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="shiyun-pack", description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("init", help="在空目录创建两文件示例").add_argument("source", type=Path)
+    commands.add_parser("validate", help="检查源目录或 .sypack").add_argument("source", type=Path)
+    build = commands.add_parser("build", help="检查并打包")
+    build.add_argument("source", type=Path)
+    build.add_argument("-o", "--output", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        if args.command == "init":
+            init(args.source)
+        if args.command == "build":
+            manifest = sypack.build(args.source, args.output)
+        else:
+            manifest = sypack.validate(args.source)
+        print(f"{manifest['id']} {manifest['version']} · {getattr(args, 'output', args.source)}")
+    except (OSError, ValueError, zipfile.BadZipFile) as error:
+        print(f"{args.source}：{error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

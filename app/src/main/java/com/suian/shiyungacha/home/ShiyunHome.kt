@@ -149,6 +149,7 @@ private fun FamilyMarket(
     val drag = rememberDraggableState { dx -> move(scroll.value.drag(-dx / width, last)) }
     // 文档选择器返回时编辑页可能已被系统重建，回调始终使用最新菜单。
     val catalog = home.room?.catalog.orEmpty()
+    val packs = home.room?.packs?.let { rememberPackTransfer(home, it) }
     val transfer = rememberMenuTransfer(catalog, { home.path.previewImport(it) }) { menu ->
         home.importMenu(menu).also { saved ->
             if (saved) move(MarketScroll(menu.meal.ordinal))
@@ -184,13 +185,15 @@ private fun FamilyMarket(
             PickerActions(home::change, { home.back() }, { home.back(true) }, { home.edit(it) },
                 { home.edit(create = true) }, home::deleteMenu, home::measure, home::save)
         }
-        PantryEditor(edit, catalog, book.here, book.active?.id,
-            book.menus.any { it.id == edit.menu.id }, route.supplying, actions, transfer)
+        CompositionLocalProvider(LocalPackLibrary provides (packs?.library ?: LocalPackLibrary.current)) {
+            PantryEditor(edit, catalog, book.here, book.active?.id,
+                book.menus.any { it.id == edit.menu.id }, route.supplying, actions, transfer)
+        }
     }
 
     if (route.panel != null && !route.supplying) PortionSheet(home, route.panel)
     when (home.sheet) {
-        ExtraSheet.Settings -> SettingsSheet(home) { home.show(null); report() }
+        ExtraSheet.Settings -> SettingsSheet(home, packs) { home.show(null); report() }
         ExtraSheet.Archive -> ArchiveSheet(home)
         null -> Unit
     }

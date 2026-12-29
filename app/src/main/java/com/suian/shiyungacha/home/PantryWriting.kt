@@ -105,7 +105,12 @@ internal fun PantryWriting(
                     }
                 }
             }
-        } else Text(dish.name, style = ink(21, Pantry.ink))
+        } else {
+            Text(dish.name, style = ink(21, Pantry.ink))
+            LocalPackLibrary.current.source(dish.foodId)?.let { source ->
+                Text(source.manifest.name + " · " + dish.foodId, fontSize = 14.sp, color = Pantry.hint)
+            }
+        }
         PickerAxis.entries.forEach { axis ->
             PantryRule()
             Text(if (axis == PickerAxis.GROUP) "类别 · 可多选" else axis.label,

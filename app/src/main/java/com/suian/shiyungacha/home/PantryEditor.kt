@@ -35,6 +35,8 @@ internal object Pantry {
 
 private enum class Drawer { MENUS, CHOSEN, WRITE, CATEGORIES, RENAME }
 
+internal val LocalPackLibrary = staticCompositionLocalOf { PackLibrary() }
+
 @Composable
 internal fun PantryEditor(
     draft: EditBasket, catalog: List<Food>, menus: List<MealMenu>, selectedId: String?,
@@ -42,7 +44,8 @@ internal fun PantryEditor(
 ) = key(draft.menu.id) {
     val menu = draft.menu
     val images = rememberModelPreviews(catalog)
-    val stock = remember(menu, catalog, draft.fields) { menu.stock(catalog, draft.looseDishes()) }
+    val library = LocalPackLibrary.current
+    val stock = remember(menu, catalog, draft.fields, library) { menu.stock(catalog, draft.looseDishes(), library) }
     val picked = remember(menu.dishes) { menu.dishes.mapTo(mutableSetOf()) { it.id } }
     var filters by remember { mutableStateOf(emptyMap<PickerAxis, String>()) }
     var drawer by rememberSaveable { mutableStateOf<Drawer?>(null) }

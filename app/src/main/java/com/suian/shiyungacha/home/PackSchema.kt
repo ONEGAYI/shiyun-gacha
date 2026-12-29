@@ -1,0 +1,93 @@
+package com.suian.shiyungacha
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+
+internal class PackError(message: String) : IOException(message)
+
+internal data class PackManifest(
+    val id: String, val name: String, val version: String, val authors: List<String>,
+    val description: String?, val license: String?, val homepage: String?,
+    val minEngineVersion: String?, val dependencies: Map<String, String>,
+)
+
+internal data class PackFood(
+    val id: String, val name: String,
+    val aliases: List<String>, val categories: List<String>, val tags: List<String>,
+    val description: String?,
+) {
+    val directory get() = "assets/" + id.replace(":food/", "/food/") + "/"
+}
+
+internal object PackSchema {
+    const val SEG = "[a-z0-9_-]{1,60}"
+    private val packageId = Regex("@$SEG/$SEG")
+    private val tag = Regex("$SEG:tag/$SEG")
+    private val version = Regex("""[0-9]{1,10}(\.[0-9]{1,10}){2}""")
+    private val engine = listOf(1, 0, 0)
+
+    private fun label(value: Any?, field: String): String {
+        if (value !is String || value.length > 256 || !value.hasVisibleName() ||
+            value != value.singleLineName().trim() || '\uFFFE' in value || '\uFFFF' in value ||
+            !Charsets.UTF_8.newEncoder().canEncode(value))
+            throw PackError("$field 需要可见单行文字（最多 256 字）")
+        return value
+    }
+
+    private fun JSONObject.text(key: String) = label(opt(key), key)
+    private fun JSONObject.optional(key: String) = if (has(key)) text(key) else null
+    private fun JSONObject.description(): String? {
+        if (!has("description")) return null
+        val value = opt("description")
+        if (value !is String || !Charsets.UTF_8.newEncoder().canEncode(value))
+            throw PackError("description 需要 UTF-8 字符串")
+        return value
+    }
+
+    private fun JSONObject.strings(key: String): List<String> {
+        if (!has(key)) return emptyList()
+        val items = opt(key) as? JSONArray ?: throw PackError("$key 需要字符串数组")
+        return List(items.length()) { label(items.opt(it), key) }
+    }
+
+    private fun JSONObject.only(vararg keys: String) {
+        for (key in keys()) if (key !in keys) throw PackError("请移除未知字段 $key")
+    }
+
+    private fun parts(text: String): List<Int> {
+        if (!version.matches(text)) throw PackError("请使用三段版本号，如 1.0.0")
+        return text.split('.').map { it.toIntOrNull() ?: throw PackError("版本号过大") }
+    }
+
+    fun manifest(json: JSONObject): PackManifest = with(json) {
+        only("format", "id", "name", "version", "authors", "description", "license", "homepage",
+            "minEngineVersion", "dependencies")
+        if (opt("format") != 1) throw PackError("仅支持整数 format: 1，请检查打包工具版本")
+        val id = text("id")
+        if (!packageId.matches(id)) throw PackError("id 请使用 @scope/package")
+        val authors = strings("authors")
+        if (authors.isEmpty()) throw PackError("authors 至少需要一位作者")
+        val min = optional("minEngineVersion")
+        if (min != null && parts(min).zip(engine).firstOrNull { (a, b) -> a != b }?.let { it.first > it.second } == true)
+            throw PackError("需要资源引擎 $min，请升级应用")
+        val deps = buildMap {
+            if (has("dependencies")) {
+                val map = optJSONObject("dependencies") ?: throw PackError("dependencies 需要包 ID 到最低版本的映射")
+                for (key in map.keys()) {
+                    if (!packageId.matches(key)) throw PackError("dependencies 包 ID 有误：$key")
+                    put(key, map.text(key).also { parts(it) })
+                }
+            }
+        }
+        PackManifest(id, text("name"), text("version").also { parts(it) }, authors, description(),
+            optional("license"), optional("homepage"), min, deps)
+    }
+
+    fun food(id: String, json: JSONObject): PackFood = with(json) {
+        only("name", "aliases", "categories", "tags", "description")
+        val tags = strings("tags")
+        if (tags.any { !tag.matches(it) }) throw PackError("tags 需要完整的标签 ID")
+        PackFood(id, text("name"), strings("aliases"), strings("categories"), tags, description())
+    }
+}

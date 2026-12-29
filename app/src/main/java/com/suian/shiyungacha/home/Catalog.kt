@@ -72,17 +72,31 @@ internal fun catalogDish(food: Food, categories: List<MenuCategory>): MenuDish {
     return item.copy(name = food.title, groups = item.groups.intersect(categories.map { it.id }.toSet()))
 }
 
-internal fun MealMenu.stock(catalog: List<Food>, loose: List<MenuDish> = emptyList()): List<MenuDish> {
+internal fun MealMenu.stock(
+    catalog: List<Food>, loose: List<MenuDish> = emptyList(), library: PackLibrary = PackLibrary(),
+): List<MenuDish> {
     // 库内按引用找回已选或暂时取消的原行，不能用目录键替换用户的单品 ID 和编辑内容。
     val remaining = (loose + dishes).associateByTo(linkedMapOf()) { it.id }
     val byFood = remaining.values.filter { it.foodId != null }.associateBy { it.foodId }
+    val used = remaining.keys.toMutableSet()
+    val added = library.foods.values.map { food ->
+        val original = byFood[food.id]
+        if (original != null) remaining.remove(original.id)!!
+        else {
+            // 本地编号独立；手写菜、旧文件里的单品即使恰好占用了它也绝不能被认领。
+            var local = "p:" + food.id
+            while (!used.add(local)) local = "p:" + local
+            val groups = categories.filter { it.id != UNGROUPED && it.name in food.categories }
+            MenuDish(local, food.name, groups = groups.mapTo(linkedSetOf()) { it.id }, foodId = food.id)
+        }
+    }
     val foods = catalog.associateBy { it.key }
     val shelf = (assortment.keys + foods.keys).mapNotNull { key ->
         val food = foods[key] ?: return@mapNotNull null
         val item = catalogDish(food, categories)
         remaining.remove(byFood[item.foodId]?.id ?: item.id) ?: item
     }
-    return remaining.values.reversed() + shelf
+    return remaining.values.reversed() + added + shelf
 }
 
 /** 左栏计数只套用另外三轴，切到同轴另一个标签不会被前一次的选择锁死。 */
