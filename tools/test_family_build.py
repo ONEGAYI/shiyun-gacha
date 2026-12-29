@@ -60,6 +60,10 @@ gradle.taskGraph.whenReady { graph ->
         java: sources.java.srcDirs.collect(path), tests: tests.java.srcDirs.collect(path),
         assets: sources.assets.srcDirs.collect(path), res: sources.res.srcDirs.collect(path),
         tasks: graph.allTasks.findAll { it.project == app }*.name,
+        staging: graph.allTasks.findAll { it.path == ':app:buildBasePack' }.collectMany {
+            it.outputs.files.files.collect(path)
+        },
+        syncPack: graph.allTasks.any { it.path == ':app:prepareBasePack' && it instanceof org.gradle.api.tasks.Sync },
         plateConsumers: usesPlates*.name, packConsumers: usesPack*.name, sparrowConsumers: usesSparrow*.name,
         birdSoundConsumers: usesBirdSound*.name, dinnerConsumers: usesDinner*.name, foldAudioConsumers: usesFoldAudio*.name,
     ]
@@ -89,8 +93,10 @@ class FamilyBuild(unittest.TestCase):
         self.assertIn("src/feastTest/java", model["tests"])
         self.assertIn("build/generated/animatic/res", model["res"])
         self.assertIn("build/three-materials", model["assets"])
-        for folder in ("animatic", "three", "feast-table", "feast-trays", "feast-signs"):
+        for folder in ("animatic", "three", "feast-table"):
             self.assertIn(f"build/generated/{folder}/assets", model["assets"])
+        for folder in ("feast-trays", "feast-signs"):
+            self.assertEqual(variant == "Animatic", f"build/generated/{folder}/assets" in model["assets"])
         tasks = model["tasks"]
         required = THREE | FEAST | {"generateStage", "compileStage", "shootAnimatic", "mixAnimatic"}
         self.assertFalse(required.difference(tasks))
@@ -108,15 +114,21 @@ class FamilyBuild(unittest.TestCase):
         self.assertNotIn("compileAnimaticKotlin", model["tasks"])
         self.assert_feast(model, "Probe")
         self.assertIn("build/generated/base-pack/assets", model["assets"])
+        self.assertTrue(model["syncPack"])
+        self.assertIn("build/packs/base.sypack", model["staging"])
+        self.assertFalse(any(path.startswith(root + "/") for path in model["staging"] for root in model["assets"]))
         self.assertNotIn("testProbeUnitTest", model["packConsumers"])
         for name in ("mergeProbeAssets", "generateProbeLintVitalReportModel", "lintVitalAnalyzeProbe"):
             self.assertIn(name, model["packConsumers"])
         for before in ("prepareFeastPlates", "prepareDinnerBowl", "prepareFeastInk"):
-            self.assertLess(model["tasks"].index(before), model["tasks"].index("prepareBasePack"))
+            self.assertLess(model["tasks"].index(before), model["tasks"].index("buildBasePack"))
+        self.assertLess(model["tasks"].index("buildBasePack"), model["tasks"].index("prepareBasePack"))
         self.assertIn("build/generated/sparrow/assets", model["assets"])
         self.assertIn("prepareSparrow", model["tasks"])
         self.assertIn("prepareDinnerBowl", model["tasks"])
-        self.assertIn("build/generated/dinner-bowl/assets", model["assets"])
+        self.assertNotIn("build/generated/dinner-bowl/assets", model["assets"])
+        self.assertNotIn("build/generated/feast-catalog/assets", model["assets"])
+        self.assertIn("build/generated/feast-controls/assets", model["assets"])
         for stem, consumers in (("sparrow", "birdSoundConsumers"), ("dinner", "dinnerConsumers"),
                                 ("fold-audio", "foldAudioConsumers")):
             self.assertIn(f"build/generated/{stem}/assets", model["assets"])
@@ -128,7 +140,8 @@ class FamilyBuild(unittest.TestCase):
             self.assertIn(name, model["sparrowConsumers"])
         for part in ("canal", "room", "sound", "camera"):
             self.assertIn(f"build/generated/lunch-{part}/assets", model["assets"])
-        self.assertTrue((LUNCH | {"prepareFeastCatalog"}).issubset(model["tasks"]))
+        self.assertTrue((LUNCH | {"prepareFeastControls", "prepareBasePack"}).issubset(model["tasks"]))
+        self.assertNotIn("prepareFeastCatalog", model["tasks"])
         for name in LUNCH:
             self.assertLess(model["tasks"].index(name), model["tasks"].index("mergeProbeAssets"))
         self.assertNotIn("testProbeUnitTest", model["plateConsumers"])

@@ -20,7 +20,7 @@ internal class DiningTable private constructor(
             allowRepeat: Boolean = false, library: PackLibrary? = null, adjust: (Adjustment) -> Unit = {},
         ): DiningTable? {
             val old = ledger.order(menu.id)
-            val next = Recipe(menu, plan, rules).draw(allowRepeat, ledger.recent(menu.id, rules)) ?: return null
+            val next = Recipe(menu, plan, rules).draw(allowRepeat, ledger.recent(menu, rules)) ?: return null
             if (!ledger.replace(old, next)) return null
             return DiningTable(ledger, menu, rules, quality, library, true, next, old, adjust)
         }
@@ -44,7 +44,7 @@ internal class DiningTable private constructor(
     init { present() }
 
     private fun present() {
-        state.present(current.seats, library != null) { index ->
+        state.present(current.seats) { index ->
             stamp == null && recipe.alternatives(current, index, true).isNotEmpty()
         }
     }
@@ -69,14 +69,14 @@ internal class DiningTable private constructor(
 
     fun swap(index: Int, allowRepeat: Boolean = false): Boolean {
         if (stamp != null || !state.canSwap(index)) return false
-        val next = recipe.swap(current, index, allowRepeat, ledger.recent(menu.id, rules), Random.Default)
+        val next = recipe.swap(current, index, allowRepeat, ledger.recent(menu, rules), Random.Default)
             ?: return false
         return publish(next, null)
     }
 
     fun redraw(allowRepeat: Boolean = false): Boolean {
         if (stamp != null) return false
-        val next = recipe.draw(allowRepeat, ledger.recent(menu.id, rules)) ?: return false
+        val next = recipe.draw(allowRepeat, ledger.recent(menu, rules)) ?: return false
         return publish(next, current)
     }
 
@@ -110,7 +110,7 @@ internal class DiningTable private constructor(
         val confirmed = stamp ?: return current == ledger.order(menu.id)
         val record = ledger.record(confirmed) ?: return false
         if (record.order != current) return false
-        state.present(record.display(), library != null) { false }
+        state.present(record.display()) { false }
         return true
     }
 }

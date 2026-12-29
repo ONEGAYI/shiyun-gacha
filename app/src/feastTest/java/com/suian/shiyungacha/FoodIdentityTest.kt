@@ -46,13 +46,22 @@ class FoodIdentityTest {
         val models = ("shaomai huajuan har_gow lava_bun soy_cruller scallion_pie jianbing roujiamo " +
             "hot_noodles wontons congee hulatang rice_roll sandwich corn_yam yogurt buns custard tea_egg soy_milk braise")
             .split(' ')
-        assertEquals(models, FamilyMeals.pickerCatalog.map { it.key })
-        val items = FamilyLobby().begin().menu.stock(FamilyMeals.pickerCatalog)
+        assertEquals(models, LegacyFoods.menuZipV1.map { it.key })
+        val library = PackLibrary(listOf(temp.baseDefinitions()))
+        val empty = FamilyLobby().begin().menu
+        val rows = empty.stock(library = library)
+        val items = empty.copy(dishes = LegacyFoods.menuZipV1.map { MenuDish(it.key, it.title, it.key) })
+            .stock(library = library)
+        assertEquals(21, items.size)
+        assertEquals(21, rows.size)
         assertEquals(21, items.mapNotNull { it.foodId }.distinct().size)
         for (key in models) {
             val dish = items.single { it.id == key }
             assertEquals(key, dish.model)
             assertEquals(if (key == "tea_egg") "shiyun:food/egg" else "shiyun:food/$key", dish.foodId)
+            val fresh = rows.single { it.id == key }
+            assertEquals(dish.foodId, fresh.foodId)
+            assertNull(fresh.model)
         }
         assertNull(MenuDish("pen", "茶叶蛋", model = "unknown").foodId)
     }
@@ -74,7 +83,7 @@ class FoodIdentityTest {
         assertEquals(listOf(edited), accepted.menu.dishes)
         assertEquals(hand, accepted.inputDish())
         val continued = accepted.copy(writing = "糯米烧卖").acceptDish()!!
-        val stock = continued.menu.stock(FamilyMeals.pickerCatalog, continued.looseDishes())
+        val stock = continued.menu.stock(continued.looseDishes(), PackLibrary(listOf(temp.baseDefinitions())))
         val saved = continued.toggleDish(stock.single { it.foodId == a.foodId })
         assertEquals(a, saved.menu.dishes.last())
         assertFalse(saved.menu.dishes.last().isHandwritten)
@@ -106,7 +115,7 @@ class FoodIdentityTest {
         assertEquals(menu.dishes.first(), restored.menu.dishes.last())
 
         val zip = temp.newFile("menu.zip")
-        MenuArchive.write(zip.outputStream(), menu, FamilyMeals.pickerCatalog) { byteArrayOf(1, 2, 3) }
+        MenuArchive.write(zip.outputStream(), menu, LegacyFoods.menuZipV1) { byteArrayOf(1, 2, 3) }
         val imported = MenuArchive.read(zip, emptyList()).menu
         assertEquals(3, setOf(menu.id, "away", imported.id).size)
         assertEquals(menu.dishes.map { it.foodId }, imported.dishes.map { it.foodId })

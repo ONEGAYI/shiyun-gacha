@@ -33,4 +33,8 @@ internal object LegacyFoods {
     }
 
     fun foodId(model: String?): String? = ids[model]
+
+    // 只分配菜单本地编号，不决定是否有这道菜、它叫什么或从哪里读模型。
+    private val localIds = ids.entries.associate { it.value to it.key }
+    fun defaultLocalId(foodId: String) = localIds[foodId] ?: "p:$foodId"
 }

@@ -39,9 +39,9 @@ internal class FeastSession(
         ?: groups[groupAt(index)].dishes.any { it != wall[index] })
 
     /** 家庭墙只展示已持久化的整餐。保留前一帧索引供换出中的盘子绘制菜名。 */
-    fun present(seats: List<OrderSeat>, fromPacks: Boolean = false, canSwap: (Int) -> Boolean) {
+    fun present(seats: List<OrderSeat>, canSwap: (Int) -> Boolean) {
         val foods = seats.map { seat ->
-            Food(if (fromPacks) DishCard.key(seat) else seat.model ?: DishCard.key(seat), seat.name)
+            Food(DishCard.key(seat), seat.name)
         }
         byId = (items + foods).associateBy { it.key }
         wall = foods.map { it.key }
