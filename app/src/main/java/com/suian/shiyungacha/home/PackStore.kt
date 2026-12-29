@@ -47,30 +47,61 @@ private class PackIndex(private val folder: File) {
 
     fun read(files: List<File>, load: (File) -> ResourcePack): PackLibrary {
         val archives = files.filter { it.extension == "sypack" }.associateBy { it.name }
-        if (!index.exists()) {
-            val old = archives.keys.filterNot { it.startsWith("pack-") }.sortedDescending()
-            return PackLibrary(old.map { load(archives.getValue(it)) })
-        }
         try {
-            val data = JSONObject(index.readText())
-            require(data.getInt("version") == 1)
-            seeded = data.optBoolean("seeded")
-            fun packs(key: String): List<ResourcePack> {
-                val names = data.getJSONArray(key)
-                return List(names.length()) { load(archives.getValue(names.getString(it))) }
-            }
-            val enabled = packs("enabled")
-            val disabled = packs("disabled")
-            val previous = buildMap {
-                val names = data.optJSONObject("previous") ?: return@buildMap
-                for (pack in enabled + disabled) {
+            val data = if (index.exists()) JSONObject(index.readText()) else null
+            if (data != null) require(data.getInt("version") == 1)
+            seeded = data?.optBoolean("seeded") == true
+            val copies = data?.optJSONObject("copies")
+            val failures = mutableListOf<String>()
+            val recoverable = mutableListOf<ResourcePack>()
+            val installed = mutableSetOf<String>()
+            fun readCopy(name: String, label: String, expected: String?): ResourcePack? {
+                try {
+                    val file = archives[name] ?: throw PackError("找不到本机副本")
+                    val pack = load(file)
                     val id = pack.manifest.id
-                    // 只认本目录里的存档；备份不在时仍可启动并使用当前版。
-                    val file = archives[names.optString(id)] ?: continue
-                    if (file != pack.file) put(id, file)
+                    if (expected != null && expected != id) throw PackError("包 ID 不符")
+                    if (!installed.add(id)) throw PackError("重复的包 ID：$id")
+                    return pack
+                } catch (e: PackError) {
+                    failures.add("$label：${e.message?.removePrefix("ZIP：")}")
+                    return null
                 }
             }
-            return PackLibrary(enabled, disabled, previous)
+            fun packs(key: String, group: String): List<ResourcePack> {
+                val names = data?.getJSONArray(key)
+                val filenames = when {
+                    names != null -> List(names.length()) { names.getString(it) }
+                    key == "enabled" -> archives.keys.filterNot { it.startsWith("pack-") }.sortedDescending()
+                    else -> emptyList()
+                }
+                return filenames.mapIndexedNotNull { i, name ->
+                    require(name.endsWith(".sypack") && '/' !in name && '\\' !in name)
+                    val info = copies?.optJSONObject(name)
+                    val id = info?.getString("id")
+                    val label = if (info == null) name else "${info.getString("name")}（$id）"
+                    readCopy(name, "$label · $group 第 ${i + 1} 位", id)
+                }
+            }
+            val enabled = packs("enabled", "已启用")
+            val disabled = packs("disabled", "已停用")
+            val previous = buildMap {
+                val names = data?.optJSONObject("previous") ?: return@buildMap
+                val current = (enabled + disabled).mapTo(hashSetOf()) { it.file }
+                for (id in names.keys()) {
+                    val file = archives[names.optString(id)] ?: continue
+                    if (file in current) continue
+                    if (id in installed) put(id, file)
+                    else if (failures.isNotEmpty()) {
+                        // 旧索引只用包 ID 标记上一版，当前版损坏时也能单独核实并保留它。
+                        readCopy(file.name, "$id（上一版）", id)?.let { recoverable.add(it) }
+                    }
+                }
+            }
+            val damage = if (failures.isEmpty()) null else PackDamage(failures, recoverable)
+            return PackLibrary(enabled, disabled, previous, damage)
+        } catch (e: java.util.concurrent.CancellationException) {
+            throw e
         } catch (e: PackError) {
             throw e
         } catch (_: Exception) {
@@ -84,6 +115,10 @@ private class PackIndex(private val folder: File) {
             .put("seeded", markSeeded)
             .put("enabled", JSONArray(next.packs.map { it.file.name }))
             .put("disabled", JSONArray(next.disabled.map { it.file.name }))
+            // 即使私有副本的清单已读不出，也能让用户核对即将移除的包。旧版索引仍按文件名读。
+            .put("copies", JSONObject(next.installed.values.associate {
+                it.file.name to JSONObject().put("id", it.manifest.id).put("name", it.manifest.name)
+            }))
             .put("previous", JSONObject(next.previous.mapValues { it.value.name }))
         val temp = File.createTempFile("index-", ".part", folder)
         try {
@@ -114,22 +149,25 @@ internal class PackStore(
     @Synchronized
     fun open(): PackLibrary {
         val loaded = published ?: loadInstalled()
-        if (bundled == null || index.seeded) {
+        if (bundled == null || index.seeded || loaded.damage != null) {
             published = loaded
             return loaded
         }
-        // 与导入共用限额和校验。首次版本在已有包下方；同 ID 版本只允许用户主动比较后替换。
         try {
-            bundled.invoke().use { stage(it, loaded, compareUpdates = true) }.use { review ->
-                return if (review.pack.manifest.id in loaded.installed) publish(loaded, markSeeded = true)
-                else commit(review, loaded.packs.size, markSeeded = true)
-            }
+            return seed(loaded, bundled)
         } catch (_: java.io.IOException) {
             // 已读出的安装索引仍可用；不写交付标记，设置页可在同一进程重试。
             published = loaded
             throw PackError("随附基础包安装失败，仍用原菜品库。请检查存储空间后重新读取")
         }
     }
+
+    // 与导入共用限额和校验。首次版本在已有包下方；同 ID 版本只允许用户主动比较后替换。
+    private fun seed(loaded: PackLibrary, source: () -> InputStream): PackLibrary =
+        source().use { stage(it, loaded, compareUpdates = true) }.use { review ->
+            if (review.pack.manifest.id in loaded.installed) publish(loaded, markSeeded = true)
+            else commit(review, loaded.packs.size, markSeeded = true)
+        }
 
     private fun loadInstalled(): PackLibrary {
         if (!folder.isDirectory && !folder.mkdirs()) throw PackError("无法打开资源包目录，请检查存储空间")
@@ -140,7 +178,8 @@ internal class PackStore(
         live.addAll(loaded.previous.values)
         for (file in files) {
             val staged = file.extension == "part" && (file.name.startsWith("import-") || file.name.startsWith("index-"))
-            if (staged || (file.extension == "sypack" && file !in live)) file.delete()
+            // 部分读出时不能从可用包反推哪些文件已被卸载。
+            if (staged || (loaded.damage == null && file.extension == "sypack" && file !in live)) file.delete()
         }
         return loaded
     }
@@ -188,7 +227,8 @@ internal class PackStore(
         val pack = review.pack
         checkCurrent(review.base)
         require(pack.file.parentFile == folder && (review.rollback || pack.file.extension == "part"))
-        validate(pack)
+        // 替换和回退都会把原版变成上一版；不能拿损坏的副本覆盖已有备份。
+        review.base.installed[pack.manifest.id]?.let(::validate)
         if (review.rollback) return publish(review.base.inserting(pack, position))
         return commit(review, position)
     }
@@ -210,7 +250,8 @@ internal class PackStore(
     fun apply(base: PackLibrary, order: PackOrder): PackLibrary {
         checkCurrent(base)
         val next = base.arranged(order)
-        next.packs.forEach(::validate)
+        // 旧副本损坏时推迟首次交付，直到用户明确移除；本次仍只有一个索引提交点。
+        if (bundled != null && !index.seeded && next.damage == null) return seed(next, bundled)
         return publish(next)
     }
 
@@ -219,11 +260,18 @@ internal class PackStore(
     }
 
     private fun validate(pack: ResourcePack) {
-        if (PackArchive.read(pack.file, verifyImage) != pack)
-            throw PackError(pack.manifest.name + " 的文件已变化，请重新导入")
+        val actual = try {
+            PackArchive.read(pack.file, verifyImage)
+        } catch (e: PackError) {
+            throw PackError("${pack.manifest.id} 无法读取：${e.message?.removePrefix("ZIP：")}。请重开应用查看资源包")
+        }
+        if (actual != pack) throw PackError("${pack.manifest.id} 的文件已变化，请重新导入")
     }
 
     private fun publish(next: PackLibrary, markSeeded: Boolean = index.seeded): PackLibrary {
+        if (next.damage != null) throw PackError("请先在资源包列表中移除无法读取的副本")
+        // 冷启动会重新读取所有已装包，包括停用项。写索引前校验同一批副本。
+        next.installed.values.forEach(::validate)
         index.save(next, markSeeded)
         published = next
         return next

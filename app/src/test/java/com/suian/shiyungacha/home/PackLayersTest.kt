@@ -96,6 +96,176 @@ class PackLayersTest {
         assertEquals(80, drag.offset(2))
     }
 
+    @Test fun disablingADamagedPackCannotCommitItButRemovingItCan() {
+        val store = store()
+        store.add(pack("lower", dish to base))
+        val before = store.add(pack("upper", dish to plain))
+        val index = root.resolve("index.json").readText()
+        val bad = before.installed.getValue("@home/upper").file
+        bad.writeBytes(byteArrayOf(1))
+
+        val failure = assertThrows(PackError::class.java) {
+            store.apply(before, before.order.place("@home/upper", null))
+        }
+        assertTrue(failure.message.orEmpty(), failure.message!!.contains("@home/upper"))
+        assertSame(before, store.open())
+        assertEquals(index, root.resolve("index.json").readText())
+        assertTrue(bad.exists())
+        val after = store.apply(before, before.order.remove("@home/upper"))
+        assertEquals("老卤蛋", after.foods.getValue(egg).name)
+        assertEquals(after.order, store().open().order)
+        assertFalse(bad.exists())
+    }
+
+    @Test fun aBrokenDisabledCopyStopsImportReplacementAndRollbackBeforePublishing() {
+        val store = store()
+        val spare = pack("spare", dish to base)
+        store.preview(spare.inputStream()).use { store.install(it, position = null) }
+        store.add(pack("main", dish to base))
+        val before = store.preview(pack("main", dish to plain).inputStream(), compareUpdates = true).use {
+            store.install(it)
+        }
+        val index = root.resolve("index.json").readText()
+        val files = root.list()!!.toSet()
+        val spareFile = before.disabled.single().file
+        spareFile.writeBytes(byteArrayOf(1))
+        for (name in listOf("new", "main")) {
+            store.preview(pack(name, dish to plain).inputStream(), compareUpdates = true).use {
+                assertThrows(PackError::class.java) { store.install(it) }
+            }
+        }
+        store.previewPrevious(before, "@home/main").use {
+            assertThrows(PackError::class.java) { store.install(it) }
+        }
+        assertSame(before, store.open())
+        assertEquals(index, root.resolve("index.json").readText())
+        assertEquals(files, root.list()!!.toSet())
+        spareFile.writeBytes(spare)
+        // 两版互换前也要检查即将变成备份的当前版。
+        val main = before.installed.getValue("@home/main").file
+        val saved = main.readBytes()
+        store.previewPrevious(before, "@home/main").use {
+            main.writeBytes(byteArrayOf(2))
+            assertThrows(PackError::class.java) { store.install(it) }
+        }
+        assertEquals(index, root.resolve("index.json").readText())
+        main.writeBytes(saved)
+        val back = store.previewPrevious(before, "@home/main").use { store.install(it) }
+        assertEquals("老卤蛋", back.foods.getValue(egg).name)
+        assertEquals(before.order, store().open().order)
+    }
+
+    @Test fun coldStartIsolatesBadCopiesWithoutRewritingTheIndexOrCollectingTheirBackups() {
+        val store = store()
+        val lower = store.add(pack("lower", dish to base))
+        store.add(pack("upper", dish to plain))
+        val current = store.preview(pack("upper", dish to base).inputStream(), compareUpdates = true).use {
+            store.install(it)
+        }
+        val saved = current.previous.getValue("@home/upper")
+        val broken = current.installed.getValue("@home/upper").file
+        val disabled = store.preview(pack("spare").inputStream()).use { store.install(it, position = null) }
+        val index = root.resolve("index.json").readText()
+        broken.writeBytes(byteArrayOf(1))
+        assertTrue(disabled.disabled.single().file.delete())
+
+        val cold = store()
+        val available = cold.open()
+        assertEquals(lower.packs, available.packs)
+        assertTrue(available.disabled.isEmpty())
+        val damage = checkNotNull(available.damage)
+        assertEquals(2, damage.failures.size)
+        assertTrue(damage.failures.any { "upper（@home/upper）" in it })
+        assertTrue(damage.failures.any { "@home/spare" in it })
+        assertEquals(saved, damage.recoverable.single().file)
+        assertEquals("老卤蛋", available.foods.getValue(egg).name)
+        assertThrows(PackError::class.java) { cold.apply(available, available.order.place("@home/lower", null)) }
+        assertThrows(PackError::class.java) { cold.add(pack("other", dish to plain)) }
+        assertSame(available, cold.open())
+        assertEquals(index, root.resolve("index.json").readText())
+        assertArrayEquals(byteArrayOf(1), broken.readBytes())
+        assertTrue(saved.exists())
+    }
+
+    @Test fun removingTheBadCopyNeedsAnExplicitApplyAndSavesThePreviousVersionDisabled() = runBlocking {
+        val store = store()
+        val original = pack("lower", dish to base)
+        val lower = store.add(original).packs.single()
+        val upper = store.add(pack("upper", dish to plain)).packs.first()
+        val active = store.preview(pack("upper", dish to base).inputStream(), compareUpdates = true).use {
+            store.install(it)
+        }
+        val broken = active.packs.first().file
+        broken.writeBytes(byteArrayOf(1))
+        val index = root.resolve("index.json").readText()
+
+        val cold = store()
+        val state = PackTransferState()
+        state.load(cold)
+        assertNull(state.loadError)
+        val before = state.library!!
+        assertEquals(listOf(upper), before.damage!!.recoverable)
+        val cleanup = before.order.copy(removeDamaged = true).place("@home/lower", 0)
+        state.show()
+        state.arrange(cleanup)
+        state.dismiss(PackPage.ListPacks)
+        assertFalse(state.dirty)
+        assertSame(before, cold.open())
+        state.show()
+        state.arrange(cleanup)
+        lower.file.writeBytes(byteArrayOf(2))
+        state.applyChanges(cold)
+        assertTrue(state.applyError.orEmpty().contains("@home/lower"))
+        assertSame(before, state.library)
+        assertEquals(cleanup, state.order)
+        assertEquals(index, root.resolve("index.json").readText())
+        assertTrue(broken.exists() && upper.file.exists())
+
+        lower.file.writeBytes(original)
+        state.applyChanges(cold)
+        assertNull(state.applyError)
+        assertNull(state.library!!.damage)
+        assertTrue(broken.exists())
+        val restarted = store()
+        val clean = restarted.open()
+        assertFalse(broken.exists())
+        assertEquals(listOf(lower), clean.packs)
+        assertEquals(listOf(upper), clean.disabled)
+        val restored = restarted.apply(clean, clean.order.place("@home/upper", 0))
+        assertEquals("茶叶蛋", restored.foods.getValue(egg).name)
+    }
+
+    @Test fun firstRunWithOnlyABadLegacyCopyAllowsCleanupAndDoesNotLoseTheBundledDelivery() {
+        assertTrue(root.mkdir())
+        val broken = root.resolve("1800000000000-30000000-1111-2222-3333-444444444444.sypack")
+        broken.writeBytes(byteArrayOf(1))
+        val starter = pack("bundle", dish to plain)
+        val store = PackStore(root, bundled = { starter.inputStream() })
+        val partial = store.open()
+        assertTrue(partial.installed.isEmpty())
+        assertTrue(partial.damage!!.failures.single().contains(broken.name))
+        assertEquals(listOf(broken), root.listFiles()!!.toList())
+
+        val clean = store.apply(partial, partial.order.copy(removeDamaged = true))
+        assertEquals(listOf("@home/bundle"), clean.order.enabled)
+        assertSame(clean, store.open())
+        val cold = PackStore(root, bundled = { error("交付应只进行一次") })
+        assertEquals(clean.order, cold.open().order)
+        assertFalse(broken.exists())
+
+        // 已交付的唯一副本损坏时，不能自动补装，也不能因为没有正常包而失去移除入口。
+        clean.packs.single().file.writeBytes(byteArrayOf(2))
+        val retry = PackStore(root, bundled = { error("不应自动补装") })
+        val failed = retry.open()
+        assertTrue(failed.installed.isEmpty())
+        assertNotNull(failed.damage)
+        val empty = retry.apply(failed, failed.order.copy(removeDamaged = true))
+        assertNull(empty.damage)
+        assertTrue(empty.installed.isEmpty())
+        assertEquals(empty.order, store().open().order)
+        assertEquals(listOf("index.json"), root.list()!!.toList())
+    }
+
     @Test fun failedValidationKeepsTheLastSnapshotAndItsIndexAcrossRestart() {
         val store = store()
         store.add(pack("lower", dish to base, picture to "小图"))

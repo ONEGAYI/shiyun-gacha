@@ -180,12 +180,17 @@ internal fun SettingsSheet(home: HomeControl, packs: PackTransferState?, report:
     Sheet("设置", close, { FlatAction("完成", close) }) {
         if (packs != null) {
             val changes = packs.library?.let { book.categoryChanges(it).size } ?: 0
+            val status = when {
+                packs.library?.damage != null -> "有副本无法读取"
+                changes > 0 -> "分类待查看 · $changes 项"
+                else -> "管理与导入"
+            }
             Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).clickable(role = Role.Button) {
                 close()
                 packs.show()
             }, verticalAlignment = Alignment.CenterVertically) {
                 Text("资源包", Modifier.weight(1f), style = ink(18, Ochre))
-                Text(if (changes == 0) "管理与导入" else "分类待查看 · $changes 项", style = ink(16, Vermilion))
+                Text(status, style = ink(16, Vermilion))
             }
             Divider()
         }
