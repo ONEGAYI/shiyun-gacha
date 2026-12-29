@@ -48,9 +48,20 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: 准备 Android 与美术工具
+      - name: 检查 Android SDK，只补齐缺少的组件
+        id: android-sdk
+        shell: bash
         run: |
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'build-tools;35.0.0'
+          set -euo pipefail
+          missing=()
+          [[ -f "$ANDROID_HOME/platforms/android-36/android.jar" ]] || missing+=('platforms;android-36')
+          [[ -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" ]] || missing+=('build-tools;35.0.0')
+          [[ -x "$ANDROID_HOME/build-tools/36.0.0/aapt" && -x "$ANDROID_HOME/build-tools/36.0.0/zipalign" && -f "$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" ]] || missing+=('build-tools;36.0.0')
+          if (( ${#missing[@]} )); then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "${missing[@]}"
+          fi
+      - name: 准备美术工具
+        run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends fonts-arphic-ukai imagemagick ffmpeg g++ libxkbcommon0 libxi6 libxrender1 libxxf86vm1 libxfixes3 libgl1 libegl1
           test -r "$SHIYUN_CALLIGRAPHY"
