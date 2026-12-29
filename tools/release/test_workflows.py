@@ -30,6 +30,15 @@ class WorkflowTests(unittest.TestCase):
         self.assertLess(commands.index(":app:prepareBasePack"),commands.index(":app:testProbeUnitTest"))
         self.assertEqual("CPU",ci["jobs"]["build"]["env"]["SHIYUN_RENDER_DEVICE"])
 
+    def test_android_sdk_uses_installed_components_without_path(self):
+        build = workflow("ci.yml")["jobs"]["build"]
+        commands = steps(build)
+        self.assertNotRegex(commands, r"(?m)^\s*sdkmanager\s")
+        for name in ("platforms/android-36/android.jar", "build-tools/35.0.0/aapt2",
+                     "build-tools/36.0.0/lib/apksigner.jar"):
+            self.assertIn(name, commands)
+        self.assertIn('"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"', commands)
+
     def test_secrets_are_isolated_and_release_has_no_default_branch_trigger(self):
         release = workflow("release.yml")
         self.assertEqual({"push"}, set(release["on"]))
