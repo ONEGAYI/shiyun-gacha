@@ -105,6 +105,7 @@ jobs:
         if: steps.scope.outputs.docs_only != 'true'
         run: |
           python -m unittest discover -s tools/release -p 'test_*.py' -v
+          python -m unittest discover -s tools/breakfast -p 'test_compact.py' -v
       - name: 资源包格式与兼容性
         if: env.FULL_BUILD != 'true' && steps.scope.outputs.docs_only != 'true'
         run: python -m unittest discover -s tools/pack -p 'test_*.py' -v
@@ -112,6 +113,8 @@ jobs:
         if: env.FULL_BUILD == 'true'
         run: |
           python -B tools/gust/test_live.py -v
+          python -m unittest discover -s tools/breakfast -p 'test_mobile_trays.py' -v
+          python -m unittest discover -s tools/breakfast -p 'test_tray_quality.py' -v
           ./gradlew --no-daemon --max-workers=2 -PshiyunDistribution=true :app:prepareBasePack
           python tools/pack/egg_patterns.py build/patterns
       - name: 实包、红曲覆盖、旧菜单和全部家庭版单测

@@ -32,12 +32,34 @@ class BasePackTest(unittest.TestCase):
             order.write_text("home:food/unknown\n", encoding="utf-8")
             self.assertNotEqual(0, subprocess.run(cmd).returncode)
 
+    def test_budget_report_includes_the_full_food_directory(self):
+        from base import inventory
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            archive = folder / "pack.zip"
+            report = folder / "catalog.csv"
+            with zipfile.ZipFile(archive, "w") as out:
+                prefix = "assets/shiyun/food/new/"
+                out.writestr(prefix + "food.json", '{"name":"新菜","categories":["主食"]}')
+                out.writestr(prefix + "model.tray", struct.pack("<4sIII", b"TR01", 4, 6, 0))
+                out.writestr(prefix + "textures/a.png", b"extra")
+                out.writestr(prefix + "preview.webp", b"photo")
+                out.writestr(prefix + "lettering.png", b"ink")
+            inventory(archive, [{"id": "new", "model": "new"}], report)
+            import csv
+            with report.open(encoding="utf-8") as stream, zipfile.ZipFile(archive) as z:
+                record = next(csv.DictReader(stream))
+                self.assertEqual(sum(x.compress_size for x in z.infolist()), int(record["packed_bytes"]))
+
     def test_official_rows_have_no_missing_labels_or_duplicate_ids(self):
         source = json.loads((ART / "catalog.json").read_text(encoding="utf-8"))
         rows = source["foods"]
-        self.assertEqual(21, len(rows))
-        self.assertEqual(21, len({row["model"] for row in rows}))
-        self.assertEqual(21, len({row["id"] for row in rows}))
+        original = set("shaomai har_gow soy_milk egg lava_bun buns huajuan custard braise wontons congee "
+                       "soy_cruller yogurt scallion_pie jianbing roujiamo hot_noodles hulatang rice_roll "
+                       "sandwich corn_yam".split())
+        self.assertTrue(original <= {row["id"] for row in rows})
+        self.assertEqual(len(rows), len({row["model"] for row in rows}))
+        self.assertEqual(len(rows), len({row["id"] for row in rows}))
         facets = source["facets"]
         self.assertEqual(19, sum(len(f["tags"]) for f in facets.values()))
         for row in rows:
@@ -82,7 +104,7 @@ class BasePackTest(unittest.TestCase):
                 old, faces = arrays(original)
                 points, indices = arrays(new)
                 np.testing.assert_array_equal(old[:, :12], points[:, :12])
-                atlas = Image.open(BytesIO(original[16+old.nbytes+faces.nbytes:])).convert("RGB")
+                atlas = Image.open(BytesIO(original[16+old.nbytes+faces.nbytes:]))
                 first = 0
                 for slot in validate(new):
                     mobile = int(slot.name == "egg")
@@ -94,7 +116,9 @@ class BasePackTest(unittest.TestCase):
                     np.testing.assert_allclose(points[mask, 12:] * [width, height] + [0, top],
                                                old[mask, 12:] * atlas.size, rtol=0, atol=.0002)
                     with Image.open(pack.open(folder + "textures/" + slot.name + ".png")) as image:
-                        self.assertEqual(atlas.crop((0, top, width, top + height)).tobytes(),
+                        if atlas.crop((0, top, width, top+height)).getcolors(256) is not None:
+                            self.assertEqual(image.mode, "P", "拆槽不应把索引图展开成 24 位")
+                        self.assertEqual(atlas.crop((0, top, width, top + height)).convert("RGB").tobytes(),
                                          image.convert("RGB").tobytes())
                     self.assertEqual(slot.name + "-v1", slot.layout)
                 self.assertEqual(21888, first)

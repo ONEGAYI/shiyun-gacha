@@ -13,6 +13,25 @@
 
 只有初次交付会把随附包放在已有启用包的下方。同 ID 已安装时保留原版，不自动替换；停用或卸载后也不会在重启时自动恢复。第三方包和随附包都按同一完整路径、同一排序选取文件。安装前请自己核对来源，包名和作者名不是签名。
 
+## 手机出厂标准
+
+**新菜先做轻模，再把面数加给能看见的地方**。先定盘径、底足、食物与食器的接触，以及端盘时的刚性和惯性分组。用手机近景和入格小图看过一遍后，再给碗沿弧线、面皮收褶、食材轮廓加面；盘底和平面不靠均匀细分堆精度。酱汁亮斑、细纹和微小色差优先留给材质。已有高精度制片模型用来对照，不要为缩包回写破坏原件。
+
+1. **登记**：沿用现有餐品生成器时，把配方加入 [MENU](../tools/breakfast/recipes.py)，并在 [官方目录](../art/pack/catalog.json) 写入唯一的 `model`、`id`、显示名、分类和标签。预览、题字、分栏和样片室用同一批目录键。保留首批稳定 ID；新增菜不需要改总数或给它单设预算。手机只看到一份最终模型，不会把三档一起装入包。
+2. **构建**：运行 `./gradlew :app:prepareBasePack`（Windows 用 `gradlew.bat`）。烘焙接触阴影和反光后，[手机交付步骤](../tools/breakfast/mobile_trays.py)从原模依次试 L3、L2、L1，第一档通过即停止。L3 优先合并低误差内边；L2 收紧几何合并；L1 进一步保留顶点精度与原图。带材质槽的模型保留面索引、UV 和活动权重；近邻描边、底足、硬边和指定薄皮受保护。图集不缩尺寸，青花与蛋纹分别选色，避免杯盘渐变出现色环。
+3. **查退档**：在 `app/build/reports/base-pack/` 看 `plates.json` 和 `bowl.json` 的档位、最差指标与被拒绝的原因。对每一档用**同一份未优化食器**锁定取景，比较两个机位。取两张中各指标最差值，不用大块透明背景摊低误差。每个机位都要过线。未通过会重试更细的一档；三档均不合格则停止，先修超标的部位。
+4. **查预算**：打开同目录的 `catalog.csv`，先按 `packed_bytes` 从大到小看。它包括模型、贴图、预览、题字和定义在 ZIP 中实际占用的压缩字节。整包另计共享资源和 ZIP 头。超标时调整配方或材质，构建失败不会用不合格包替换上次通过的成品。
+
+| 项目 | 自动检查 |
+| --- | --- |
+| 近景 / 入格 | 360 × 285、39° / 168 × 132、26°；同一机位、光照、背景与参考物框 |
+| 前景颜色 | PSNR ≥ 40 dB；任一 RGB 通道差值超过 8 的像素不多于 3% |
+| 轮廓和局部 | 轮廓变化不超过前景的 0.2%；任一 8 × 8 窗口的逐像素最大通道差均值 ≤ 12（含透明度） |
+| 新菜预算 | 建议初稿先做到 3 万面以内；交付最多 50,000 面、850 KiB。整包平均每道 ≤ 680 KiB |
+| 既有资产例外 | 红烧肉饭的独立米粒与图集：72,000 面、1,600 KiB；茶叶蛋双槽：900 KiB。仍计入整包平均值 |
+
+判定以[几何保护](../tools/breakfast/compact.py)、[机位和阈值](../tools/breakfast/tray_quality.py)、[成品预算](../tools/pack/food_cost.py)为准。日常 CI 用小型夹具查几何、体积和打包规则；真实机位检查在本地构建和完整发版时运行。这里检的是**压缩相对原模的损失**。新造型是否像实物、运动时会不会穿插，仍要在设计新食器或运动方式时看一次真实演出。
+
 ## 从制作原件重建
 
 按[一键构建环境](../README.md#在电脑上一键构建)准备工具，在项目根目录运行：
@@ -25,7 +44,7 @@
 双击 `build.cmd` 也会自动执行。构建依赖已缓存时可以加 `--offline`。要单独发给手机，只发 `app/build/packs/base.sypack`。每次构建的资产清点表在 `app/build/reports/base-pack/catalog.csv`，列出每道菜的顶点、三角面、内嵌图集、模型、图片签面和题字字节数，以及独立材质槽。
 
 1. 改[清单](../art/pack/manifest.json)和[目录原件](../art/pack/catalog.json)。`model` 是原件键，`id` 是餐品路径末段；目录顺序也是初次浏览顺序。标签键见[分栏对照](../tools/pack/LABELS.md)。换名称时还要核对[题字原件](../tools/breakfast/feast_type.py)及[红烧肉饭题字](../app/dinner.gradle)。
-2. [Gradle](../app/build.gradle)从[早餐食器](../tools/breakfast/tray_mesh.py)和[晚餐食器](../tools/fold/tray.py)烘焙真实网格。茶叶蛋使用[原片的蛋和青花盘](../tools/art/players/export.py)，不是教学示例的替代模型。[装配脚本](../tools/pack/base.py)还原两张材质图及各自的 UV，保留面、顶点色、法线、环境遮蔽和活动权重。盘身布局为 `plate-v1`，蛋纹布局为 `egg-v1`。
+2. [Gradle](../app/build.gradle)从[早餐食器](../tools/breakfast/tray_mesh.py)和[晚餐食器](../tools/fold/tray.py)烘焙真实网格，再按手机出厂标准优化。茶叶蛋使用[原片的蛋和青花盘](../tools/art/players/export.py)，不是教学示例的替代模型。[装配脚本](../tools/pack/base.py)还原两张材质图及各自的 UV，保留面、顶点色、法线、环境遮蔽和活动权重。盘身布局为 `plate-v1`，蛋纹布局为 `egg-v1`。
 3. `buildBasePack` 用通用 [CLI](../tools/pack/cli.py) 的 `build` 校验源目录、打包再验成品。临时文件不在 Android 资产目录。只有通过的 `base.sypack` 由 `prepareBasePack` 同步到 `assets/packs/`；公共按钮和食记字形不随菜停用。旧网格、目录小图、字模及打出的包不作为制作原件提交。
 
 ## 只替换正式茶叶蛋的蛋纹
@@ -50,31 +69,31 @@ python -B tools/pack/egg_patterns.py build/patterns
 
 ## 21 道迁移清单
 
-本版逐盘核对：21 份定义、21 份模型、21 张 192 × 152 的 WebP 图片签面和 21 份透明 PNG 题字齐全。20 份 TR01 与原烘焙逐字节一致；茶叶蛋改为 TR02，两张独立 PNG 的像素与原图集对应区域一致。分类仅是建议，新勾选时只取当前菜单已有的类别。
+食运家常 1.0.1，实测 12,305,569 B（11.74 MiB），849,000 面。煎饼果子因 L3 局部偏差超标自动采用 L2，其余 20 道为 L3。逐盘核对：21 份定义、21 份模型、21 张 192 × 152 的 WebP 图片签面和 21 份透明 PNG 题字齐全。装包时，20 份 TR01 直接使用通过出厂检查的网格；茶叶蛋拆成 TR02，两张独立 PNG 的像素和手机优化后图集的对应区域一致。分类仅是建议，新勾选时只取当前菜单已有的类别。
 
 | 原件键 | 餐品 ID | 菜名 | 推荐分类 | 模型 | 三角面 |
 | --- | --- | --- | --- | --- | ---: |
-| `shaomai` | `shiyun:food/shaomai` | 糯米烧卖 | 主食、点心 | TR01 | 43,816 |
-| `har_gow` | `shiyun:food/har_gow` | 水晶虾饺 | 点心 | TR01 | 43,820 |
-| `soy_milk` | `shiyun:food/soy_milk` | 豆浆 | 饮品 | TR01 | 22,412 |
+| `shaomai` | `shiyun:food/shaomai` | 糯米烧卖 | 主食、点心 | TR01 | 42,576 |
+| `har_gow` | `shiyun:food/har_gow` | 水晶虾饺 | 点心 | TR01 | 35,270 |
+| `soy_milk` | `shiyun:food/soy_milk` | 豆浆 | 饮品 | TR01 | 18,846 |
 | `tea_egg` | `shiyun:food/egg` | 茶叶蛋 | 蛋品 | TR02 双槽 | 21,888 |
-| `lava_bun` | `shiyun:food/lava_bun` | 奶黄流沙包 | 点心 | TR01 | 43,840 |
-| `buns` | `shiyun:food/buns` | 鲜肉包 | 主食、点心 | TR01 | 43,392 |
-| `huajuan` | `shiyun:food/huajuan` | 葱香花卷 | 主食、点心 | TR01 | 46,580 |
-| `custard` | `shiyun:food/custard` | 水蒸蛋 | 蛋品 | TR01 | 27,188 |
+| `lava_bun` | `shiyun:food/lava_bun` | 奶黄流沙包 | 点心 | TR01 | 36,406 |
+| `buns` | `shiyun:food/buns` | 鲜肉包 | 主食、点心 | TR01 | 35,798 |
+| `huajuan` | `shiyun:food/huajuan` | 葱香花卷 | 主食、点心 | TR01 | 42,674 |
+| `custard` | `shiyun:food/custard` | 水蒸蛋 | 蛋品 | TR01 | 24,266 |
 | `braise` | `shiyun:food/braise` | 红烧肉饭 | 主食、主菜 | TR01 内嵌图集 | 71,966 |
-| `wontons` | `shiyun:food/wontons` | 鲜肉小馄饨 | 主食、粥汤 | TR01 | 45,152 |
-| `congee` | `shiyun:food/congee` | 皮蛋瘦肉粥 | 粥汤 | TR01 | 46,146 |
-| `soy_cruller` | `shiyun:food/soy_cruller` | 豆浆油条 | 主食 | TR01 | 44,452 |
-| `yogurt` | `shiyun:food/yogurt` | 鲜果燕麦酸奶杯 | 点心、饮品 | TR01 | 41,734 |
-| `scallion_pie` | `shiyun:food/scallion_pie` | 葱油饼 | 主食 | TR01 | 45,136 |
-| `jianbing` | `shiyun:food/jianbing` | 煎饼果子 | 主食 | TR01 | 44,624 |
-| `roujiamo` | `shiyun:food/roujiamo` | 肉夹馍 | 主食 | TR01 | 47,520 |
-| `hot_noodles` | `shiyun:food/hot_noodles` | 热干面 | 主食 | TR01 | 49,620 |
-| `hulatang` | `shiyun:food/hulatang` | 胡辣汤 | 粥汤 | TR01 | 44,756 |
-| `rice_roll` | `shiyun:food/rice_roll` | 粢饭团 | 主食 | TR01 | 47,924 |
-| `sandwich` | `shiyun:food/sandwich` | 鸡蛋三明治 | 主食 | TR01 | 42,898 |
-| `corn_yam` | `shiyun:food/corn_yam` | 玉米红薯 | 主食 | TR01 | 47,408 |
+| `wontons` | `shiyun:food/wontons` | 鲜肉小馄饨 | 主食、粥汤 | TR01 | 43,918 |
+| `congee` | `shiyun:food/congee` | 皮蛋瘦肉粥 | 粥汤 | TR01 | 43,514 |
+| `soy_cruller` | `shiyun:food/soy_cruller` | 豆浆油条 | 主食 | TR01 | 41,272 |
+| `yogurt` | `shiyun:food/yogurt` | 鲜果燕麦酸奶杯 | 点心、饮品 | TR01 | 38,562 |
+| `scallion_pie` | `shiyun:food/scallion_pie` | 葱油饼 | 主食 | TR01 | 42,142 |
+| `jianbing` | `shiyun:food/jianbing` | 煎饼果子 | 主食 | TR01 | 44,346 |
+| `roujiamo` | `shiyun:food/roujiamo` | 肉夹馍 | 主食 | TR01 | 44,514 |
+| `hot_noodles` | `shiyun:food/hot_noodles` | 热干面 | 主食 | TR01 | 48,382 |
+| `hulatang` | `shiyun:food/hulatang` | 胡辣汤 | 粥汤 | TR01 | 41,092 |
+| `rice_roll` | `shiyun:food/rice_roll` | 粢饭团 | 主食 | TR01 | 46,904 |
+| `sandwich` | `shiyun:food/sandwich` | 鸡蛋三明治 | 主食 | TR01 | 39,596 |
+| `corn_yam` | `shiyun:food/corn_yam` | 玉米红薯 | 主食 | TR01 | 45,068 |
 
 旧菜单和待选餐只按[冻结字典](../app/src/main/java/com/suian/shiyungacha/home/LegacyFoods.kt)恢复引用，不从当下的包猜身份。最早的按名称存档只有 20 道，不含红烧肉饭。同一菜单里，重新勾回的库菜与原待选格、近期食记按餐品 ID 对照，手写菜只认本地编号。其他菜单或导入的副本互不影响。
 

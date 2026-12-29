@@ -192,16 +192,20 @@ def table = tasks.register('prepareFeastTable',Exec) {
 def mesh = tasks.register('prepareFeastPlates') {
     def source=rootProject.file('tools/breakfast')
     def actor=layout.buildDirectory.dir('generated/shiyun/assets/stage/acting')
+    def python=providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python')
     def blender=providers.environmentVariable('BLENDER').getOrElse('blender')
     group = 'art'
     dependsOn compileHost, 'syncStageAssets'
     inputs.property('blender',blender)
+    inputs.property('python',python)
     inputs.files(fileTree(source) {
         include '*.py','WritePlates.java'
-        exclude 'test_*','feast_type.py','feast_worktop.py','catalog_stills.py'
+        exclude 'test_*','feast_type.py','feast_worktop.py'
     }).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(actor.map { it.asFileTree.matching { include 'acting.bin','egg.glb','plate.glb' } })
+    def quality = layout.buildDirectory.file('reports/base-pack/plates.json')
     outputs.dir(trays)
+    outputs.file(quality)
     doLast {
         def kotlin=tasks.named(compileHost).get().destinationDirectory.get().asFile
         def runtime=configurations["${host}CompileClasspath"].filter { it.name.startsWith('kotlin-stdlib-') }
@@ -223,7 +227,10 @@ def mesh = tasks.register('prepareFeastPlates') {
                 seats,shapes,actor.get().asFile
         }
         def files=fileTree(seats){ include '*.tray' }
-        if (files.files.size()!=20) throw new GradleException('食器实模清单不完整')
+        project.exec {
+            workingDir rootProject.projectDir
+            commandLine python, '-B', new File(source, 'mobile_trays.py'), seats, quality.get().asFile
+        }
         project.sync { from files; into trays }
     }
 }
@@ -295,8 +302,8 @@ def bakePack = tasks.register('buildBasePack', Exec) {
     def report = layout.buildDirectory.file('reports/base-pack/catalog.csv').get().asFile
     inputs.property('python', python)
     inputs.files(rootProject.files('art/pack/catalog.json', 'art/pack/manifest.json',
-        'tools/pack/base.py', 'tools/pack/cli.py', 'tools/pack/sypack.py', 'tools/pack/tray_model.py',
-        'tools/breakfast/catalog_stills.py')).withPathSensitivity(PathSensitivity.RELATIVE)
+        'tools/pack/base.py', 'tools/pack/food_cost.py', 'tools/pack/cli.py', 'tools/pack/sypack.py', 'tools/pack/tray_model.py',
+        'tools/breakfast/catalog_stills.py', 'tools/breakfast/mobile_trays.py')).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(trays).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(signs).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(layout.buildDirectory.dir('generated/dinner-bowl/assets')).withPathSensitivity(PathSensitivity.RELATIVE)

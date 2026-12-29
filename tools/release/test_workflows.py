@@ -53,6 +53,15 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("sdkmanager", steps({"steps": code}))
         self.assertEqual("env.RELEASE_TAG != ''", by_id["upload"]["if"])
 
+    def test_release_checks_mobile_factory_without_triggering_daily_bakes(self):
+        pipeline = workflow("ci.yml")["jobs"]["build"]["steps"]
+        daily = steps({"steps": [s for s in pipeline if s.get("if") != "env.FULL_BUILD == 'true'"]})
+        full = steps({"steps": [s for s in pipeline if s.get("if") == "env.FULL_BUILD == 'true'"]})
+        self.assertIn("test_compact.py", daily)
+        for name in ("test_mobile_trays.py", "test_tray_quality.py"):
+            self.assertIn(name, full)
+            self.assertNotIn(name, daily)
+
     def test_only_full_builds_can_make_production_assets(self):
         ci = workflow("ci.yml")
         pipeline = ci["jobs"]["build"]["steps"]

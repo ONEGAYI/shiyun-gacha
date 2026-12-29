@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.*
 import org.junit.Assume.assumeNotNull
@@ -122,8 +123,16 @@ class BasePackTest {
         val store = PackStore(folder, bundled = { File(source!!).inputStream() }) { _, _ -> }
         val original = store.open()
         assertEquals(base, original.packs.single().manifest.id)
-        val expected = LegacyFoods.menuZipV1.associate { LegacyFoods.foodId(it.key)!! to it.title }
-        assertEquals(expected, original.foods.mapValues { it.value.name })
+        // 旧引用只负责兼容，不是货架上限。按实际打包顺序独立列举本次所有定义。
+        val legacy = LegacyFoods.menuZipV1.associate { LegacyFoods.foodId(it.key)!! to it.title }
+        assertEquals(legacy, original.foods.filterKeys { it in legacy }.mapValues { it.value.name })
+        val expected = ZipFile(File(source!!)).use { zip ->
+            val definition = Regex("assets/shiyun/food/([^/]+)/food[.]json")
+            zip.entries().asSequence().mapNotNull { entry ->
+                definition.matchEntire(entry.name)?.let { "shiyun:food/" + it.groupValues[1] }
+            }.toList()
+        }
+        assertEquals(expected, original.foods.keys.toList())
         fun decode(bytes: ByteArray): TrayPixels {
             // Android 只编译 SDK 类；运行这项离线实包测试的桌面 JDK 才提供 PNG 解码器。
             val read = Class.forName("javax.imageio.ImageIO").getMethod("read", java.io.InputStream::class.java)
@@ -135,7 +144,7 @@ class BasePackTest {
             val rgb = type.getMethod("getRGB", int, int, int, int, IntArray::class.java, int, int)
             return TrayPixels(width, height, rgb.invoke(image, 0, 0, width, height, null, 0, width) as IntArray)
         }
-        for (id in expected.keys) {
+        for (id in expected) {
             val food = original.foods.getValue(id)
             assertTrue(food.categories.isNotEmpty())
             assertEquals(food.tags.toSet(), original.labels.tagsFor(id).map { it.id }.toSet())
@@ -148,7 +157,7 @@ class BasePackTest {
             val menu = FamilyLobby(meal = meal).begin().menu
             val rows = menu.stock(emptyList(), library = original)
             assertTrue(menu.dishes.isEmpty())
-            assertEquals(21, rows.size)
+            assertEquals(expected, rows.map { it.foodId })
             assertTrue(rows.all { it.flavors.isNotEmpty() && it.methods.isNotEmpty() && it.ingredients.isNotEmpty() })
         }
         val tray = original.tray(egg)!!

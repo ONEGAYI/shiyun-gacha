@@ -73,6 +73,7 @@ tasks.register('prepareDinnerBowl') {
     inputs.files(rootProject.files('tools/fold/tray.py', 'tools/fold/braise.py', 'tools/fold/clay.py',
         'tools/fold/score.py', 'tools/gust/lens.py', 'tools/sparrow/kitchen.py', 'tools/breakfast/tray_mesh.py',
         'tools/breakfast/recipes.py', 'tools/breakfast/kitchen.py', 'tools/breakfast/catalog_stills.py',
+        'tools/breakfast/compact.py', 'tools/breakfast/mobile_trays.py', 'tools/breakfast/tray_quality.py',
         'tools/breakfast/feast_type.py', 'art/fold/05.png', 'art/fold/06.png'))
         .withPathSensitivity(PathSensitivity.RELATIVE)
     def font = providers.environmentVariable('SHIYUN_CALLIGRAPHY').getOrElse('simkai.ttf')
@@ -80,7 +81,9 @@ tasks.register('prepareDinnerBowl') {
     if (new File(font).isAbsolute()) inputs.file(font)
     inputs.property('blender', blender)
     inputs.property('python', python)
+    def quality = layout.buildDirectory.file('reports/base-pack/bowl.json')
     outputs.dir(dishes)
+    outputs.file(quality)
     doLast {
         def root = dishes.get().asFile
         def mesh = new File(root, 'feast/mesh')
@@ -88,6 +91,10 @@ tasks.register('prepareDinnerBowl') {
             workingDir rootProject.projectDir
             commandLine blender, '-b', '--factory-startup', '--disable-autoexec', '-noaudio', '-t', '8',
                 '--python-exit-code', '1', '-P', 'tools/fold/tray.py', '--', mesh
+        }
+        project.exec {
+            workingDir rootProject.projectDir
+            commandLine python, '-B', 'tools/breakfast/mobile_trays.py', mesh, quality.get().asFile
         }
         project.exec {
             workingDir rootProject.projectDir
