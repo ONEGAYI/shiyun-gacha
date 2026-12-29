@@ -17,9 +17,14 @@ internal data class PackTrace(
     val waiting: String?,
 )
 
-/** 编辑器只移动包 ID；null 表示仅安装。丢弃草稿不涉及任何文件操作。 */
-internal data class PackOrder(val enabled: List<String>, val disabled: List<String>) {
-    fun remove(id: String) = PackOrder(enabled - id, disabled - id)
+/** 读不出的当前副本不参加解析；其可用的上一版也要等用户确认后才能取回。 */
+internal data class PackDamage(val failures: List<String>, val recoverable: List<ResourcePack>)
+
+/** null 表示仅安装。丢弃排序或移除草稿不涉及任何文件操作。 */
+internal data class PackOrder(
+    val enabled: List<String>, val disabled: List<String>, val removeDamaged: Boolean = false,
+) {
+    fun remove(id: String) = copy(enabled = enabled - id, disabled = disabled - id)
 
     fun place(id: String, position: Int?): PackOrder {
         val rest = remove(id)
@@ -34,6 +39,7 @@ internal class PackLibrary(
     val disabled: List<ResourcePack> = emptyList(),
     // 只留私有副本的引用。回退时才读，不参与当前解析或依赖判断。
     val previous: Map<String, File> = emptyMap(),
+    val damage: PackDamage? = null,
 ) {
     val order = PackOrder(packs.map { it.manifest.id }, disabled.map { it.manifest.id })
     val installed = (packs + disabled).associateBy { it.manifest.id }
@@ -41,20 +47,24 @@ internal class PackLibrary(
         if (installed.size != packs.size + disabled.size) throw PackError("安装列表含有重复的包 ID，请检查资源包")
     }
 
-    fun arranged(order: PackOrder): PackLibrary = PackLibrary(
-        order.enabled.map(installed::getValue), order.disabled.map(installed::getValue),
-        previous.filterKeys { it in order.enabled || it in order.disabled }
-    )
+    fun arranged(order: PackOrder): PackLibrary {
+        val restored = if (order.removeDamaged) damage?.recoverable.orEmpty() else emptyList()
+        return PackLibrary(
+            order.enabled.map(installed::getValue), order.disabled.map(installed::getValue) + restored,
+            previous.filterKeys { it in order.enabled || it in order.disabled },
+            damage.takeUnless { order.removeDamaged },
+        )
+    }
 
     fun inserting(pack: ResourcePack, position: Int?): PackLibrary {
         val id = pack.manifest.id
         val old = installed[id]
         if (old != null) {
             fun replace(list: List<ResourcePack>) = list.map { if (it.manifest.id == id) pack else it }
-            return PackLibrary(replace(packs), replace(disabled), previous + (id to old.file))
+            return PackLibrary(replace(packs), replace(disabled), previous + (id to old.file), damage)
         }
-        return if (position == null) PackLibrary(packs, listOf(pack) + disabled, previous)
-        else PackLibrary(packs.toMutableList().apply { add(position, pack) }, disabled, previous)
+        return if (position == null) PackLibrary(packs, listOf(pack) + disabled, previous, damage)
+        else PackLibrary(packs.toMutableList().apply { add(position, pack) }, disabled, previous, damage)
     }
 
     private val files = buildMap<String, MutableList<ResourcePack>> {
