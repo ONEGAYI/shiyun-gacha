@@ -88,6 +88,36 @@ class MenuV2Test {
         MenuArchive.write(it.outputStream(), menu, library) { jpg }
     }
 
+    @Test fun savedAndDraftRowsRememberTheLastEffectiveSourceAfterEveryPackIsDisabled() {
+        val first = pack("first", dir + "food.json", dir + "model.tray")
+        val next = pack("next", dir + "food.json", dir + "preview.webp",
+            "assets/lake/food/soup/food.json", tags = true)
+        val dish = MenuDish("rice", "家里的饭", foodId = rice, packCategories = emptySet(),
+            groups = setOf("主食"), flavors = setOf("清淡")).rememberSource(PackLibrary(listOf(first)))
+        val old = MenuDish("soup", "卤饭", foodId = "lake:food/soup")
+        val hand = MenuDish("hand", "家里的饭")
+        val menu = MealMenu("mine", Meal.DINNER, "家常", categoriesFor(Meal.DINNER), listOf(dish, old, hand))
+        val saved = FamilyLobby().save(menu)
+        val draft = saved.begin().toggleDish(old).copy(writing = "写到一半")
+        val updated = saved.edit(draft).followPacks(PackLibrary(listOf(next), disabled = listOf(first)))
+        val offline = PackLibrary(disabled = listOf(next, first))
+        val restart = MenuCodec.decode(MenuCodec.encode(updated.followPacks(offline)))
+        val edit = restart.begin()
+        assertEquals("写到一半", edit.writing)
+        val loose = edit.looseDishes().single()
+        for (selected in listOf(restart.active!!, edit.toggleDish(loose).menu)) {
+            assertEquals(hand, selected.dishes.single { it.id == hand.id })
+            val copy = MenuArchive.read(send(selected, offline), emptyList()).menu
+            val missing = copy.availability(offline).missing
+            assertEquals(listOf("@lake/next"), missing.map { it.pack?.id })
+            assertEquals(2, missing.single().dishes.size)
+            val row = copy.dishes.first()
+            assertEquals(dish.copy(id = row.id, reference = row.reference), row)
+            assertEquals("本帮", row.reference!!.tags.single().name)
+            assertEquals("@lake/next", row.reference!!.appearance.getValue("preview.webp").id)
+        }
+    }
+
     @Test fun exportsOnlySelectedPhotosAndEffectiveSourcesAndDoesNotLoseThemAtTheNextOfflineHop() {
         val library = PackLibrary(listOf(
             pack("paint", dir + "textures/rice.png"), pack("tray", dir + "model.tray"),
@@ -148,6 +178,63 @@ class MenuV2Test {
         assertTrue(copy.availability(PackLibrary(listOf(other, ink))).ready)
         assertEquals(emptyList<String>(), offline.order.enabled)
         assertEquals(listOf("@lake/base"), offline.order.disabled)
+    }
+
+    @Test fun samePackageVersionAndTexturePathCanStillLookDifferent() {
+        val path = dir + "textures/rice.png"
+        val model = pack("base", dir + "food.json", dir + "model.tray")
+        val paint = pack("paint", path)
+        fun library(size: Long, crc: Long, title: String = "paint") = PackLibrary(listOf(
+            paint.copy(manifest = paint.manifest.copy(name = title), files = mapOf(path to (size to crc))), model))
+        val sent = send(MenuArchive.read(zip(v2), emptyList()).menu, library(25, 0xfedcba98))
+        val received = MenuArchive.read(sent, emptyList()).menu
+        val saved = MenuCodec.decode(MenuCodec.encode(FamilyLobby().save(received))).active!!
+        val forwarded = MenuArchive.read(send(saved, PackLibrary()), emptyList()).menu
+        for (copy in listOf(received, forwarded)) {
+            for (different in listOf(library(25, 0xfedcba99), library(26, 0xfedcba98))) {
+                val notice = copy.availability(different)
+                assertEquals(0, notice.missingCount)
+                assertEquals(1, notice.differentCount)
+                assertEquals("@lake/paint", notice.art.single().id)
+            }
+            assertTrue(copy.availability(library(25, 0xfedcba98, "只改包名")).ready)
+        }
+    }
+
+    @Test fun onlyEffectiveLetteringIsSharedAndOldHintsDoNotRequireZipMetadata() {
+        val base = pack("base", dir + "food.json")
+        val ink = pack("ink", dir + "lettering.png")
+        val library = PackLibrary(listOf(ink, base))
+        val original = MenuArchive.read(zip(withHints.replace("自家卤饭", "卤饭")), emptyList()).menu
+        assertTrue(original.availability(library).ready)
+        assertEquals(1, original.availability(PackLibrary(listOf(base))).differentCount)
+        val personal = MenuArchive.read(zip(v2), emptyList()).menu
+        val copy = MenuArchive.read(send(personal, library), emptyList()).menu
+        assertTrue(copy.dishes.first().reference!!.appearance.isEmpty())
+        assertTrue(copy.availability(library).ready)
+        val other = pack("other", dir + "food.json", dir + "lettering.png")
+        val stale = other.copy(foods = mapOf(rice to other.foods.getValue(rice).copy(name = "旧菜名")))
+        val lower = PackLibrary(listOf(base, stale))
+        val exported = MenuArchive.read(send(original, lower), emptyList()).menu
+        assertTrue(exported.dishes.first().reference!!.appearance.isEmpty())
+    }
+
+    @Test fun appearanceAcceptsOnlyCompleteZipMetadata() {
+        fun insert(size: Any? = 3, crc: Any? = "ffffffff", source: Boolean = false): String {
+            val data = JSONObject(withHints)
+            val ref = data.getJSONArray("references").getJSONObject(0)
+            val hint = if (source) ref.getJSONObject("source")
+                else ref.getJSONObject("appearance").getJSONObject("lettering.png")
+            hint.put("size", size).put("crc", crc)
+            return data.toString()
+        }
+        val received = MenuArchive.read(zip(insert()), emptyList()).menu
+        assertEquals(3L to 0xffffffffL, received.dishes.first().reference!!.appearance.getValue("lettering.png").entry)
+        val invalid = listOf(
+            insert(crc = null), insert(size = null), insert(0), insert(Int.MAX_VALUE), insert("3"),
+            insert(crc = "zzzzzzzz"), insert(crc = "0000000"), insert(crc = 12345678), insert(source = true),
+        )
+        for (bad in invalid) assertThrows(MenuFileError::class.java) { MenuArchive.read(zip(bad), emptyList()) }
     }
 
     @Test fun v2RejectsUnrelatedReferencesCorruptAttachmentsAndUnsafeMetadata() {
