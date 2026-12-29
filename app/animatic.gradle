@@ -50,7 +50,7 @@ def assembleTakes = tasks.register('prepareThreeTakes') {
     group = 'art'
     inputs.files(fileTree(cuts) { include 'take1.csv', 'mix.py', 'skyguest.py', 'morning.py', 'bamboo.py', 'titles.py' },
                  new File(repo,'tools/art/sound/mix.py'), new File(repo,'art/celestial/hand.png'))
-    inputs.files(fileTree(new File(repo,'art/audio')) { include 'air.wav', 'foley.wav', 'skyguest.wav' })
+    inputs.files(rootProject.files('art/audio/air.wav', 'art/audio/foley.wav', 'art/audio/skyguest.wav'))
     def font = providers.environmentVariable('SHIYUN_CALLIGRAPHY').getOrElse(
         System.getProperty('os.name').startsWith('Windows') ?
             new File(System.getenv('WINDIR'),'Fonts/simkai.ttf').absolutePath : 'simkai.ttf')
@@ -80,6 +80,19 @@ def assembleTakes = tasks.register('prepareThreeTakes') {
             environment 'TMP',temporaryDir.absolutePath
             environment 'TEMP',temporaryDir.absolutePath
             commandLine python,'-B',new File(cuts,'mix.py'),'--skyguest','--first-only','--switches','--out',folder
+        }
+    }
+}
+
+// 只在实际执行老镜头时检查归档；家庭构建和 Gradle 同步不要求原件在场。
+def archived = rootProject.files('art/audio/air.wav', 'art/audio/score.wav',
+    'art/audio/skyguest.wav', 'art/celestial/hand.png')
+tasks.matching { it.name in ['bakeSound', 'mixAnimatic', 'prepareThreeTakes'] }.configureEach {
+    doFirst { task ->
+        def missing = task.inputs.files.files.intersect(archived.files).findAll { !it.isFile() }
+        if (missing) {
+            throw new GradleException("历史审片缺少 ${missing*.name.join('、')}。请在仓库根目录运行 " +
+                'python tools/archive/originals.py restore <归档.zip>，详见 docs/archive-originals.md。')
         }
     }
 }

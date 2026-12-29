@@ -73,7 +73,8 @@ gradle.taskGraph.whenReady { graph ->
         homeTrack: variant.buildConfigFields.get()["HOME_TRACK"]?.value,
         storefrontConsumers: usesStorefront*.name,
         legacyAudio: graph.allTasks.findAll { it.name in ['bakeSound', 'mixAnimatic'] }.collectEntries {
-            [(it.name): it.inputs.files.asFileTree.files.findAll { it.name.endsWith('.wav') }*.name.sort()]
+            // 归档可以尚未还原。检查声明的文件，而不是磁盘上此刻恰好存在的子集。
+            [(it.name): it.inputs.files.files.findAll { it.name.endsWith('.wav') }*.name.sort()]
         },
         tasks: graph.allTasks.findAll { it.project == app }*.name,
         staging: graph.allTasks.findAll { it.path == ':app:buildBasePack' }.collectMany {

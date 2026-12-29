@@ -84,7 +84,7 @@ python -B tools/gust/dawn.py $video build/gust/dawn
 
 ## 本地重建
 
-使用 Python 3.13、NumPy、OpenCV、FFmpeg。灰模另需 Blender 5.3 和 OptiX。原画在 [art/gust](../../art/gust/)：`a.png` 至 `d.png` 依次是小雀催饭、自救失败、风满画屏、入室见晨光。`room.png` 是从第四张延展出的空桌底画，供推进时露出原构图以外的区域。无需联网或重新生图。`painted.py --root` 仍接受包含 `v25/keyframes/` 和 `v26.2/art/room.png` 的旧归档根。混音、渲染帧、模型、视频不进源码库。
+使用 Python 3.13、NumPy、OpenCV、FFmpeg。灰模另需 Blender 5.3 和 OptiX。旧版试镜先[还原带固定餐盘的 `d.png`](../../docs/archive-originals.md)，当前家庭版无需还原。原画在 [art/gust](../../art/gust/)：`a.png` 至 `d.png` 依次是小雀催饭、自救失败、风满画屏、入室见晨光。`room.png` 是从第四张延展出的空桌底画，供推进时露出原构图以外的区域。无需联网或重新生图。`painted.py --root` 仍接受包含 `v25/keyframes/` 和 `v26.2/art/room.png` 的旧归档根。混音、渲染帧、模型、视频不进源码库。
 
 在单独工作树根目录执行以下 PowerShell。用一个未占用的输出目录；只改画版时跳过 clay 相关命令与编码。
 

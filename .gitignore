@@ -29,6 +29,15 @@ __pycache__/
 /bake-stage.log
 /lane.log
 
+# 按需还原的历史制作原件，见 docs/archive-originals.md
+/art/gust/d.png
+/art/celestial/hand.png
+/art/audio/skyguest.wav
+/art/fold/04.png
+/art/audio/hand-fold.wav
+/art/audio/score.wav
+/art/audio/air.wav
+
 # 从 art/ 和 tools/art/ 生成的内容只能出现在 build/ 下
 *.apk
 *.aab

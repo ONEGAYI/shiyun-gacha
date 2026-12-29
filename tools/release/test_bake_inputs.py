@@ -50,6 +50,18 @@ gradle.taskGraph.whenReady {
 
 
 class BakeInputsTest(unittest.TestCase):
+    def test_legacy_mix_reports_how_to_restore_the_originals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'settings.gradle').touch()
+            (Path(tmp) / 'build.gradle').write_text(CHECK.split('gradle.taskGraph.whenReady')[0], encoding='utf-8')
+            result = subprocess.run(
+                [WRAPPER, '--offline', '--console=plain', '--continue',
+                 f'-PsourceDir={ROOT / "app"}', 'bakeSound', 'mixAnimatic'],
+                cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                encoding='utf-8', errors='replace')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertGreaterEqual(result.stdout.count('tools/archive/originals.py restore'), 2, result.stdout)
+
     def test_device_and_custom_font_are_gradle_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / 'settings.gradle').touch()

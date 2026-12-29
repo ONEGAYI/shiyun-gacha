@@ -70,6 +70,8 @@
 
 ## 独立审片 · 出笼跟镜 V19.2
 
+复建历史演出或旧版源码时，先按[历史原件归档说明](docs/archive-originals.md)还原所需输入。当前家庭版从源码构建、安装和离线抽取都不需要原件包。
+
 [同餐前后对照](http://127.0.0.1:47652/#0ad015759e4d516780d505680bf282f7) · [完整实录](http://127.0.0.1:47652/#1b73b3c056535d43b66e7acbe723fb2d) · [原版实录](http://127.0.0.1:47652/#6a800f887a695e14a23d4930f7bd5d5b)
 
 点「出笼」看首盘跟随笼屉一起推近。想逐帧看接缝，点对照片的「跟镜慢放」：左 V19.1，右 V19.2。第一盘跟随[早市摄影机](app/src/main/java/com/suian/shiyungacha/TableAct.kt)，[从竹篦上端起](app/src/feast/java/com/suian/shiyungacha/BasketLens.kt)后才交给入格轨迹。完整开席和整餐重抽共用这一拍。构建方式与下方 V19.1 相同，以下审片命令产出 V19.2。
@@ -142,7 +144,7 @@ V18.2 茶叶蛋沿用晨光配乐、镜头和节拍，茶叶蛋登场时，一�
 
 在独立的「食运 · 分镜 15」里看一颗流星怎样把湖心岛变成早餐桌。打开即播放，点画面暂停，拖进度条或按「上一帧」「下一帧」细看；「湖心」「偷看」直达两处关键动作。片尾点「重播」。这是固定茶叶蛋的放映器，能离线运行，可与家庭版并装，不读写家庭奖池。V15 留版对应 `5d291b0`。样片室中的 V16《去批注试样》使用这条分镜，去掉菜名下的批注和朱印，仍是流星开场。旧样片保持原样。
 
-在 V15 留版标签对应源码中，用下方相同的构建环境运行 `.\gradlew.bat :app:assembleAnimatic`，安装 `app/build/outputs/apk/animatic/app-animatic.apk`。摄影、声音、取帧和验收入口见[动态分镜拍点表](tools/animatic/README.md)。
+在 V15 留版标签对应源码中[还原原件](docs/archive-originals.md)后，用下方相同的构建环境运行 `.\gradlew.bat :app:assembleAnimatic`，安装 `app/build/outputs/apk/animatic/app-animatic.apk`。摄影、声音、取帧和验收入口见[动态分镜拍点表](tools/animatic/README.md)。
 
 三餐首页能拖到一半停住、反向拉回。竹笼、青花面碗、砂锅和桌边的物件是实时 3D 模型；沿窗经过木柱时，从同一条轨道看到相邻摊位。新增奖池不用制作转场；新增美术场景看[沿街换景约定](docs/adr/0001-street-rail.md)。
 
@@ -178,7 +180,7 @@ Windows 下在项目根目录双击 **build.cmd**，或在终端执行：
 | 想做什么 | 在根目录执行 |
 | --- | --- |
 | 生成共用的模型、纹理、动作和界面图 | `.\gradlew.bat :app:generateStageVisuals` |
-| 为原版单抽和独立审片生成完整舞台（含旧混音） | `.\gradlew.bat :app:generateStage` |
+| [还原原件](docs/archive-originals.md)后为原版单抽和独立审片生成完整舞台（含旧混音） | `.\gradlew.bat :app:generateStage` |
 | 生成随附的 21 道餐品和[资源清单](docs/base-pack.md#21-道迁移清单) | `.\gradlew.bat :app:prepareBasePack` |
 | 只生成早雀部件、动作谱、帘沿与分轨 | `.\gradlew.bat :app:prepareSparrow` |
 | 只生成午餐摄影表、场景与分轨 | `.\gradlew.bat :app:prepareLunch` |
@@ -188,7 +190,7 @@ Windows 下在项目根目录双击 **build.cmd**，或在终端执行：
 
 ## 改源文件，不要改生成物
 
-- **制作原件**：[场景和相机校准](art/scene/)、[街景原画](art/illustrations/)、[早雀原画](art/gust/)、[折夜原画](art/fold/)、[握筷原画](art/celestial/hand.png)、[摊位配方](art/market/stalls.json)与[配乐和拟音原件](art/audio/)。这些输入保留在 Git 中。
+- **制作原件**：[场景和相机校准](art/scene/)、[街景原画](art/illustrations/)、[早雀原画](art/gust/)、[折夜原画](art/fold/)、[摊位配方](art/market/stalls.json)与[配乐和拟音原件](art/audio/)。家庭版的必要输入保留在 Git 中。七份仅用于旧场景或审片的原件[单独归档](docs/archive-originals.md)。
 - **代码**：[Android](app/src/main/java/)、[着色器](app/src/main/materials/)、[美术生成器](tools/art/ART_DIRECTION.md)。[构建任务](app/art.gradle)分组跟踪输入，改菜名或 Kotlin 不重新烘焙竹笼。
 - **随附菜品**：在[目录原件](art/pack/catalog.json)改菜名、分类和标签。家庭版从 `app/build/packs/base.sypack` 取整包，菜单根据生效的模型和贴图重拍小图。独立开席审片仍读取原食器。
 - **家庭版资源**：家庭版只制作当下的三餐音轨和食器拟音，不需要原版的 `air.wav` 或 `score.wav`。`app/build/generated/storefront/` 只带三餐首页需要的模型、材质和插画。早雀 `sparrow-live/` 和折夜 `dinner-live/` 收原画部件、动作数据和镜头轨迹，由手机按时间绘制；午餐 `lunch-*/` 保留关键视图与投影网格。揭晓时的菜和食器从同一真实餐单取出。

@@ -19,7 +19,9 @@
 
 ## 从原片重做声音
 
-三条 V16.1 画面都是同一份 684 帧。晨光版把[原配乐](../../art/audio/score.wav)整句放慢；《云上来客》使用[新写的 11.4 秒配乐](../../art/audio/skyguest.wav)，不剪开、不变速。[新曲混音](skyguest.py)与[晨光版](morning.py)共用[四路环境及动作声](bamboo.py)和[放映表](take1.csv)。第 334 帧笼盖贴镜，木管在停顿中回应两次回抓；第 444 帧开场旋律回来，接住落碟和推盘。第 589 帧，低音与探头的笼盖同时出现。
+从源码重做旧场景前请先[还原原件包](../../docs/archive-originals.md)。以下路径均为还原后的相对路径。
+
+三条 V16.1 画面都是同一份 684 帧。晨光版把原配乐 `score.wav`整句放慢；《云上来客》使用新写的 11.4 秒配乐 `skyguest.wav`，不剪开、不变速。[新曲混音](skyguest.py)与[晨光版](morning.py)共用[四路环境及动作声](bamboo.py)和[放映表](take1.csv)。第 334 帧笼盖贴镜，木管在停顿中回应两次回抓；第 444 帧开场旋律回来，接住落碟和推盘。第 589 帧，低音与探头的笼盖同时出现。
 
 已有 V16.1 的任一版 MP4 时，只需 Python、NumPy、FFmpeg 和 ffprobe，无需安卓包或取帧。在独立工作树根目录执行，使用新的临时目录。以下从晨光版复用画面，完全丢弃它的音轨：
 
@@ -49,7 +51,7 @@ python -B tools/triptych/rescore.py $source "$work/guest.wav" "$work/V16.1-skygu
 ## 哪一拍改哪里
 
 - 表格链接的 CSV：左列为实际放映帧，中列为相机和特效使用的美术时间 `n`，最后一列为事件名。第一帧从天空 `n=22` 开始，不经过桌边。三条在 F270 触梁（4.50 秒）、F334 贴镜（约 5.57 秒）。修改表格后同步核对[样片室定位点](../screening/history.py)与[剪辑台](mix.py)。
-- [握筷原画](../../art/celestial/hand.png)是本次制作的透明原画，不是视频。手部用[实时透视形变](../../app/src/main/materials/celestial.glsl)驱动；筷子入云后，在[模拟镜头](../../app/src/main/materials/banquet.mat)中按[手势投影](../../app/src/main/java/com/suian/shiyungacha/Lacquer.kt)续接，使用[竹漆、遮挡和反光](../../app/src/main/materials/lacquer.glsl)。笼口的低汽按场景深度截断，不挡住前方的提梁。
+- [握筷原画 `hand.png`](../../docs/archive-originals.md)是本次制作的透明原画，不是视频。手部用[实时透视形变](../../app/src/main/materials/celestial.glsl)驱动；筷子入云后，在[模拟镜头](../../app/src/main/materials/banquet.mat)中按[手势投影](../../app/src/main/java/com/suian/shiyungacha/Lacquer.kt)续接，使用[竹漆、遮挡和反光](../../app/src/main/materials/lacquer.glsl)。笼口的低汽按场景深度截断，不挡住前方的提梁。
 - [挑盖、推盘与机位](../../app/src/main/java/com/suian/shiyungacha/TableAct.kt)和[盖底表演](../../app/src/main/java/com/suian/shiyungacha/LidAct.kt)都按绝对时刻采样。三只包子、青花碗、水蒸蛋和上面的酱香肉末由[程序网格](../../app/src/main/java/com/suian/shiyungacha/DishMesh.kt)和[表面材质](../../app/src/main/materials/special.mat)绘制。烟雾、蒸笼、街巷、茶叶蛋沿用已有三维场景。
 - 原版音乐、空气和木质拟音取自[声音母带目录](../../art/audio/)，另有一份 V16.1 专属配乐。两枚新菜名由[题字制版](titles.py)生成。工作声轨、题字印和运行时的握筷图均在 `app/build/generated/three/assets/triptych/`，不是制作输入。
 

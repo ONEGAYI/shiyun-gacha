@@ -21,7 +21,7 @@
 
 ## 从原件复建
 
-家庭版 [build.cmd](../../build.cmd) 通过 [Gradle 美术任务](../../app/art.gradle) 取画面，单独制备共用画面用 `.\gradlew.bat :app:generateStageVisuals`。复建原版舞台和旧混音用 `.\gradlew.bat :app:generateStage`。旧 V12 工作树、预渲染视频、逐帧 PNG、旧 GLB 和手工复制的 WebP 都不是 Android 构建输入。手机只读构建后的运行资源。
+家庭版 [build.cmd](../../build.cmd) 通过 [Gradle 美术任务](../../app/art.gradle) 取画面，单独制备共用画面用 `.\gradlew.bat :app:generateStageVisuals`。复建原版舞台和旧混音，先[还原历史原件](../../docs/archive-originals.md)，再用 `.\gradlew.bat :app:generateStage`。旧 V12 工作树、预渲染视频、逐帧 PNG、旧 GLB 和手工复制的 WebP 都不是 Android 构建输入。手机只读构建后的运行资源。
 
 | 修改对象 | 制作输入与入口 | 生成内容 |
 | --- | --- | --- |
@@ -30,7 +30,7 @@
 | 云体和近岸风卷 | [CPU 密度与光照](heaven/README.md) | `cloud.rgba`、`bankField.rgba` |
 | 午晚餐主角与三餐陪衬 | [程序建模、绘纹、施釉](porcelain/README.md) | 5 个内嵌纹理的 GLB |
 | 三餐远景、午晚餐揭晓和品牌题字 | [PNG 原件](../../art/illustrations/)与[裁切编码](illustrations/README.md) | 3 张舞台 WebP 和 2 张 Android drawable |
-| 原版单抽声音 | [三段原始录音](../../art/audio/)及[混音](sound/mix.py) | 48 kHz 双声道 `res/raw/plunge.ogg` |
+| 原版单抽声音 | [原版配乐、风声](../../docs/archive-originals.md)、[共用拟音](../../art/audio/foley.wav)及[混音](sound/mix.py) | 48 kHz 双声道 `res/raw/plunge.ogg` |
 | 摊位参数 | [stalls.json](../../art/market/stalls.json) | 随生成舞台原样复制，不参与网格烘焙 |
 
 每组有自己独立的 `SHIYUN_STAGE`、`SHIYUN_WORK` 和 `SHIYUN_RES` 目录。只在任务成功后汇总。手动试验时将这三个环境变量设在独立临时目录，避免碰到别组文件。提交时只提交原件和生成逻辑。Gradle 的 `compileStage` 另用与 Android Filament 同版本的 `matc` 编译材质。
