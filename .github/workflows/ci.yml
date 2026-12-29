@@ -101,11 +101,10 @@ jobs:
           tar -xJf blender.tar.xz --strip-components=1 -C blender
           ./blender/blender --version
           echo "$RUNNER_TEMP/blender" >> "$GITHUB_PATH"
-      - name: 发行工具、开发者套件与变体任务图
+      - name: 发行工具和开发者套件
         if: steps.scope.outputs.docs_only != 'true'
         run: |
           python -m unittest discover -s tools/release -p 'test_*.py' -v
-          python tools/test_family_build.py -v
       - name: 资源包格式与兼容性
         if: env.FULL_BUILD != 'true' && steps.scope.outputs.docs_only != 'true'
         run: python -m unittest discover -s tools/pack -p 'test_*.py' -v
@@ -124,6 +123,10 @@ jobs:
         run: |
           python -m unittest discover -s tools/pack -p 'test_*.py' -v
           ./gradlew --no-daemon --max-workers=2 -PshiyunDistribution=true :app:testProbeUnitTest
+      # 这里离线读取 AGP 任务图，两条路径都必须已运行过根项目 Gradle。
+      - name: 家庭版与独立审片的变体任务图
+        if: steps.scope.outputs.docs_only != 'true'
+        run: python tools/test_family_build.py -v
       - name: 全量烘焙三餐、Lint 和未签名安装包
         if: env.FULL_BUILD == 'true'
         run: |

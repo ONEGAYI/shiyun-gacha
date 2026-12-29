@@ -77,6 +77,17 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn(part, steps({"steps": [s for s in pipeline if s.get("if") in (
                 "env.FULL_BUILD == 'true'", "steps.scope.outputs.docs_only != 'true'")]}))
 
+    def test_offline_variant_checks_follow_plugin_resolution_on_both_routes(self):
+        pipeline = workflow("ci.yml")["jobs"]["build"]["steps"]
+        # test_family_build 在根项目用 --offline 读 AGP 图；空缓存时要先正常解析插件。
+        for first in ("-PshiyunCodeOnly", ":app:prepareBasePack"):
+            with self.subTest(first=first):
+                warmup = next(s for s in pipeline if first in s.get("run", ""))
+                self.assertNotIn("--offline", warmup["run"])
+                graph = next(s for s in pipeline if "tools/test_family_build.py" in s.get("run", ""))
+                self.assertEqual("steps.scope.outputs.docs_only != 'true'", graph["if"])
+                self.assertLess(pipeline.index(warmup), pipeline.index(graph))
+
     def test_cache_is_only_for_daily_dependencies(self):
         ci = workflow("ci.yml")
         pipeline = ci["jobs"]["build"]["steps"]
