@@ -7,14 +7,13 @@ import bpy
 from mathutils import Vector, Quaternion
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
+sys.path.insert(1,str(Path(__file__).resolve().parents[2]))
 import curtain
 from motion import camera, pose, FPS, COUNT, step
+from tools.art.render_device import cpu_requested, set_cpu
 
 
-def setup(width,samples):
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    s=bpy.context.scene
-    s.render.engine='CYCLES'
+def optix(s):
     pref=bpy.context.preferences.addons['cycles'].preferences
     pref.compute_device_type='OPTIX'
     pref.refresh_devices()
@@ -25,13 +24,23 @@ def setup(width,samples):
     if not any(d.use for d in pref.devices):
         raise RuntimeError("当前机器未检测到 OptiX 设备")
     s.cycles.device='GPU'
+    s.cycles.denoiser='OPTIX'
+
+
+def setup(width,samples):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    s=bpy.context.scene
+    s.render.engine='CYCLES'
+    if cpu_requested():
+        set_cpu(s)
+    else:
+        optix(s)
     s.cycles.samples=samples
     s.cycles.max_bounces=4
     s.cycles.diffuse_bounces=2
     s.cycles.glossy_bounces=2
     s.cycles.transparent_max_bounces=6
     s.cycles.use_denoising=True
-    s.cycles.denoiser='OPTIX'
     s.cycles.sample_clamp_indirect=3.0
     s.cycles.use_animated_seed=False
     s.render.use_persistent_data=True

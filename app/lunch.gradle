@@ -39,6 +39,8 @@ def water = bake('canal', pigment) { task ->
 }
 def room = bake('room', pigment) { task ->
     task.inputs.files(fileTree(river) { include 'film.py', 'tableau.py', 'teahouse.py', 'inkboat.py' })
+    task.inputs.file(rootProject.file('tools/art/render_device.py')).withPathSensitivity(PathSensitivity.RELATIVE)
+    task.inputs.property('renderDevice', providers.environmentVariable('SHIYUN_RENDER_DEVICE').getOrElse(''))
     task.inputs.property('blender', providers.environmentVariable('BLENDER').getOrElse('blender'))
     task.args task.temporaryDir
 }
