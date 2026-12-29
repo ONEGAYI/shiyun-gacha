@@ -103,6 +103,40 @@ class PersonalNameTest {
         assertEquals(setOf("浓香"), named.dishes.single().flavors)
     }
 
+    @Test fun anUnfinishedTagEditOnAV1ImportStillFollowsTheNameAfterRestocking() {
+        val zip = temp.newFile()
+        MenuArchive.write(zip.outputStream(), menu, LegacyFoods.menuZipV1) { error("没有照片") }
+        val old = MenuArchive.read(zip, emptyList()).menu
+        val lobby = FamilyLobby().save(old)
+        val opened = lobby.begin().writeDish(old.dishes.first())
+        val tagged = opened.writeDish(PickerAxis.FLAVOR.toggle(opened.inputDish(), "浓香"))
+        val paused = MenuCodec.decode(MenuCodec.encode(lobby.edit(tagged)))
+        val original = PackLibrary(listOf(pack("茶叶蛋")))
+        val resumed = MenuCodec.decode(MenuCodec.encode(paused.followPacks(original)))
+        val saved = resumed.save(resumed.begin().acceptDish()!!.menu)
+        val update = PackLibrary(listOf(pack("五香卤蛋")))
+        val after = saved.followPacks(update).active!!.dishes.first()
+        assertEquals("五香卤蛋", after.name)
+        assertEquals(setOf("浓香"), after.flavors)
+    }
+
+    @Test fun typedNameMatchingANewPackStaysPersonalUnlessTheDraftExplicitlyRestoresIt() {
+        val draft = EditBasket(menu, Combination()).writeDish(egg).copy(writing = "卤蛋")
+        val match = PackLibrary(listOf(pack("卤蛋")))
+        val update = PackLibrary(listOf(pack("五香卤蛋")))
+        val saved = FamilyLobby().save(menu).edit(draft).followPacks(match)
+        val reopened = MenuCodec.decode(MenuCodec.encode(saved)).followPacks(match).begin()
+        val typed = reopened.writeDish(PickerAxis.FLAVOR.toggle(reopened.inputDish(), "浓香"))
+        val restored = typed.writeDish(typed.inputDish().copy(name = "卤蛋", packName = "卤蛋"))
+        val mine = typed.followPacks(update)
+        assertEquals("五香卤蛋", mine.menu.dishes.first().name)
+        assertEquals("卤蛋", mine.writing)
+        assertEquals("卤蛋", mine.acceptDish()!!.menu.followPacks(update).dishes.first().name)
+        val follow = restored.followPacks(update).acceptDish()!!.menu.dishes.first()
+        assertEquals("五香卤蛋", follow.name)
+        assertEquals(setOf("浓香"), follow.flavors)
+    }
+
     @Test fun aPersonalTitleStaysOnTheOriginalTrayAndInHistoryAfterResumingWithAnotherPack() {
         val original = PackLibrary(listOf(pack("茶叶蛋", ink = "茶叶蛋")))
         val updated = PackLibrary(listOf(pack("五香卤蛋", ink = "五香卤蛋")))
