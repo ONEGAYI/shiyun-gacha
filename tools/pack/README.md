@@ -11,6 +11,8 @@
 
 其他平台把 `.\shiyun-pack.cmd` 换成 `python -B tools/pack/cli.py`。命令不下载工具、不需要 Android SDK，也不会烘焙舞台。`init` 只写空目录。重复制作时改原件，直接从第二行开始。输出放在源目录外；全部校验通过才替换旧成品。
 
+多道菜想指定浏览顺序，在源目录**外面**另存 UTF-8 文本，例如 `build/foods.txt`。按顺序每行写一个完整餐品 ID（如 `home:food/noodles`），把所有定义各列一次。在 `build` 命令末尾加 `--food-order build/foods.txt`。这只安排包内目录顺序，不影响抽取。随附的[食运家常 · 21 道](../../docs/base-pack.md)也用此命令打包。
+
 想让一道菜连盘上桌？用[官方碗盘模板与双材质 GLB 示例](MODEL.md)走一遍 `import → validate → build`。只有菜名或图片时可以直接跳过建模。
 
 想给现成的虾饺加「菜系 → 粤菜」？试试[早茶地图：独立标签包与餐品图鉴](LABELS.md)。不用复制菜品，也不会改变家人的菜单和搭配。

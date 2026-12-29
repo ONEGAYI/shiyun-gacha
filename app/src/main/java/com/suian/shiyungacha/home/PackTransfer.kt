@@ -47,14 +47,15 @@ internal class PackTransferState : ViewModel() {
         private set
 
     suspend fun load(store: PackStore) {
-        if (library != null) return
+        if (library != null && loadError == null) return
         loadError = null
         try {
             val loaded = withContext(Dispatchers.IO) { store.open() }
-            if (library == null) library = loaded
+            if (loaded === store.published) library = loaded
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            library = store.published
             loadError = e.packMessage("没能打开资源包，请检查存储空间后重试")
         }
     }
@@ -125,6 +126,15 @@ internal class PackTransferState : ViewModel() {
 
     suspend fun preview(store: PackStore, input: () -> InputStream?) {
         if (page != PackPage.Picking) return
+        previewArchive(store, input)
+    }
+
+    suspend fun previewBundled(store: PackStore) {
+        if (page != PackPage.ListPacks || dirty || loadError != null) return
+        previewArchive(store, store.bundled ?: return)
+    }
+
+    private suspend fun previewArchive(store: PackStore, input: () -> InputStream?) {
         read { stage ->
             val stream = input() ?: throw PackError("没有读到文件，请选择本机的 .sypack 文件")
             stream.use { stage(store.preview(it, compareUpdates = true)) }
@@ -195,6 +205,9 @@ internal fun rememberPackTransfer(
     val resolver = activity.applicationContext.contentResolver
     val state = remember(activity) { ViewModelProvider(activity)[PackTransferState::class.java] }
     LaunchedEffect(state, store) { state.load(store) }
+    LaunchedEffect(state.loadError) {
+        if (state.loadError != null) home.notice = HomeNotice("菜品库未完整载入，可在「设置 → 资源包」重新读取")
+    }
     val library = state.library
     LaunchedEffect(home, library, home.book.menus) {
         if (library != null) home.followPacks(library)
@@ -220,6 +233,7 @@ internal fun rememberPackTransfer(
         }
         PackPage.ListPacks -> PackManager(state, home, { state.dismiss(page) }, pick,
             reload = { state.viewModelScope.launch { state.load(store) } },
+            bundled = store.bundled?.let { { state.viewModelScope.launch { state.previewBundled(store) }; Unit } },
             apply = { state.viewModelScope.launch { state.applyChanges(store) } },
             previous = { id -> state.viewModelScope.launch { state.previewPrevious(store, id) } },
             adjust = { menu -> state.dismiss(page); adjust(menu) },

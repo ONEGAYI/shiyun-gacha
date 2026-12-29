@@ -39,13 +39,12 @@ internal val LocalPackLibrary = staticCompositionLocalOf { PackLibrary() }
 
 @Composable
 internal fun PantryEditor(
-    draft: EditBasket, catalog: List<Food>, menus: List<MealMenu>, selectedId: String?,
+    draft: EditBasket, menus: List<MealMenu>, selectedId: String?,
     saved: Boolean, adding: Boolean, actions: PickerActions, transfer: MenuTransfer,
 ) = key(draft.menu.id) {
     val menu = draft.menu
-    val images = rememberModelPreviews(catalog)
     val library = LocalPackLibrary.current
-    val stock = remember(menu, catalog, draft.fields, library) { menu.stock(catalog, draft.looseDishes(), library) }
+    val stock = remember(menu, draft.fields, library) { menu.stock(draft.looseDishes(), library) }
     val picked = remember(menu.dishes) { menu.dishes.mapTo(mutableSetOf()) { it.id } }
     var filters by remember { mutableStateOf(emptyMap<String, String>()) }
     var drawer by rememberSaveable { mutableStateOf<Drawer?>(null) }
@@ -61,7 +60,7 @@ internal fun PantryEditor(
     Column(Modifier.fillMaxSize().background(Pantry.jade).safeDrawingPadding().background(Pantry.paper)) {
         PantryRoof(menu, draft.hasInput, actions.back, { drawer = Drawer.MENUS }, hand)
         Box(Modifier.weight(1f)) {
-            PickerBrowse(stock, images, picked, menu.categories, filters, { filters = it },
+            PickerBrowse(stock, picked, menu.categories, filters, { filters = it },
                 { drawer = Drawer.CATEGORIES }) { dish ->
                 actions.change(draft.toggleDish(dish.rememberSource(library)))
             }
@@ -80,7 +79,7 @@ internal fun PantryEditor(
             }
             next != null
         }
-        Drawer.CHOSEN -> PantryChosen(menu, images, close,
+        Drawer.CHOSEN -> PantryChosen(menu, close,
             remove = { actions.change(draft.toggleDish(it)) },
             edit = {
                 if (draft.editingId != it.id) actions.change(draft.writeDish(it))

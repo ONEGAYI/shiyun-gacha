@@ -149,7 +149,7 @@ internal class MenuTransferState : ViewModel() {
 /** 选择器常驻首页，不依附可能已关闭的抽屉，也不从返回时正在编辑的菜单重新取值。 */
 @Composable
 internal fun rememberMenuTransfer(
-    catalog: List<Food>, packs: PackTransferState?, prepare: (MealMenu) -> MealMenu, commit: (MealMenu) -> Boolean,
+    packs: PackTransferState?, prepare: (MealMenu) -> MealMenu, commit: (MealMenu) -> Boolean,
 ): MenuTransfer {
     val activity = LocalActivity.current as ComponentActivity
     val context = activity.applicationContext
@@ -175,7 +175,7 @@ internal fun rememberMenuTransfer(
     val open = rememberLauncherForActivityResult(remember { OpenDocument() }) { result ->
         picked(result) { uri ->
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                state.preview(prepare) { MenuFiles.preview(context, uri, catalog) }
+                state.preview(prepare) { MenuFiles.preview(context, uri) }
             }
         }
     }

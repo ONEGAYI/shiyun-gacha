@@ -40,7 +40,7 @@ internal class FeastArt(private val context:Context, private val library:PackLib
     }
     private fun mark(key:String)=labels.getOrPut(key) {
         val face=DishCard.face(key)
-        val foodId=face?.foodId ?: LegacyFoods.foodId(key)
+        val foodId=face?.foodId
         if(library!=null && foodId!=null) {
             try {
                 library.lettering(foodId)?.let { data ->

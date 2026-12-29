@@ -24,7 +24,8 @@ class MenuArchiveTest {
     private val hand = MenuDish("handwritten", "糯米烧卖", groups = setOf("snack", "点心"),
         flavors = setOf("咸鲜"), methods = setOf("蒸制"), ingredients = setOf("米谷"), photo = card)
     private val chosen = empty.copy(dishes = listOf(
-        catalogDish(catalog.first(), groups),
+        MenuDish("shaomai", "糯米烧卖", "shaomai", setOf("主食", "点心"), setOf("咸鲜", "浓香"),
+            setOf("蒸制"), setOf("米谷", "面粉")),
         hand,
         hand.copy(id = "old-2-3", groups = setOf(UNGROUPED), photo = null),
     ))

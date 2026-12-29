@@ -8,7 +8,7 @@ python -B tools/pack/egg_patterns.py build/patterns
 .\shiyun-pack.cmd validate build/patterns/teahouse-mint.sypack --against build/tea.sypack
 ~~~
 
-[示例脚本](egg_patterns.py)用 NumPy 和 Pillow 生成两组可编辑的源目录和对应的包。第一组 `teahouse-*` 用于示例的「茶香卤蛋」；另一组 `shiyun-*` 用于 `shiyun:food/egg` 的「茶叶蛋」，需启用有同一 `egg-v1` 槽布局的模型。两组都不注册菜。只把目标组的包传到手机，不用传源目录。
+[示例脚本](egg_patterns.py)用 NumPy 和 Pillow 生成两组可编辑的源目录和对应的包。第一组 `teahouse-*` 用于示例的「茶香卤蛋」；另一组 `shiyun-*` 可以直接用于[食运家常的茶叶蛋](../../docs/base-pack.md#只替换正式茶叶蛋的蛋纹)（`shiyun:food/egg`），不必安装教学示例。两组都不注册菜。只把目标组的包传到手机，不用传源目录。
 
 ## 自己画一张
 

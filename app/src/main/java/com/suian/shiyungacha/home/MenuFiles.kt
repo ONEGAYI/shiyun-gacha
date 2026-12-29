@@ -24,11 +24,11 @@ internal object MenuFiles {
             }
         }
 
-    suspend fun preview(context: Context, uri: Uri, catalog: List<Food>): MenuParcel =
+    suspend fun preview(context: Context, uri: Uri): MenuParcel =
         withContext(Dispatchers.IO) {
             val document = MenuDocument(context.cacheDir, uri.scheme)
             document.read({ context.contentResolver.openInputStream(uri) }) { file ->
-                val parcel = MenuArchive.read(file, catalog)
+                val parcel = MenuArchive.read(file, emptyList())
                 for (bytes in parcel.photos.values) {
                     ensureActive()
                     DishPhoto.verify(bytes)

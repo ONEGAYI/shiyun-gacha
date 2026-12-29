@@ -89,7 +89,7 @@ internal fun PantryWriting(
             if (added.isNotEmpty()) Text(added, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 color = Pantry.jade, fontSize = 14.sp)
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                PickerImage(dish, null, Modifier.size(52.dp, 44.dp))
+                PickerImage(dish, Modifier.size(52.dp, 44.dp))
                 if (busy) Text("正在保存照片…", color = Pantry.hint, fontSize = 14.sp)
                 else {
                     PantryLink(if (dish.photo == null) "选照片" else "换照片", color = Pantry.jade) {

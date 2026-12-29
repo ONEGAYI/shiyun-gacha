@@ -148,7 +148,6 @@ private fun FamilyMarket(
     var width by remember { mutableIntStateOf(1) }
     val drag = rememberDraggableState { dx -> move(scroll.value.drag(-dx / width, last)) }
     // 文档选择器返回时编辑页可能已被系统重建，回调始终使用最新菜单。
-    val catalog = home.room?.catalog.orEmpty()
     val packs = home.room?.packs?.let { store ->
         rememberPackTransfer(home, store) { menu ->
             home.settings(home.book.choose(menu.id))
@@ -156,7 +155,7 @@ private fun FamilyMarket(
             home.measure()
         }
     }
-    val transfer = rememberMenuTransfer(catalog, packs, { home.path.previewImport(it) }) { menu ->
+    val transfer = rememberMenuTransfer(packs, { home.path.previewImport(it) }) { menu ->
         home.importMenu(menu).also { saved ->
             if (saved) move(MarketScroll(menu.meal.ordinal))
         }
@@ -192,7 +191,7 @@ private fun FamilyMarket(
                 { home.edit(create = true) }, home::deleteMenu, home::measure, home::save)
         }
         CompositionLocalProvider(LocalPackLibrary provides (packs?.library ?: LocalPackLibrary.current)) {
-            PantryEditor(edit, catalog, book.here, book.active?.id,
+            PantryEditor(edit, book.here, book.active?.id,
                 book.menus.any { it.id == edit.menu.id }, route.supplying, actions, transfer)
         }
     }

@@ -13,7 +13,6 @@ internal data class FeastMenu(
 
 internal object FamilyMeals {
     val catalog = LegacyFoods.menuV1
-    val pickerCatalog = LegacyFoods.menuZipV1
     private val groups=listOf(
         FoodGroup("主食",listOf("congee","hulatang","buns","shaomai","huajuan","scallion_pie","jianbing",
             "roujiamo","hot_noodles","wontons","rice_roll","sandwich","soy_cruller")),
