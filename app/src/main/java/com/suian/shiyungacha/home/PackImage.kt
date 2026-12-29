@@ -8,6 +8,12 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+/** 上桌着色器只读 RGB，菜单也按同一原色取样。题字和图片签则要交给 Canvas 合成。 */
+internal class PackBitmapDecoder<T>(private val read: (ByteArray, Int, Boolean) -> T?) {
+    fun model(data: ByteArray, edge: Int) = read(data, edge, false)
+    fun canvas(data: ByteArray, edge: Int) = read(data, edge, true)
+}
+
 /** 校验时不接受部分解码。展示时只读取已验证的私有附件，不访问下载文件。 */
 internal object PackImage {
     private const val MAX_EDGE = 2048
@@ -27,17 +33,22 @@ internal object PackImage {
         }.recycle()
     }
 
-    fun decode(data: ByteArray, edge: Int): Bitmap? {
+    private val decoder = PackBitmapDecoder(::read)
+    fun decode(data: ByteArray, edge: Int) = decoder.canvas(data, edge)
+    fun decodeModel(data: ByteArray, edge: Int) = decoder.model(data, edge)
+
+    private fun read(data: ByteArray, edge: Int, premultiplied: Boolean): Bitmap? {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(data, 0, data.size, opts)
         opts.inJustDecodeBounds = false
+        opts.inPremultiplied = premultiplied
         opts.inSampleSize = 1
         while (maxOf(opts.outWidth, opts.outHeight) > edge * opts.inSampleSize) opts.inSampleSize *= 2
         return BitmapFactory.decodeByteArray(data, 0, data.size, opts)
     }
 
     private fun texture(data: ByteArray): TrayPixels? {
-        val image = decode(data, 512) ?: return null
+        val image = decodeModel(data, 512) ?: return null
         return try {
             val pixels = IntArray(image.width * image.height)
             image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)

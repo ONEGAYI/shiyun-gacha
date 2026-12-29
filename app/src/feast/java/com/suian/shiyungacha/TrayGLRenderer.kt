@@ -90,7 +90,7 @@ internal class TrayGLRenderer(private val context: Context, private val library:
             val edge = if (mesh.slots.count { it.mapped } > 2) 512 else 1024
             val materials = mesh.slots.map { slot ->
                 val data = try { tray.texture(slot) } catch (_: IOException) { null }
-                val texture = data?.let { PackImage.decode(it, edge) }?.let { atlas(it) } ?: 0
+                val texture = data?.let { PackImage.decodeModel(it, edge) }?.let { atlas(it) } ?: 0
                 Paint(slot, texture)
             }
             upload(mesh, tray.bytes).copy(materials = materials)
