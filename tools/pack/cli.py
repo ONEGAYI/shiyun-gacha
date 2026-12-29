@@ -26,6 +26,12 @@ def main():
     parser = argparse.ArgumentParser(prog="shiyun-pack", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("init", help="在空目录创建两文件示例").add_argument("source", type=Path)
+    model = commands.add_parser("import", help="把静态 GLB 编译到资源包源目录")
+    model.add_argument("glb", type=Path)
+    model.add_argument("source", type=Path)
+    model.add_argument("food_id", help="餐品 ID，如 teahouse:food/egg")
+    model.add_argument("--mobile", action="append", default=[], help="随惯性轻移的材质槽，可重复")
+    model.add_argument("--layout", action="append", default=[], help="槽名=布局，可重复")
     commands.add_parser("validate", help="检查源目录或 .sypack").add_argument("source", type=Path)
     build = commands.add_parser("build", help="检查并打包")
     build.add_argument("source", type=Path)
@@ -34,13 +40,16 @@ def main():
     try:
         if args.command == "init":
             init(args.source)
-        if args.command == "build":
+        if args.command == "import":
+            from glb import import_glb
+            manifest = import_glb(args.glb, args.source, args.food_id, args.mobile, args.layout)
+        elif args.command == "build":
             manifest = sypack.build(args.source, args.output)
         else:
             manifest = sypack.validate(args.source)
         print(f"{manifest['id']} {manifest['version']} · {getattr(args, 'output', args.source)}")
     except (OSError, ValueError, zipfile.BadZipFile) as error:
-        print(f"{args.source}：{error}", file=sys.stderr)
+        print(f"{getattr(args, 'glb', args.source)}：{error}", file=sys.stderr)
         return 1
     return 0
 

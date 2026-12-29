@@ -18,6 +18,7 @@ internal data class ResourcePack(
     val manifest: PackManifest,
     private val files: Map<String, Pair<Long, Long>>, // 解压长度与 ZIP CRC，确认时不得换掉预览的签面
     val foods: Map<String, PackFood>,
+    val modelSlots: Map<String, List<TraySlot>> = emptyMap(),
 ) {
     val paths get() = files.keys
 
@@ -41,6 +42,7 @@ internal object PackArchive {
     private const val MANIFEST = "manifest.json"
     private val directory = Regex("assets/(?:$SEG/(?:food/(?:$SEG/(?:textures/)?)?)?)?")
     private val food = Regex("""assets/($SEG)/food/($SEG)/food\.json""")
+    private val model = Regex("""assets/$SEG/food/$SEG/model\.tray""")
     private val image = Regex("""assets/$SEG/food/$SEG/(?:preview\.webp|lettering\.png|textures/$SEG\.png)""")
     private const val BAD_ZIP = "ZIP 目录或数据损坏，请用打包工具重新生成 .sypack"
 
@@ -48,6 +50,7 @@ internal object PackArchive {
         directory.matches(path) -> 0
         path == MANIFEST || food.matches(path) -> 64
         path == "LICENSE" -> 256
+        model.matches(path) -> 9 * 1024
         path == "icon.png" || image.matches(path) -> 4096
         path == "menu.json" -> throw PackError("menu.json 是菜单文件，请从菜单管理导入")
         else -> throw PackError("不支持的路径，请检查目录层级和小写 ID")
@@ -113,6 +116,7 @@ internal object PackArchive {
             val remaining = entries(file)
             val files = remaining.filterValues { !it.isDirectory }.mapValues { it.value.size to it.value.crc }
             val foods = linkedMapOf<String, PackFood>()
+            val slots = linkedMapOf<String, List<TraySlot>>()
             var manifest: PackManifest? = null
             var total = 0L
             var jsonBytes = 0L
@@ -134,6 +138,20 @@ internal object PackArchive {
                     when {
                         entry.isDirectory -> continue
                         path == "LICENSE" -> data.decodeToString(throwOnInvalidSequence = true)
+                        path.endsWith(".tray") -> {
+                            val mesh = TrayGLMesh.read(data)
+                            mesh.verifyGeometry()
+                            if (mesh.textureOffset < data.size) {
+                                // 解码器可能读到最后一行像素就成功；另核对 PNG 签名与完整的空 IEND 块。
+                                val png = ByteBuffer.wrap(data)
+                                if (data.size - mesh.textureOffset < 20 ||
+                                    png.getLong(mesh.textureOffset) != 0x89504e470d0a1a0aUL.toLong() ||
+                                    png.getInt(data.size - 12) != 0 || png.getLong(data.size - 8) != 0x49454e44ae426082L)
+                                    throw PackError("内嵌 PNG 不完整，请重新导出")
+                                verifyImage("$path/atlas.png", data.copyOfRange(mesh.textureOffset, data.size))
+                            }
+                            slots[path] = mesh.slots
+                        }
                         path.endsWith(".json") -> {
                             jsonBytes += entry.size
                             if (jsonBytes > 4 * 1024 * 1024) throw PackError("JSON 合计超过 4 MiB，请拆分资源包")
@@ -150,12 +168,14 @@ internal object PackArchive {
                 }
             }
             require(remaining.isEmpty())
-            return ResourcePack(file, manifest!!, files, foods)
+            return ResourcePack(file, manifest!!, files, foods, slots)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             val reason = (e as? PackError)?.message ?: when {
                 path.endsWith(".json") -> "文件损坏或 JSON 有误，请检查 UTF-8、重复字段后重新打包"
+                path.endsWith(".tray") -> (if (e is IllegalArgumentException) e.message else null)
+                    ?.plus("，请重新编译模型") ?: "模型或内嵌图集损坏，请重新编译"
                 path.endsWith(".webp") || path.endsWith(".png") -> "图片损坏或格式不符，请重新导出"
                 else -> BAD_ZIP
             }
