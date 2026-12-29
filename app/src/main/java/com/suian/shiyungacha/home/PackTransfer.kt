@@ -43,6 +43,8 @@ internal class PackTransferState : ViewModel() {
         private set
     var notice by mutableStateOf<String?>(null)
         private set
+    var fromMenu = false
+        private set
 
     suspend fun load(store: PackStore) {
         if (library != null) return
@@ -57,8 +59,10 @@ internal class PackTransferState : ViewModel() {
         }
     }
 
-    fun show() {
-        if (page == null) page = PackPage.ListPacks
+    fun show(fromMenu: Boolean = false) {
+        if (page != null) return
+        this.fromMenu = fromMenu
+        page = PackPage.ListPacks
     }
 
     fun arrange(next: PackOrder) {
@@ -76,14 +80,15 @@ internal class PackTransferState : ViewModel() {
         try {
             library = withContext(Dispatchers.IO) { store.apply(base, next) }
             draft = null
-            notice = "更改已生效"
+            notice = if (fromMenu) null else "更改已生效"
             applyError = null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             applyError = e.packMessage("无法应用更改，请检查可用空间后重试")
         } finally {
-            page = PackPage.ListPacks
+            // 补包生效后回到原菜单预览；失败保留调整草稿和重试入口。
+            page = if (fromMenu && !dirty) null else PackPage.ListPacks
         }
     }
 
@@ -156,9 +161,12 @@ internal class PackTransferState : ViewModel() {
         if (page !== shown) return
         page = PackPage.Installing
         try {
-            library = withContext(Dispatchers.IO) { store.install(shown.review, position) }
+            val installed = withContext(Dispatchers.IO) { store.install(shown.review, position) }
+            library = installed
             loadError = null
-            page = if (shown.review.comparison != null) {
+            page = if (fromMenu && shown.review.pack.manifest.id in installed.order.enabled) {
+                null
+            } else if (shown.review.comparison != null) {
                 notice = (if (shown.review.rollback) "已回退 · " else "已替换 · ") + shown.review.pack.manifest.name
                 PackPage.ListPacks
             } else if (position == null || shown.review.pack.foods.isEmpty()) {

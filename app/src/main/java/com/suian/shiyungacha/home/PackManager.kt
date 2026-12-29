@@ -42,11 +42,13 @@ internal fun PackManager(
     val changes = remember(library, home.book.menus, home.book.archive) {
         if (library == null) emptyList() else home.book.categoryChanges(library)
     }
-    if (reviewing && !state.dirty) {
+    // 补包期间不能从菜单预览跳去调整另一套菜单的搭配。
+    val canReview = !state.fromMenu && !state.dirty
+    if (reviewing && canReview) {
         PackCategorySheet(home, changes, adjust) { reviewing = false }
         return
     }
-    val review: (() -> Unit)? = if (changes.isEmpty() || state.dirty) null else { { reviewing = true } }
+    val review: (() -> Unit)? = if (changes.isEmpty() || !canReview) null else { { reviewing = true } }
     val pack = library?.installed?.get(selected)
     if (pack != null && order != null) {
         val view = remember(library, order) { if (state.dirty) library.arranged(order) else library }
