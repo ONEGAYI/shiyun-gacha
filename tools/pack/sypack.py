@@ -202,7 +202,8 @@ def inspect(entries, models=None):
 
 def files(root):
     for base, dirs, names in os.walk(root, onerror=fail):
-        for name in sorted(dirs + names):
+        dirs.sort()  # os.walk 下一层也须按固定顺序进入，不能只对检查用的列表排序。
+        for name in dirs + names:
             path = Path(base) / name
             require(not path.is_symlink() and not path.is_junction(), f"{path}：不能使用链接")
         for name in sorted(names):
@@ -296,9 +297,13 @@ def build(root: Path, output: Path, *, food_order=None):
     with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as tmp:
         temp = Path(tmp.name)
     try:
-        with zipfile.ZipFile(temp, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        with zipfile.ZipFile(temp, "w") as archive:
             for name, _, read in content:
-                archive.writestr(name, read())
+                # ZIP 的最早可表示日期，避免打包时间和宿主操作系统改变交付物。
+                entry = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+                entry.create_system = 3
+                entry.external_attr = 0o100644 << 16
+                archive.writestr(entry, read(), compress_type=zipfile.ZIP_DEFLATED)
         manifest = validate(temp)
         temp.replace(output)
         return manifest
