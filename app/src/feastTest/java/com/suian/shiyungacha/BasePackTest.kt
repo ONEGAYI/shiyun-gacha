@@ -5,7 +5,6 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import javax.imageio.ImageIO
 import org.junit.Assert.*
 import org.junit.Assume.assumeNotNull
 import org.junit.Rule
@@ -124,8 +123,15 @@ class BasePackTest {
         val expected = LegacyFoods.menuZipV1.associate { LegacyFoods.foodId(it.key)!! to it.title }
         assertEquals(expected, original.foods.mapValues { it.value.name })
         fun decode(bytes: ByteArray): TrayPixels {
-            val image = ImageIO.read(bytes.inputStream())
-            return TrayPixels(image.width, image.height, image.getRGB(0, 0, image.width, image.height, null, 0, image.width))
+            // Android 只编译 SDK 类；运行这项离线实包测试的桌面 JDK 才提供 PNG 解码器。
+            val read = Class.forName("javax.imageio.ImageIO").getMethod("read", java.io.InputStream::class.java)
+            val image = read.invoke(null, bytes.inputStream())!!
+            val type = image.javaClass
+            val width = type.getMethod("getWidth").invoke(image) as Int
+            val height = type.getMethod("getHeight").invoke(image) as Int
+            val int = Int::class.java
+            val rgb = type.getMethod("getRGB", int, int, int, int, IntArray::class.java, int, int)
+            return TrayPixels(width, height, rgb.invoke(image, 0, 0, width, height, null, 0, width) as IntArray)
         }
         for (id in expected.keys) {
             val food = original.foods.getValue(id)
