@@ -1,6 +1,5 @@
 package com.suian.shiyungacha
 
-import android.annotation.TargetApi
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -12,6 +11,7 @@ import android.graphics.RectF
 import android.graphics.RenderNode
 import android.graphics.Shader
 import android.os.Build
+import androidx.annotation.RequiresApi
 import kotlin.math.ceil
 import kotlin.math.hypot
 
@@ -86,7 +86,7 @@ private class PaperScene(source: PaperAssets) {
 
     // 在绘制线程录制原始命令，不拍成位图。父画布仍以窗口的实际倍率栅格化，
     // 同一拍重绘也照常提交，盘、影和入格动效继续独立取样。
-    @TargetApi(29)
+    @RequiresApi(29)
     private inner class Display {
         private val node = RenderNode("PaperStage")
         private val replay = PaperReplay()
