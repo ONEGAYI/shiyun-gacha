@@ -41,6 +41,7 @@ internal fun PickerBrowse(
     var grid by rememberSaveable { mutableStateOf(false) }
     val shelf = remember(stock, axis, filters) { PickerShelf(stock, axis, filters) }
     val names = remember(categories) { PickerAxis.GROUP.options(categories) }
+    val library = LocalPackLibrary.current
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().selectableGroup()) {
             PickerAxis.entries.forEach { item ->
@@ -140,10 +141,14 @@ internal fun PickerBrowse(
                                 listOfNotNull(names[PickerAxis.GROUP.values(dish).first()],
                                     (filters[axis] ?: axis.values(dish).first()).takeUnless { it == UNTAGGED })
                             }
-                            val caption = info.joinToString(" · ").ifEmpty {
+                            val source = library.source(dish.foodId)?.manifest
+                            val caption = if (source != null) source.name + " · " + source.id
+                            else info.joinToString(" · ").ifEmpty {
                                 if (dish.isHandwritten) "手写菜名" else "菜品库"
                             }
-                            PickerItem(dish, caption, images[dish.model], dish.id in picked, grid) { toggle(dish) }
+                            PickerItem(dish, caption, images[dish.model], dish.id in picked, grid, source != null) {
+                                toggle(dish)
+                            }
                         }
                     }
                 }
@@ -174,7 +179,8 @@ private fun PickerLabel(label: String, count: Int, selected: Boolean, enabled: B
 
 @Composable
 private fun PickerItem(
-    dish: MenuDish, caption: String, preview: ImageBitmap?, checked: Boolean, grid: Boolean, toggle: () -> Unit,
+    dish: MenuDish, caption: String, preview: ImageBitmap?, checked: Boolean, grid: Boolean,
+    fromPack: Boolean, toggle: () -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
     val style = if (grid) Modifier.clip(shape).background(if (checked) Pantry.wash else Pantry.soft)
@@ -188,6 +194,8 @@ private fun PickerItem(
             Column(Modifier.fillMaxWidth().padding(top = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 PickerImage(dish, preview, Modifier.fillMaxWidth().height(74.dp))
                 Text(dish.name, color = Pantry.ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                    textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (fromPack) Text(caption, color = Pantry.hint, fontSize = 13.sp,
                     textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Box(Modifier.align(Alignment.TopEnd)) { PickerCheck(checked) }
@@ -221,10 +229,15 @@ private fun PickerCheck(checked: Boolean) {
 internal fun PickerImage(dish: MenuDish, preview: ImageBitmap?, modifier: Modifier) {
     val context = LocalContext.current.applicationContext
     val photo = dish.photo
+    val library = LocalPackLibrary.current
     if (preview != null) Image(preview, null, modifier)
-    else key(photo) {
-        val image = if (photo == null) null else produceState<ImageBitmap?>(null, photo) {
-            value = withContext(Dispatchers.IO) { DishPhoto.read(context, photo)?.asImageBitmap() }
+    else key(library, photo, dish.foodId) {
+        val image = if (photo == null && library.source(dish.foodId) == null) null else produceState<ImageBitmap?>(null) {
+            value = withContext(Dispatchers.IO) {
+                val bitmap = if (dish.foodId != null) PackImage.preview(library, dish.foodId, 240)
+                    else DishPhoto.read(context, photo)
+                bitmap?.asImageBitmap()
+            }
         }.value
         if (image != null) Image(image, null, modifier.clip(RoundedCornerShape(9.dp)), contentScale = ContentScale.Crop)
         else Box(modifier, contentAlignment = Alignment.Center) {

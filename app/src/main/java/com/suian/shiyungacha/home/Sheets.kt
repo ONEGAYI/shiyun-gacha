@@ -172,12 +172,22 @@ private fun Choices(titles: List<String>, selected: Int, pick: (Int) -> Unit) {
 }
 
 @Composable
-internal fun SettingsSheet(home: HomeControl, report: () -> Unit) {
+internal fun SettingsSheet(home: HomeControl, packs: PackTransferState?, report: () -> Unit) {
     val book = home.book
     val rules = book.rules
     val close = { home.show(null) }
     fun change(next: TableRules) = home.settings(book.copy(rules = next))
     Sheet("设置", close, { FlatAction("完成", close) }) {
+        if (packs != null) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).clickable(role = Role.Button) {
+                close()
+                packs.show()
+            }, verticalAlignment = Alignment.CenterVertically) {
+                Text("资源包", Modifier.weight(1f), style = ink(18, Ochre))
+                Text("查看与导入", style = ink(16, Vermilion))
+            }
+            Divider()
+        }
         Section("同一餐可以重复吗")
         val labels = listOf("不够时先问我", "不够才补", "自由重复", "绝不重复")
         Column(Modifier.selectableGroup()) {

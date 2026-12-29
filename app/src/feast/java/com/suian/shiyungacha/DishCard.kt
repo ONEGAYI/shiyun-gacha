@@ -7,6 +7,7 @@ import java.nio.charset.CharacterCodingException
 internal object DishCard {
     private const val PREFIX = "card_"
     private const val SNAPSHOT = "card2_"
+    private const val LIBRARY = "card3_"
 
     fun key(title: String): String = PREFIX + title.encodeToByteArray().toHexString()
 
@@ -16,7 +17,15 @@ internal object DishCard {
             it.encodeToByteArray().toHexString()
         }
 
-    data class Face(val title: String, val id: String? = null, val photo: String? = null)
+    // 包内签面只靠餐品引用解析，不把私有路径当用户照片写进快照。
+    fun key(seat: OrderSeat): String {
+        val foodId = seat.foodId ?: return key(seat.dishId, seat.name, seat.photo)
+        return listOf(seat.dishId, seat.name, foodId).joinToString("_", prefix = LIBRARY) {
+            it.encodeToByteArray().toHexString()
+        }
+    }
+
+    data class Face(val title: String, val id: String? = null, val photo: String? = null, val foodId: String? = null)
 
     fun title(key: String) = face(key)?.title
     fun id(key: String) = face(key)?.id
@@ -24,11 +33,15 @@ internal object DishCard {
 
     fun face(key: String): Face? {
         if (key.startsWith(PREFIX)) return read(key.substring(PREFIX.length))?.let { Face(it) }
-        if (!key.startsWith(SNAPSHOT)) return null
+        val fromPack = key.startsWith(LIBRARY)
+        if (!fromPack && !key.startsWith(SNAPSHOT)) return null
         val fields = key.substring(SNAPSHOT.length).split('_')
         if (fields.size != 3) return null
+        val title = read(fields[1]) ?: return null
+        val id = read(fields[0]) ?: return null
+        if (fromPack) return Face(title, id, foodId = read(fields[2]) ?: return null)
         val photo = if (fields[2].isEmpty()) null else read(fields[2]) ?: return null
-        return Face(read(fields[1]) ?: return null, read(fields[0]) ?: return null, photo)
+        return Face(title, id, photo)
     }
 
     private fun read(hex: String): String? {

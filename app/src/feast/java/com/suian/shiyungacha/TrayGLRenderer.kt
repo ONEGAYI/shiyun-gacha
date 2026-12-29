@@ -28,6 +28,14 @@ internal class TrayGLRenderer(private val context: Context) {
     private val dishPose = Transform(dish)
     private val shadowPose = Transform(shadow)
     private val cache = HashMap<String, Model>()
+    // 一个窗口只取一次库视图；普通模型和手写签不触发读包。
+    private val library by lazy(LazyThreadSafetyMode.NONE) {
+        try {
+            (context.applicationContext as? DiningRoom)?.packs?.open()
+        } catch (_: java.io.IOException) {
+            null
+        }
+    }
     // 同一窗口内的折签共用瓷碟、签架、落影。只在第一道无模型菜品预热时创建。
     private val card by lazy(LazyThreadSafetyMode.NONE) { upload(DishCardMesh.build()) }
 
@@ -75,7 +83,8 @@ internal class TrayGLRenderer(private val context: Context) {
         if (loaded(key)) return
         val face = DishCard.face(key)
         val model = if (face != null) {
-            val photo = DishPhoto.read(context, face.photo)
+            val photo = if (face.foodId != null) PackImage.preview(library, face.foodId, 512)
+                else DishPhoto.read(context, face.photo)
             try {
                 card.copy(atlas = atlas(DishCardFace.draw(face.title, photo)))
             } finally {
