@@ -56,16 +56,19 @@ internal fun PantryEditor(
         if (!menu.name.hasVisibleName() || (duplicate && old?.name != menu.name)) drawer = Drawer.RENAME
         else actions.save(draw)
     }
+    // 键盘弹出时把空间留给搜索结果，收起后恢复菜单管理与保存操作。
+    @OptIn(ExperimentalLayoutApi::class)
+    val typing = drawer == null && WindowInsets.isImeVisible
     // 透明状态栏和三键导航都使用白图标，纸色只铺在安全区内。
-    Column(Modifier.fillMaxSize().background(Pantry.jade).safeDrawingPadding().background(Pantry.paper)) {
-        PantryRoof(menu, draft.hasInput, actions.back, { drawer = Drawer.MENUS }, hand)
+    Column(Modifier.fillMaxSize().background(Pantry.jade).safeDrawingPadding().imePadding().background(Pantry.paper)) {
+        if (!typing) PantryRoof(menu, draft.hasInput, actions.back, { drawer = Drawer.MENUS }, hand)
         Box(Modifier.weight(1f)) {
-            PickerBrowse(stock, picked, menu.categories, filters, { filters = it },
+            PickerBrowse(stock, picked, menu.categories, filters, { filters = it }, typing,
                 { drawer = Drawer.CATEGORIES }) { dish ->
                 actions.change(draft.toggleDish(dish.rememberSource(library)))
             }
         }
-        PantryFoot(picked.size, draft.plan.counts.values.sum().coerceAtLeast(1), adding,
+        if (!typing) PantryFoot(picked.size, draft.plan.counts.values.sum().coerceAtLeast(1), adding,
             { drawer = Drawer.CHOSEN }, actions.plan, save)
     }
     when (drawer) {

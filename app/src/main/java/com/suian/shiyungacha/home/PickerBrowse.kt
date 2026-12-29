@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -25,7 +26,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -61,15 +62,20 @@ internal fun PackLibrary.pickerCaption(
 internal fun PickerBrowse(
     stock: List<MenuDish>, picked: Set<String>,
     categories: List<MenuCategory>, requested: Map<String, String>, filter: (Map<String, String>) -> Unit,
-    manage: () -> Unit, toggle: (MenuDish) -> Unit,
+    typing: Boolean, manage: () -> Unit, toggle: (MenuDish) -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
     val prefs = remember(context) { context.getSharedPreferences("kitchen", Context.MODE_PRIVATE) }
     var layout by remember(prefs) { mutableStateOf(PickerLayout.decode(prefs.getString(COLUMN_PREF, null))) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var grid by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val focus = LocalFocusManager.current
+    val finishInput = { focus.clearFocus() }
     val library = LocalPackLibrary.current
-    val columns = remember(stock, categories, library, layout) { PickerColumns(stock, categories, library.labels, layout) }
+    val columns = remember(stock, categories, library, layout) {
+        PickerColumns(stock, categories, library.labels, layout, library.foods)
+    }
     val tab = columns.active(selected)
     val axis = tab.id
     val group = axis == PickerAxis.GROUP.id
@@ -78,7 +84,7 @@ internal fun PickerBrowse(
         if (requested != filters) filter(filters)
         selected = axis
     }
-    val shelf = remember(columns, axis, filters) { columns.shelf(axis, filters) }
+    val shelf = remember(columns, axis, filters, query) { columns.shelf(axis, filters, query) }
     val choices = remember(columns, axis) {
         val used = stock.flatMapTo(mutableSetOf()) { tab.values(it) }
         tab.choices.filterKeys { group || it in used }.toList()
@@ -91,10 +97,22 @@ internal fun PickerBrowse(
         }
     }
     Column(Modifier.fillMaxSize()) {
-        ColumnTabs(columns, axis, filters.keys, { selected = it }) { next ->
+        ColumnTabs(columns, axis, filters.keys, { if (typing) finishInput(); selected = it }) { next ->
             prefs.edit { putString(COLUMN_PREF, next.encode()) }
             layout = next
             selected = null
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 3.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            PickerSearch(query, { query = it }, finishInput, Modifier.weight(1f))
+            Text("${shelf.shown.size} 道", Modifier.padding(horizontal = 8.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+                color = Pantry.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            if (typing) PantryLink("完成", color = Pantry.jade, action = finishInput)
+            else {
+                if (group) PantryLink("管理分类", color = Pantry.jade, action = manage)
+                PickerGridToggle(grid) { grid = !grid }
+            }
         }
         PantryRule()
         if (filters.isNotEmpty()) {
@@ -123,7 +141,10 @@ internal fun PickerBrowse(
             key(axis) {
                 LazyColumn(Modifier.fillMaxWidth(.25f).fillMaxHeight().background(Pantry.soft)
                     .selectableGroup(), contentPadding = PaddingValues(vertical = 5.dp)) {
-                    fun apply(tag: String?) = filter(if (tag == null) filters - axis else filters + (axis to tag))
+                    fun apply(tag: String?) {
+                        if (typing) finishInput()
+                        filter(if (tag == null) filters - axis else filters + (axis to tag))
+                    }
                     item { PickerLabel("全部", shelf.count(null), axis !in filters, true) { apply(null) } }
                     items(choices.size, key = { choices[it].first }) { index ->
                         val (tag, text) = choices[index]
@@ -133,51 +154,58 @@ internal fun PickerBrowse(
                 }
             }
             Column(Modifier.weight(1f)) {
-                Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    BoxWithConstraints(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
-                        val heading = if (filters.isEmpty()) "全部菜品" else "筛选结果"
-                        val title = if (maxWidth >= 116.dp * LocalDensity.current.fontScale) "$heading  " else ""
-                        Text("$title${shelf.shown.size} 道", color = Pantry.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    }
-                    if (group) PantryLink("管理分类", color = Pantry.jade, action = manage)
-                    Box(Modifier.size(48.dp).clickable(role = Role.Button) { grid = !grid }
-                        .semantics { contentDescription = if (grid) "切换单列" else "切换双列" },
-                        contentAlignment = Alignment.Center) {
-                        Canvas(Modifier.size(18.dp)) {
-                            val w = size.width / 20
-                            if (grid) repeat(3) { i ->
-                                drawCircle(Pantry.hint, w * 1.3f, Offset(w * 2, w * (3 + i * 7)))
-                                drawLine(Pantry.hint, Offset(w * 6, w * (3 + i * 7)),
-                                    Offset(w * 19, w * (3 + i * 7)), w * 1.8f, StrokeCap.Round)
-                            } else repeat(4) { i ->
-                                drawRect(Pantry.hint, Offset(w * (1 + i % 2 * 11), w * (1 + i / 2 * 11)),
-                                    Size(7 * w, 7 * w), style = Stroke(w * 1.8f))
-                            }
-                        }
-                    }
-                }
                 if (shelf.shown.isEmpty()) {
                     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (filters.isEmpty()) "点手写，添第一道菜" else "没有符合条件的菜",
-                            color = Pantry.hint, fontSize = 15.sp)
-                        if (filters.isNotEmpty()) PantryLink("清除筛选") { filter(emptyMap()) }
+                        val message = when {
+                            query.isNotBlank() -> "没搜到符合条件的菜"
+                            filters.isNotEmpty() -> "没有符合条件的菜"
+                            else -> "点手写，添第一道菜"
+                        }
+                        Text(message, color = Pantry.hint, fontSize = 15.sp)
+                        if (query.isNotBlank()) PantryLink("清除搜索") { query = ""; finishInput() }
+                        else if (filters.isNotEmpty()) PantryLink("清除筛选") { filter(emptyMap()) }
                     }
                 } else key(axis, filters, grid) {
-                    LazyVerticalGrid(GridCells.Fixed(if (grid) 2 else 1), Modifier.fillMaxSize(),
+                    val scroll = rememberLazyGridState()
+                    LaunchedEffect(query) { scroll.scrollToItem(0) }
+                    LazyVerticalGrid(GridCells.Fixed(if (grid) 2 else 1), Modifier.fillMaxSize(), state = scroll,
                         contentPadding = PaddingValues(start = 9.dp, end = 9.dp, bottom = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(9.dp),
                         verticalArrangement = Arrangement.spacedBy(if (grid) 9.dp else 0.dp)) {
                         items(shelf.shown, key = { it.id }) { dish ->
                             val sameName = occurrences.getValue(dish.name) > 1
                             val caption = library.pickerCaption(dish, sameName, columns, tab, filters)
-                            val inspect = if (dish.foodId == null) null else ({ inspecting = dish.id })
+                            val inspect = if (dish.foodId == null) null else ({
+                                if (typing) finishInput()
+                                inspecting = dish.id
+                            })
                             PickerItem(dish, caption, dish.id in picked, grid, inspect) {
+                                if (typing) finishInput()
                                 toggle(dish)
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickerGridToggle(grid: Boolean, change: () -> Unit) {
+    Box(Modifier.size(48.dp).clickable(role = Role.Button, onClick = change)
+        .semantics { contentDescription = if (grid) "切换单列" else "切换双列" },
+        contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(18.dp)) {
+            val w = size.width / 20
+            if (grid) repeat(3) { i ->
+                drawCircle(Pantry.hint, w * 1.3f, Offset(w * 2, w * (3 + i * 7)))
+                drawLine(Pantry.hint, Offset(w * 6, w * (3 + i * 7)),
+                    Offset(w * 19, w * (3 + i * 7)), w * 1.8f, StrokeCap.Round)
+            } else repeat(4) { i ->
+                drawRect(Pantry.hint, Offset(w * (1 + i % 2 * 11), w * (1 + i / 2 * 11)),
+                    Size(7 * w, 7 * w), style = Stroke(w * 1.8f))
             }
         }
     }
