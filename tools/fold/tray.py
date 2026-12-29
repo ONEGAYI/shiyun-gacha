@@ -103,9 +103,10 @@ def mesh_part(obj):
     v = tray_mesh._rows(p, np.clip(color, 0., 1.), rough, moves)
     v[:, 3:6] = normals @ axes[:, :3].T
     if obj.name == '粒粒':
-        # 白饭的乳色反光；浸到红酱的米粒保留原来的糖色。
-        milk = np.clip((v[:, 8]-.15)*2, 0., 1.)
-        v[:, 6:9] += .55 * milk[:, None] * ([1., .98, .96] - v[:, 6:9])
+        # 米粒间的乳色散射削弱硬边，不冲淡浸在酱汁里的糖色。
+        milk = np.clip((v[:, 8]-.21)*1.7, 0., 1.)
+        v[:, 4] += .52*milk
+        v[:, 3:6] /= np.linalg.norm(v[:, 3:6], axis=1, keepdims=True)
     elif obj.name.startswith(('葱圈', '菜心', 'Kitchen.酱汁')):
         v[:, 6:9] = np.minimum(1., v[:, 6:9] * 1.25)
     if obj.name.startswith('红烧五花'):
@@ -128,7 +129,7 @@ def export(folder):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     objects, bowl, cuts = solids()
     png = atlas(bowl, cuts)
-    # 原版仅米粒就有二十万面。保留足圈、双弦口沿和葱圈的原始剖面。
+    # 保留足圈、双弦口沿和葱圈的原始剖面；饭团和表层米粒按各自预算建模。
     limits = {'粒粒': 30000, '菜心': 6600, 'Kitchen.米山': 1050, 'Kitchen.酱汁': 2600}
     for obj in objects:
         limit = 1800 if obj.name.startswith('红烧五花') else limits.get(obj.name)
@@ -148,7 +149,7 @@ def export(folder):
         raise ValueError(f'超出手机食器预算：{len(v)} 点、{len(f)} 面')
     tray_mesh.bake(v, f)
     # 密集白米间有强漫反射，单次近场遮挡会把白饭压成灰；酱汁和菜保留接触影。
-    bounce = {'粒粒': .85, 'Kitchen.酱汁': .55, '菜心': .35}
+    bounce = {'粒粒': .85, 'Kitchen.米山': .83, 'Kitchen.酱汁': .55, '菜心': .35}
     fill = [bounce.get(o.name, .4 if o in cuts else 0.) for o in objects]
     v[:, 10] += (1.-v[:, 10]) * np.repeat(fill, [len(part) for part in vertices])
     data = tray_mesh.pack(v, f, png)

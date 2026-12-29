@@ -38,9 +38,13 @@ def build(tag: str, output: Path, offline: bool) -> None:
         subprocess.run(argv, cwd=dist.ROOT, env=env, check=True)
 
     run(*python, "-m", "unittest", "discover", "-s", "tools/release", "-p", "test_*.py", "-v")
-    for test in ("test_compact.py", "test_mobile_trays.py", "test_tray_quality.py"):
+    for test in ("test_compact.py", "test_*_real.py", "test_mobile_trays.py", "test_tray_quality.py"):
         run(*python, "-m", "unittest", "discover", "-s", "tools/breakfast", "-p", test, "-v")
     run(*gradle, ":app:prepareBasePack")
+    # 复用本次手机包的成品；只检查米粒与饭面的贴合，不再导出或烘焙。
+    run(env.get("BLENDER", "blender"), "-b", "--factory-startup", "--disable-autoexec", "-noaudio",
+        "-t", "2", "--python-exit-code", "1", "-P", "tools/fold/test_rice_real.py",
+        "--", "app/build/generated/dinner-bowl/assets/feast/mesh")
     # egg_patterns.py 只收空目录。预演和正式发布各自生成测试用的蛋纹，不动旧文件。
     with TemporaryDirectory(prefix="shiyun-patterns-") as patterns:
         run(*python, "tools/pack/egg_patterns.py", patterns)

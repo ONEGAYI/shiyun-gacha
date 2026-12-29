@@ -134,16 +134,46 @@ def rice(parent, bases):
     def bed(r):
         return 4.82 - .00615*r*r
 
-    hill = [(0,2.97),(7.3,2.97),(8.17,3.62),(8.56,4.02),(8.58,4.25)]
-    hill.extend((r,bed(r)) for r in (8.51,8.,7.,6.,5.,4.,3.,1.,0.))
-    white = material('白饭', (.57,.39,.24), .44, .12)
-    turn('米山', (0,0,0), hill, white, 112).parent = parent
-
     # 边缘与米山相接，中心只略高于米粒，浸到酱的米染成蜜色。
     sx, sy = -.68,-.25
 
     def spill(a):
         return 6.41 + .27*cos(5*a) + .18*sin(8*a) + .12*sin(15*a) + .081*cos(31*a)
+
+    def margin(x, y):
+        u,v = x-sx,y-sy
+        return spill(atan2(v,u))-hypot(u,v)
+
+    def ivory(x, y, light, wick=0.):
+        # 以真实的酱边为准，由粒缝的浅金过渡到浸透的琥珀色。
+        seep = .27*sin(1.84*x+2.9*y)*cos(1.75*x-.85*y) + .16*cos(4*x-3*y)
+        wet = ramp(margin(x,y) + wick + seep, -.85,.34)
+        return (light*(.875-.54*wet*wet), light*(.827-.729*wet),
+                light*(.753*(1.-wet)**2 + .015*wet), 1.)
+
+    def mound(a, r, z, _=0):
+        x,y = r*cos(a), r*sin(a)
+        if z <= 4.03:
+            return x, y, z
+        # 饭勺松过的地方略高，内壁旁往下收，中心仍托住五花。
+        swell = (.246 + .158*sin(1.73*y-.77*x) + .115*sin(1.69*x+1.24*y)*cos(2*y-.62*x)
+                 + .068*cos(3*x+2*y))
+        lift = ramp(.36*sin(2.3*x-3.2*y)-margin(x,y), -.68,.59)
+        rim = ramp(r,8.1,8.62)
+        return x, y, min(4.83, z + lift*max(0.,swell)*(1-.72*rim) - .064*rim)
+
+    # 把剖面留给饭面。正好 1024 个三角形，手机不用再减面改变支撑高度。
+    hill = [(0,2.97),(7.3,2.97),(8.55,4.03)]
+    hill.extend((r,bed(r)) for r in (8.62,8.36,7.90,7.23,6.43,5.47,0.))
+    white = material('白饭', (.79,.74,.68), .44, .12)
+    mass = turn('米山', (0,0,0), hill, white, 64, shape=mound)
+    mass.parent = parent
+    colors = [ivory(x,y,.905+.045*sin(4*x-y)) for x,y,z in (v.co for v in mass.data.vertices)]
+    layer = mass.data.color_attributes.new(name='染色', type='FLOAT_COLOR', domain='POINT')
+    layer.data.foreach_set('color', np.asarray(colors, np.float32).ravel())
+    tint(white, attribute(white, '染色', 'Color'))
+    support = BVHTree.FromPolygons([v.co for v in mass.data.vertices],
+                                  [t.vertices[:] for t in mass.data.loop_triangles], all_triangles=True)
 
     def pool(a, t, depth, _=0):
         r = spill(a)*t
@@ -157,43 +187,53 @@ def rice(parent, bases):
     profile.extend((j/23,.107) for j in reversed(range(24)))
     turn('酱汁', (sx,sy,0), profile, gravy, 176, shape=pool).parent = parent
 
-    # 短粒米两头一肥一瘦。扰动等面积螺旋，使白饭从内壁一直铺到酱下。
+    # 将面数留给露在表面的卧粒。每粒四圈，圆钝的两端各收成一个极点。
     rng = Random(194)
     grains = material('珍珠米', (.98,.87,.728), .30, .13)
     pts, faces, colors = [], [], []
-    count = 3140
+    count = 1760
+    section = [(0.,1.),(-1.,.04),(0.,-.94),(1.,.04)]
+    profile = [(-1.,0.),(-.81,.67),(-.37,.96),(.32,1.),(.81,.73),(1.,0.)]
+    n = len(section)
     for i in range(count):
         a = i*2.39996323
-        r = 8.44*sqrt(i/count)
-        x,y = r*cos(a)+rng.uniform(-.06,.06),r*sin(a)+rng.uniform(-.06,.06)
-        if any(hypot(x-u, y-v)<1.18 for u,v in bases):
+        r = 8.52*sqrt(i/count)
+        x,y = r*cos(a)+rng.uniform(-.09,.09),r*sin(a)+rng.uniform(-.09,.09)
+        radius = hypot(x,y)
+        if radius > 8.51 or any(hypot(x-u, y-v)<1.18 for u,v in bases):
             continue
-        cx,cy = x-sx,y-sy
-        edge = spill(atan2(cy,cx))-hypot(cx,cy)
-        wet = ramp(edge+rng.uniform(-.47,.47), -.44,.47)
-        z = bed(r) + rng.uniform(.02,.095) - wet*.048
-        z += .032*sin(4*x+2*y) + .025*cos(3*y)
-        length, width = rng.uniform(.153,.226),rng.uniform(.117,.158)
-        tilt = rng.uniform(-.094,.094)
-        shade = rng.uniform(.62,.96)
-        color = tuple(shade*(dry+(soaked-dry)*wet)
-                      for dry,soaked in zip((.99,.77,.55),(.32,.084,.014))) + (1.,)
-        a = rng.random()*tau
+        edge = margin(x,y)
+        if edge > .32 + 1.27*rng.random()**3.2:
+            continue
+        wick = rng.uniform(-.24,.24)
+        hit, normal, _, _ = support.ray_cast((x,y,6.), (0,0,-1))
+        z = hit.z + rng.uniform(-.038,.083)
+        length, width = rng.uniform(.247,.36),rng.uniform(.142,.177)
+        tilt = rng.uniform(-.073,.073)
+        shade = rng.uniform(.82,1.10)
+        # 成团的相邻几粒大体顺向，间或有一粒横搭，最外层顺着碗壁卧下。
+        a = 1.45*sin(.8*x+.4*y) + 1.16*cos(1.1*y-.45*x) + rng.uniform(-1.1,1.1)
+        if radius > 8.40:
+            a = atan2(y,x) + pi/2 + .40*cos(23*x+17*y)
         u,v = cos(a),sin(a)
+        slope = -(u*normal.x + v*normal.y)/normal.z
+        tilt += length*max(-.16, min(.16,slope))
         first = len(pts)
-        for t, w in [(-.99,.25),(-.68,.88),(-.12,1.),(.61,.93),(.98,.39)]:
-            for j in range(8):
-                b = j*tau/8
-                dx,dy = length*t, width*(w*cos(b)+.16*t*t)
-                dz = width*w*sin(b) + tilt*t
-                pts.append((x+dx*u-dy*v, y+dx*v+dy*u, z+dz))
-        colors.extend([color]*40)
-        faces.append(tuple(range(first+7,first-1,-1)))
-        for k in range(first,first+32,8):
-            for j in range(8):
-                lo,hi = k+j,k+(j+1)%8
-                faces.append((lo,hi,hi+8,lo+8))
-        faces.append(tuple(range(first+32,first+40)))
+        bow = .25*sin(7*y+3*x)
+        for t, w in profile:
+            for side,up in section if w else [(0.,0.)]:
+                dx,dy = length*t, width*(w*side+bow*t*t)
+                dz = .72*width*w*up + tilt*t
+                px,py = x+dx*u-dy*v, y+dx*v+dy*u
+                pts.append((px,py,z+dz))
+                colors.append(ivory(px,py,shade*(.94+.09*up),wick-dz))
+        for j in range(n):
+            p,q = first+1+j, first+1+(j+1)%n
+            faces.append((first,q,p))
+            for _ in range(len(profile)-3):
+                faces.append((p,q,q+n,p+n))
+                p,q = p+n,q+n
+            faces.append((p,q,len(pts)-1))
     painted('粒粒', parent, pts, faces, grains, colors)
 
 

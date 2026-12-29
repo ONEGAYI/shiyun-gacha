@@ -1,6 +1,6 @@
 """签墙食器：复用早市造型，按同一灯位渲染七个连续的透明正交视角。运行见 build_feast.ps1。"""
 import argparse
-from math import cos, hypot, radians, sin, tan, tau
+from math import hypot, radians, tan
 from pathlib import Path
 import sys
 
@@ -11,62 +11,11 @@ import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import studio
 from check_feast import sweep
-from kitchen import Kitchen
+from soyware import soy_milk
 from recipes import MENU, Recipe, dish
 
 SOY = Recipe('feast', 'soy_milk', '热豆浆', '青瓷杯，豆乳微沫', '饮品')
 SHEET = ('tea_egg', SOY.slug, *(row.slug for row in MENU))
-
-
-def soy_milk():
-    """另备日常杯装饮品；下方瓷托、杯把和浆面与杯身刚性同行。"""
-    k=Kitchen()
-    k.plate(16)
-    k.lathe('青釉 · 豆浆杯',[(0,.22),(2.52,.22),(2.58,.025),(2.89,.025),
-             (2.98,.27),(3.42,.54),(3.73,1.35),(3.88,2.42),(4.02,5.1),
-             (4.07,6.63),(4.12,6.89),(4.1,6.96),(4.05,7.01),(3.94,7.01),
-             (3.89,6.91),(3.86,6.45),(3.71,3.25),(3.49,1.47),(2.5,.48),(0,.48)],
-            lambda x,y,z:k.mix('a7c7c7','fff7e0',.28+.12*z),seg=96,rough=.24)
-    for mark,a,b,color in (
-            ('描金口',(4.121,6.89),(4.055,7.019),'ae7748'),
-            ('青弦纹',(4.055,5.81),(4.061,5.99),'21466a'),
-            ('靛青线',(4.05,5.67),(4.052,5.72),'316083'),
-            ('青弦纹',(3.91,2.72),(3.915,2.82),'14426a')):
-        k.lathe(mark,[a,b],color,seg=96,rough=.23)
-    # 釉下竹叶：曲线沿杯身展开，叶尖收笔，轻微深浅差异模拟青花分水。
-    def stroke(x,z,dx,dz,width,bend,color):
-        def point(u,v):
-            wave=bend*sin(u*3.14159265)+(v-.5)*width*(.02+sin(u*3.14159265)**.78)
-            a=-1.46+(x+dx*u-wave*dz/hypot(dx,dz))/4
-            h=z+dz*u+wave*dx/hypot(dx,dz)
-            r=3.88+.14*(min(h,5.1)-2.42)/2.68+.05*max(0,h-5.1)/1.53+.009
-            return (r*cos(a),r*sin(a),h)
-        k.grid('青弦纹 · 竹影',20,3,point,color,wrap_u=False,rough=.23)
-
-    stroke(-2.8,3.1,3.94,1.58,.086,-.18,'224867')
-    for args in [(-1.93,3.29,.88,1.49,.31,.18),(-1.14,3.61,-.27,1.56,.39,.13),
-                 (-.7,3.84,.68,1.28,.33,-.1),(-.34,3.91,.92,-.78,.28,.14),
-                 (.24,4.17,1.95,-.81,.44,.22),(.78,4.51,1.68,-.11,.26,.12),
-                 (1.,4.65,1.46,.79,.32,-.16)]:
-        stroke(*args,lambda x,y,z:k.mix('1a3960','478b9f',.57+.36*cos(3*x+z)))
-    angles=[i/32*3.14159265 for i in range(33)]
-    k.tube('青釉 · 把手',[(3.68+2.82*sin(a),0,3.46+1.98*cos(a)) for a in angles],
-           [.34+.14*cos(a)**4 for a in angles],'eee9d9',sides=16,rough=.23)
-    k.lathe('豆浆',[(0,6.),(3.86,6.),(3.89,6.47),(3.73,6.42),(3.41,6.39),(0,6.39)],
-            lambda x,y,z:k.mix('fff0c5','daae71',(hypot(x,y)-3.44)*1.44),seg=96,rough=.23)
-    foam=[]
-    for center,spread,count in ((2.09,.78,69),(-.62,.46,23),(.31,.14,9)):
-        for _ in range(count):
-            a=k.rng.uniform(center-spread,center+spread)
-            r=3.61-k.rng.random()**2*.66
-            s=k.rng.uniform(.034,.135)
-            x,y=r*cos(a),r*sin(a)
-            if any(hypot(x-u,y-v)<s+t for u,v,t in foam):
-                continue
-            foam.append((x,y,s))
-            k.ell('豆香泡沫',(x,y,6.39),(s,s,.62*s),'fff6d9',seg=10,rings=6,rough=.17)
-    k.validate()
-    return k
 
 
 def tea_egg(actors):

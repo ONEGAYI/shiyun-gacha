@@ -1,219 +1,208 @@
 """晨笼里的两样面点。所有尺寸为厘米，Z 轴向上。"""
 
-from math import atan2, cos, hypot, pi, sin, sqrt, tau
+from math import atan2, cos, exp, hypot, pi, sin, sqrt, tau
 from random import Random
 
 
+def _opening(a, phase):
+    # 收口随手劲略偏，皮的内壁与饭馅共用同一条边界。
+    return 1.90 + .13*sin(3*a + phase) + .09*cos(2*a + phase) + .04*sin(6*a)
+
+
 def _wrapper(k, folds, phase):
-    # 从饼底到荷叶尖，再沿薄皮内侧回到饭馅。越接近收口，褶谷越深。
+    # 皮铺在饭团上，先贴底，指腹收褶后只抻开少数几个褶尖。
     profile = (
-        # 半径、高、褶幅、边缘起伏
-        (0, 0, 0, 0), (2.08, 0, .03, 0), (2.51, .05, .05, 0),
-        (2.84, .28, .08, .02), (3.08, .72, .1, .04),
-        (3.23, 1.29, .09, .05), (3.24, 1.87, .11, .06),
-        (3.13, 2.39, .16, .05), (2.92, 2.86, .19, .08),
-        (2.61, 3.26, .22, .09), (2.29, 3.62, .26, .11),
-        (2.19, 3.97, .23, .12), (2.19, 4.17, .24, .14),
-        (2.3, 4.43, .25, .2), (2.47, 4.71, .31, .32),
-        (2.69, 4.87, .36, .43), (2.77, 4.95, .37, .49),
-        (2.78, 5.02, .37, .51), (2.73, 5.06, .37, .51),
-        (2.65, 5.02, .36, .48), (2.51, 4.92, .33, .39),
-        (2.26, 4.7, .28, .27), (2.04, 4.36, .24, .19),
-        (1.94, 4.07, .22, .12), (2.04, 3.72, .19, .09),
-        (2.32, 3.31, .16, .08), (0, 3.2, 0, 0),
+        # 半径、高、褶幅、口沿变形权重
+        (0, 0, 0, 0), (2.34, 0, .025, 0), (2.76, .06, .042, 0),
+        (3., .27, .08, 0), (3.09, .66, .11, .02),
+        (3.06, 1.14, .17, .03), (2.94, 1.63, .24, .05),
+        (2.74, 2.08, .4, .08), (2.49, 2.55, .57, .10),
+        (2.22, 3., .64, .13), (2.11, 3.49, .73, .17),
+        (2.04, 3.96, .72, .24), (2., 4.35, .69, .4),
+        (1.99, 4.72, .64, .67), (2.01, 4.96, .62, .92),
+        (2.05, 5.09, .62, 1), (2., 5.143, .62, 1),
+        (1.95, 5.09, .62, 1), (1.91, 4.96, .62, .92),
+        (1.89, 4.72, .64, .67), (1.89, 4.35, .69, .4),
+        (1.91, 3.96, .72, .24), (1.95, 3.49, .73, .17), (0, 3.3, 0, 0),
     )
 
-    def fold(a, z):
-        return (folds * a + .67 * sin(3*a + phase) + .45 * cos(5*a)
-                + .37*z + .68 * sin(2*a - z))
+    tones = {}
 
     def surface(u, v):
-        r, z, width, lift = profile[round(v * (len(profile)-1))]
-        a = tau * u
-        t = fold(a, z)
-        # 一侧的皮向相邻褶内掖，边缘同时翻高，避免一圈等幅锯齿。
-        r += width * (cos(t) - .23*cos(2*t + 1) + .37*sin(4*a + phase))
-        r += width * (.22*sin(2*t + z) + .11*cos(4*t - z))
-        r *= 1 + .024*sin(3*a - .5*z + phase) + .013*cos(6*a + z)
-        z += lift * (.67*sin(t + .8) + .44*cos(3*a - phase) + .22*sin(5*a + phase))
-        return r*cos(a), r*sin(a), z
+        r, z, width, lift = profile[round(v*(len(profile)-1))]
+        if not r:
+            tones[0, 0, z] = "b58e5f"
+            return 0, 0, z
+        a = tau*u
+        tuck = folds*a + 1.13*sin(3*a + phase) + .52*cos(4*a - phase)
+        tuck += .76*sin(2*a + .64*z + phase) + .28*z
+        # 收窄一道折边，留下相邻一整片面皮。薄边的波浪与竖褶不完全对齐。
+        ridge = (.5 + .5*cos(tuck))**1.92
+        ridge *= .89 + .31*sin(5*a - phase) + .17*cos(2*a + z)
+        a -= (.12*sin(tuck) + .25*ridge)*min(1, 3*width)/folds
+        neck = min(1, max(0, z-2.8))
+        r += neck*(_opening(a, phase)-1.9) + width*ridge
+        r += (1-neck)*(.08*cos(3*a + phase) + .07*cos(5*a + .58*z)
+                       + .063*min(1, z)*sin(15*a + 3*z)*cos(6*z - 7*a))
+        z += lift*(.17*sin(3*a + phase) + .17*cos(5*a - phase)
+                   + .12*cos(2*a + phase) + .16*sin(tuck + phase) + .08*cos(2*tuck + 1))
+        x, y = r*cos(a), r*sin(a)
+        # 薄皮透出酱色。贴饭的下腹斑驳，向上渐露白面。
+        stain = .33 + .31*sin(x*4 + y*5 - z*2)*cos(5*z + 4*a)
+        stain += .17*cos(y*8 + 4*z) + .14*sin(14*a + 3*z)
+        belly = k.mix("985736", "ffdda9", stain)
+        dry = (z-1.4)*.17 + .42*ridge + .15*sin(tuck)
+        tones[x, y, z] = k.mix(belly, "fff6e2", dry + .28*lift)
+        return x, y, z
 
-    def skin(x, y, z):
-        a = atan2(y, x)
-        shadow = cos(fold(a, z))
-        # 湿皮透出酱色，干一点的薄边偏乳白。
-        stain = .54 + .14*sin(x*6 + y*4 - z*3) + .1*cos(y*9 + z*5) + .27*shadow
-        belly = k.mix("c98d57", "ffe7ae", stain)
-        return k.mix(belly, "fff2ca", (z-3.6)*.64 + .13*shadow)
-
-    k.grid("荷叶薄皮", folds*10, len(profile)-1, surface, skin, rough=.44)
+    k.grid("荷叶薄皮", folds*13, len(profile)-1, surface, lambda *p: tones[p], rough=.28)
 
 
-def _rice(k, rng, index):
-    # 颗粒下面有连续的饭团。颗粒沿顶面切平面排开，不做水平的圆形盖子。
+def _rice(k, rng, index, phase):
+    # 酱汁将米粒粘在一片起伏的馅面上，外圈沿着收口打弯。
     def dome(x, y):
-        return 5.44 - .177*(x*x + y*y) + .064*sin(3*x + y) + .044*cos(4*y - x)
+        r = hypot(x, y)/_opening(atan2(y, x), phase)
+        return (5.42 - .10*(x*x + y*y) + .112*sin(3*x + y + phase)
+                + .088*cos(4*y - x) + .066*sin(3*x - 3*y) - .34*r**8)
 
     def filling(u, v):
-        r = (1.85 + .047*sin(tau*u*7) + .04*cos(tau*u*3)) * min(1, (1-v)*1.3)
-        r *= .8 + .2*min(v*5, 1)
-        x, y = r*cos(tau*u), r*sin(tau*u)
-        return x, y, dome(x, y) - .08 - 1.65*max(0, 1-v*5)
+        a = tau*u
+        radius = _opening(a, phase) - .047 + .045*sin(17*a + phase)
+        r = radius*min(1., 15*v, (1-v)*1.5)
+        x, y = r*cos(a), r*sin(a)
+        z = 3.18 + (dome(x, y) - 3.18)*max(0., min(1., (15*v - 1)/4))
+        return x, y, z
 
-    k.grid("油润糯米馅", 32, 10, filling, "86401c", rough=.4)
+    def sauce(x, y, z):
+        tint = .59 + .26*cos(12*x - 5*y) + .34*sin(16*y + 4*x)
+        return k.mix("723115", "cb783e", tint)
+
+    k.grid("油润糯米馅", 48, 15, filling, sauce, rough=.33)
     garnishes = (
-        ((-.55, .57), (.72, -.18), (-1.16, -.48), (.22, -1.34), (1.05, .93)),
-        ((.6, .42), (-.46, -.54), (-1.35, .65), (1.35, -.63), (-.1, 1.33)),
+        ((-.55, .57), (.72, -.18), (-1.16, -.48), (.22, -1.23), (1.05, .87)),
+        ((.6, .42), (-.46, -.54), (-1.15, .65), (1.25, -.63), (-.1, 1.33)),
         ((-.42, -.26), (.83, .55), (-1.29, .53), (.67, -1.01), (-.36, 1.33)),
     )[index]
     for j, (x, y) in enumerate(garnishes):
         z = dome(x, y)
-        if j == 0 or (j == 4 and index == 1):
-            def pea(px, py, pz):
-                return k.mix("467b24", "b4d54e", .44 + (pz-z)*1.32)
-            k.ell("豌豆", (x, y, z+.06), (.345, .33, .32), pea, seg=13, rings=7, rough=.35)
-        else:
-            def dice(px, py, pz):
-                if j == 3:
-                    return k.mix("c75514", "ffae43", .3 + 1.8*(pz-z))
-                return k.mix("ac652e", "472010", .28 + (pz-z)*2.25 + (px-x)*.38)
-            k.ell("胡萝卜丁" if j == 3 else "香菇丁", (x, y, z+.04),
-                  (.32, .24, .21), dice, seg=10, rings=6, power=.44, rough=.36,
-                  rot=(-.32*y, .32*x, rng.uniform(-pi, pi)))
+        bamboo = j in (1, 3)
 
-    for j in range(110):
-        # 顶上用带少量扰动的黄金角散布，外缘另压一圈侧向的米粒。
-        if j < 85:
-            radius = 1.89 * sqrt((j+.5)/85)
-            a = j * pi*(3-sqrt(5)) + rng.uniform(-.06, .06)
-        else:
-            a = (j + rng.uniform(-.21, .21))*tau/25
-            radius = rng.uniform(1.86, 1.95)
+        def dice(px, py, pz):
+            if bamboo:
+                return k.mix("b45612", "ffca70", .46 + 1.9*(pz-z))
+            return k.mix("aa632d", "3f1a0a", .23 + (pz-z)*2.6 + (px-x)*.38)
+
+        k.ell("笋丁" if bamboo else "香菇丁", (x, y, z+.035),
+              (rng.uniform(.24, .34), .20, .182), dice, seg=9, rings=5, power=.39,
+              rough=.28, rot=(-.27*y, .27*x, rng.uniform(-pi, pi)))
+
+    count = 125
+    for i in range(count):
+        # 边缘贴着收口侧转，长轴沿开口的切线，米粒不穿过薄皮。
+        a = i*pi*(3 - sqrt(5)) + rng.uniform(-.09, .09)
+        edge = _opening(a, phase)
+        radius = (edge - .17)*sqrt((i + .5)/count)
         x, y = radius*cos(a), radius*sin(a)
-        if any(hypot(x-px, y-py) < .36 for px, py in garnishes):
+        if any(hypot(x-px, y-py) < .32 for px, py in garnishes):
             continue
-        z = dome(x, y) + rng.uniform(-.048, .045)
-        angle = rng.uniform(-pi, pi) if radius < 1.68 else a + pi/2 + rng.uniform(-.53, .53)
-        tilt = .37*(x*cos(angle) + y*sin(angle))
-        if j >= 85:
-            z -= rng.uniform(.22, .32)
-        base = k.mix("a04a18", "ea9b43", rng.random())
+        z = dome(x, y) + rng.uniform(-.05, .025)
+        angle = rng.uniform(-pi, pi)
+        if radius > edge - .4:
+            dr = (_opening(a+.1, phase) - _opening(a-.1, phase))/.2
+            angle = a + atan2(edge, dr) + .065*angle
+        tilt = .24*(x*cos(angle) + y*sin(angle))
+        base = k.mix("a44a19", "e7954b", rng.random())
 
         def grain(px, py, pz):
-            h = pz - z + .37*(x*(px-x) + y*(py-y))
-            return k.mix("743413", base, .73 + 2.3*h)
+            h = pz - z + .24*(x*(px-x) + y*(py-y))
+            syrup = k.mix("79310d", base, .75 + 2.6*h)
+            return k.mix(syrup, "fff2cc", 6.8*h + .73*(px-x) - .42)
 
-        k.ell("酱油糯米", (x, y, z), (rng.uniform(.222, .303), .157, .142),
-              grain, seg=8, rings=5, rot=(0, tilt, angle), rough=.32, power=.82)
+        k.ell("酱油糯米", (x, y, z), (rng.uniform(.24, .32), .14, .103),
+              grain, seg=8, rings=4, rot=(0, tilt, angle), rough=.32, power=.85)
 
 
 def shaomai(k):
-    """三枚薄皮烧卖，油饭顶上嵌入香菇、豌豆和胡萝卜。"""
+    """三枚薄皮烧卖，糯米馅中嵌入香菇和笋丁。"""
     k.plate()
     rng = Random(183)
     for i, (x, y, turn, size, height, folds) in enumerate((
-        (-3.28, 2.54, .8, 1.01, .98, 10),
-        (3.76, 1.46, -1.65, .96, 1.03, 11),
-        (-.52, -3.93, .2, 1.035, 1, 10),
+        (-3.45, 2.55, .8, 1.01, .93, 10),
+        (3.78, 1.62, -1.65, .98, 1.01, 9),
+        (-.44, -4.09, .2, 1.035, .91, 11),
     )):
         with k.place(offset=(x, y, 0), rot=(0, 0, turn), scale=(size, size, height)):
             _wrapper(k, folds, turn)
-            _rice(k, rng, i)
+            _rice(k, rng, i, turn)
 
 
-def _tie(k, twist):
-    # 蒸涨后面结压在收腰处，外侧两条软棱斜向交错。
-    def loop(u, v):
-        a, b = v*tau, -u*tau
-        width = .65 - .33*cos(a)
-        x = cos(b)*width - .9*sin(a) + .16*cos(2*a + twist)
-        puff = sin(b)*(.32 + .12*cos(2*a)) + .09*cos(5*b + a)
-        y = (2.63 + puff)*sin(a)
-        z = (1.83 + .27*puff)*(1+cos(a)) + .09*sin(2*a) + .12
-        return x, y, z
-
-    def dough(x, y, z):
-        t = .74 + .18*sin(x*6+2*y) + .08*cos(y+3*z)
-        return k.mix("ce9d5e", "fff7dd", t)
-
-    k.grid("面结", 22, 38, loop, dough, wrap_v=True, rough=.56)
-
-
-def _roll(k, rng, twist, end):
-    # 整张发面带绕约三圈；中间一筷压下去，左右两个切面朝上绽开。
-    turns = 3.12
-    pitch = .87
-
-    def spiral(t, s, d):
-        # t：卷绕圈数；s：面带横向；d：厚度方向，以层间距为单位。
-        a = end + tau*(t-turns) + twist*s + .06*sin(5*t + 2*s)
-        r = .28 + pitch*(t + d*min(1, .48 + 2*t))
-        r *= 1 + .027*sin(3*a + 1.1*s) + .014*cos(5*a - 2*s)
-        y, z = r*sin(a), r*cos(a)
-        spread = abs(s)
-        pinch = 1 - (1-spread)**2
-        x = s*(2.39 - .5*z - .06*z*z - .035*y*y) - .165*y
-        y = y*(.83 + .1*pinch) + s*(.54+.25*z)
-        z = (z + 2.98)*(.54 + .27*pinch) + .91*spread**5
-        z += .17*sin(2*y + x) + .13*cos(x*3 + .4*y)
-        return x, y, max(0, z)
-
-    # 外层去、里层回，两端保留发酵后圆润的切口，层与层之间压出油缝。
-    outer = ((0, .54), (.17, .64), (.31, .74), (.42, .6), (.47, .38), (.56, .54),
-             (.7, .71), (.8, .59),
-             (.86, .445), (.92, .36), (.976, .2), (1, 0))
-    section = ([(-s, d) for s, d in outer[:0:-1]] + list(outer)
-               + [(s, -d) for s, d in outer[-2::-1]]
-               + [(-s, -d) for s, d in outer[1:-1]])
-    verts, faces, tones = [], [], {}
+def _roll(k, rng, hand, seed):
+    # 面层从左端拢起，中间捏住向反方向拧，收尾折回底下。层间共用鼓实的卷芯。
+    layers = 14
+    # 一层面带从油缝到另一条油缝的截面：横向位置、离最鼓处的深度。
+    section = ((0., 1.), (.075, .48), (.21, .15), (.46, 0.),
+               (.72, .04), (.88, .2), (.96, .56))
     n = len(section)
-    steps = 112
-    for j in range(steps+1):
-        t = turns*j/steps
-        tip = min(1, .44 + j*.24, .42 + .27*(steps-j))
-        for i, (s, d) in enumerate(section):
-            p = spiral(t, s, d*tip)
-            verts.append(p)
-            lip = min(1, max(0, (abs(s)-.82)*6))
-            light = .79 + .11*cos(4*t - 1.5*s) + .08*sin(9*t+4*s)
-            if t < turns-1 or d < 0:
-                light = light*lip + .05*(1-lip)
-            tones[p] = k.mix("c3904d", "fff7df", light + .28*lip)
-            if j:
-                a = j*n + i
-                b = j*n + (i+1)%n
-                faces.append((a-n, b-n, b, a))
-    # 卷芯和面尾的端面；两端朝向相反。
-    for row in (0, steps*n):
-        for i in range(n//2):
-            face = (row+i, row+i+1, row+(n-i-1)%n, row+(n-i)%n)
-            faces.append(face if row else face[::-1])
-    k.mesh("发面卷", verts, faces, lambda x, y, z: tones[x,y,z], rough=.61)
+    steps = 40
+    tones = {}
 
-    _tie(k, twist)
-    for side in (-1, 1):
-        # 把葱末压进切口和腰褶，位置跟随面带的扭转与鼓胀。
-        rows = sorted(rng.sample(range(10, 77), 16))
-        waist = rng.sample(range(88, 104), 3)
-        for row in rows + waist:
-            t = row*turns/steps
-            s, d = (.47, .38) if row in waist else rng.choice(((.92, .36), (.976, .2)))
-            x, y, z = spiral(t, s*side, d)
-            a = end + tau*(t-turns) + twist*side
-            color = rng.choice(("427532", "619430", "82a638", "346536", "739530"))
-            k.ell("葱花", (x, y, z), (.125, rng.uniform(.137, .236), .132),
-                  color, seg=8, rings=4, power=.52, rough=.42,
-                  rot=(-a + rng.uniform(-.58, .58), -.54*side, rng.uniform(-.46, .46)))
+    def fold(row, layer, edge):
+        s = 2*row/steps - 1
+        f, dip = section[edge]
+        a = tau*(layer + f)/layers
+        a += .12*sin(3*a + seed + 1.7*s) + .044*cos(7*a + 2*s)
+        a += hand*(1.26*s + .19*sin(4*s + seed)) + .16*sin(5*s + seed + 2*a)
+        r = sqrt(1 - s*s)*(1 + .29*s*s)
+        pinch = exp(-((s - .14*cos(a) + .055*sin(seed))/.22)**2)
+        # 侧褶鞍形起伏，个别面层折入夹缝。底面蒸平，不把凹槽刻到盘内。
+        relief = min(1., max(0., 3.2 + 3.7*sin(a)), 5*(1 - abs(s)))
+        pleat = (.104 + .072*cos(layer*4.3 + seed + 4*s))*dip*relief
+        radius = r*(1 - pleat + .041*sin(3*a + 2*s + seed) + .031*cos(7*a - 4*s))
+        # 沿弧线把两头弯到盘底，一端略向后掖。
+        bend = 1.26*s
+        arc = 3.53 + 2.75*radius*sin(a)
+        arc -= 1.35*r*pinch*(.55 + .45*sin(a))
+        x = .83*arc*sin(bend)
+        y = 3.22*radius*cos(a)*(1 - .21*pinch) + .16*s
+        z = max(0., arc*cos(bend) - 1.035 + .13*r*cos(5*s + seed))
+        # 顶部扭向对边，末端偏离中线。
+        spin = hand*(z - 2.2)*(.28 + .08*sin(seed))
+        return x*cos(spin) - y*sin(spin), x*sin(spin) + y*cos(spin), z
+
+    def surface(u, v):
+        layer, edge = divmod(round(u*layers*n), n)
+        row = round(v*steps)
+        p = fold(row, layer, edge)
+        x, y, z = p
+        oil = section[edge][1]
+        bread = .88 + .1*sin(x*4 + z*2) + .08*cos(y*3 - z)
+        fleck = max(0., sin(x*7 + z*3) * cos(y*6 - x + seed))
+        seam = k.mix("e7c878", "7f9236", fleck)
+        tones[p] = k.mix(seam, "fffef9", bread - .56*oil*oil)
+        return p
+
+    k.grid("发面卷", layers*n, steps, surface, lambda *p: tones[p], rough=.57)
+
+    for layer in range(layers):
+        for row in sorted(rng.sample(range(6, steps-5), rng.randrange(4, 7))):
+            x, y, z = fold(row, layer, rng.choice((1, 2, 3, 5, 6)))
+            if z < 1.25:
+                continue
+            green = rng.choice(("4c8423", "6d9c24", "99b335", "376c28", "779c26"))
+            slope = atan2(hypot(x, y), z - 2.25)
+            k.ell("葱花", (x, y, z), (rng.uniform(.13, .22), rng.uniform(.17, .29), .065),
+                  green, seg=8, rings=4, power=.4, rough=.42,
+                  rot=(rng.uniform(-.28, .28), slope, atan2(y, x) + rng.uniform(-.32, .32)))
 
 
 def huajuan(k):
-    """葱油花卷。两个侧卷露出切面，腰部向内收紧。"""
+    """葱油花卷。两端外翻、略错开，沿手扭的面层夹入碎葱。"""
     k.plate()
     rng = Random(290)
-    for x, y, angle, size, height, twist, end in (
-        (-3.62, 2.02, .91, .94, 1.04, .55, 3.55),
-        (3.62, 1.92, -.75, .95, .95, .43, 3.73),
-        (-.1, -4.1, -.55, 1, 1, -.44, 3.42),
+    for x, y, angle, size, height, hand, seed in (
+        (-3.89, 2.23, .5, .95, .98, 1, .82),
+        (3.82, 2.18, -.92, .96, 1.03, -1, 4.14),
+        (-.24, -4.24, 2.0, .98, 1.08, 1, 2.3),
     ):
         with k.place(offset=(x, y, 0), rot=(0, 0, angle), scale=(size, size, height)):
-            _roll(k, rng, twist, end)
+            _roll(k, rng, hand, seed)

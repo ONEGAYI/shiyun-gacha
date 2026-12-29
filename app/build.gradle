@@ -202,6 +202,8 @@ def mesh = tasks.register('prepareFeastPlates') {
         include '*.py','WritePlates.java'
         exclude 'test_*','feast_type.py','feast_worktop.py'
     }).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(new File(source,'test_signatures.py'), new File(source,'test_native_serving.py'))
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(actor.map { it.asFileTree.matching { include 'acting.bin','egg.glb','plate.glb' } })
     def quality = layout.buildDirectory.file('reports/base-pack/plates.json')
     outputs.dir(trays)
@@ -215,6 +217,12 @@ def mesh = tasks.register('prepareFeastPlates') {
         project.exec {
             commandLine new File(System.getProperty('java.home'),'bin/java'),'-cp',
                 project.files(kotlin,runtime).asPath,new File(source,'WritePlates.java'),shapes
+        }
+        // 复用这次导出的 Kotlin 原件；烘焙前查包脚、肉末和酱心，不读旧图录。
+        project.exec {
+            workingDir source
+            environment 'SHIYUN_NATIVE_SHAPES', shapes.absolutePath
+            commandLine python, '-B', '-m', 'unittest', 'test_signatures', 'test_native_serving', '-v'
         }
         project.exec {
             workingDir rootProject.projectDir
