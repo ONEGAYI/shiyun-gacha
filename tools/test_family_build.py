@@ -57,6 +57,7 @@ gradle.taskGraph.whenReady { graph ->
         id: variant.applicationId.get(), code: variant.outputs.first().versionCode.get(),
         signing: build.signingConfig?.name, debuggable: build.debuggable,
         version: variant.outputs.first().versionName.get(),
+        familyTitle: build.manifestPlaceholders["familyTitle"],
         manifest: path(sources.manifest.srcFile),
         java: sources.java.srcDirs.collect(path), tests: tests.java.srcDirs.collect(path),
         assets: sources.assets.srcDirs.collect(path), res: sources.res.srcDirs.collect(path),
@@ -107,6 +108,7 @@ class FamilyBuild(unittest.TestCase):
     def test_default_probe(self):
         model = inspect("Probe")
         self.assertEqual(PACKAGE, model["id"])
+        self.assertEqual("食运降临", model["familyTitle"])
         self.assertEqual("debug", model["signing"])
         self.assertFalse(model["debuggable"])
         self.assertGreaterEqual(model["code"], 10)
@@ -153,6 +155,7 @@ class FamilyBuild(unittest.TestCase):
         model = inspect("Probe", "-PshiyunDistribution=true")
         self.assertEqual("com.suian.shiyungacha", model["id"])
         self.assertIsNone(model["signing"])
+        self.assertEqual("食运降临·正式", model["familyTitle"])
         self.assertFalse(model["debuggable"])
         self.assertEqual("src/probe/AndroidManifest.xml", model["manifest"])
         versions = dict(line.split("=", 1) for line in

@@ -41,6 +41,7 @@ android {
         // 家庭试演沿用原包名和本机签名，保留升级安装时的菜单。
         probe {
             initWith release
+            manifestPlaceholders = [familyTitle: official ? '食运降临·正式' : '食运降临']
             signingConfig = official ? null : signingConfigs.debug
             matchingFallbacks = ['release']
             debuggable false

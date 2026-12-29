@@ -49,6 +49,10 @@ class DistributionTests(unittest.TestCase):
                 with self.subTest(tag=tag), self.assertRaises(ValueError):
                     dist.check_tag(Path(path), tag, version, code)
             dist.check_tag(Path(path), 'v1.1.0', '1.1.0', 11)
+            # 先发布了后继版本，再给 main 历史提交补一个旧标签也不能绕过升级顺序。
+            git('checkout','--detach','v1.0.0')
+            with self.assertRaisesRegex(ValueError, 'v1.1.0'):
+                dist.check_tag(Path(path), 'v1.0.0', '1.0.0', 10)
 
     def test_apk_must_be_the_official_package_and_version(self):
         valid="package: name='com.suian.shiyungacha' versionCode='15' versionName='1.2.3' platformBuildVersionName='16'"

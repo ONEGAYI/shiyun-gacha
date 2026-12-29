@@ -8,7 +8,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  # 各标签串行；后到的版本在前一轮完成后再拉主线和全部标签校验顺序。
+  group: android-release
   cancel-in-progress: false
 
 jobs:
