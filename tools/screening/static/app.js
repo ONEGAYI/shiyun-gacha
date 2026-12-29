@@ -1,9 +1,10 @@
-import {createPlayer} from "./player.js"
+import {mountMenu} from "./menu.js"
+import {edition,createPlayer} from "./player.js"
 import {$,btn,el,icon,size,thumb,markSide,label,toast,watchLibrary,mergeLibrary,comparisonFor,change} from "./ui.js"
 import {createFiles} from "./files.js"
 
 for (const e of document.querySelectorAll("[data-icon]")) e.prepend(icon(e.dataset.icon))
-const state={clips:[],a:null,b:null,arrival:null,compare:false,slot:"b",filter:"all",older:false,expanded:new Set()}
+const state={menu:location.hash==="#menu",clips:[],a:null,b:null,arrival:null,compare:false,slot:"b",filter:"all",older:false,expanded:new Set()}
 const selected=key=>state.clips.find(c=>c.id===state[key])
 const usable=()=>state.clips.filter(c=>!c.trashed)
 const onMobile=()=>matchMedia("(max-width:900px)").matches
@@ -64,18 +65,18 @@ function visibleClips(){
     if(c.trashed!==(state.filter==="trash"))return false
     if(state.filter==="favorite"&&!c.favorite)return false
     if(state.filter==="main"&&!c.primary)return false
-    return [c.version,c.filename,c.title,c.kind,c.note].join(" ").toLocaleLowerCase().includes(query)
+    return [edition(c),c.filename,c.title,c.kind,c.note].join(" ").toLocaleLowerCase().includes(query)
   }).sort((a,b)=>(state.older ? a.order-b.order:b.order-a.order) ||
-        a.version.localeCompare(b.version) || Number(b.primary)-Number(a.primary) ||
+        edition(a).localeCompare(edition(b)) || Number(b.primary)-Number(a.primary) ||
         Number(b.managed)-Number(a.managed) || (b.mtime-a.mtime))
 }
 function item(c,secondary,total) {
   const row=el("div",secondary?"row minor":"row")
   row.dataset.id=c.id
-  const pick=label(btn("pick","",()=>select(c)),c.version+" "+c.title)
+  const pick=label(btn("pick","",()=>select(c)),edition(c)+" "+c.title)
   const info=el("span","pick-copy")
   const text=el("span","label")
-  if(!secondary) text.append(el("b","",c.version))
+  if(!secondary) text.append(el("b","",edition(c)))
   text.append(el("span","truncate",c.title))
   const meta=el("span","sub")
   if(c.favorite)meta.append(icon("star"))
@@ -92,8 +93,8 @@ function drawShelf(){
   const searching=!!$("query").value.trim()
   const groups=new Map()
   for(const c of clips) {
-    if(!groups.has(c.version))groups.set(c.version,[])
-    groups.get(c.version).push(c)
+    if(!groups.has(edition(c)))groups.set(edition(c),[])
+    groups.get(edition(c)).push(c)
   }
   const zone=$("items"),scroll=zone.scrollTop
   const frag=document.createDocumentFragment()
@@ -147,7 +148,7 @@ function filterBy(filter){
     state.b=null
   }
   resetFilter(filter)
-  if(filter==="favorite" || filter==="trash")for(const c of visibleClips())state.expanded.add(c.version)
+  if(filter==="favorite" || filter==="trash")for(const c of visibleClips())state.expanded.add(edition(c))
   const isTrash=selected("a")?.trashed
   if((filter==="trash")!==!!isTrash || !selected("a")) {
     state.a=visibleClips()[0]?.id??(filter==="trash"?null:usable()[0]?.id)
@@ -160,7 +161,7 @@ function controls(c) {
   label(fav,c.favorite?"取消收藏":"收藏")
   $("saveBtn").href=c.url+"&download=1"
   $("saveBtn").download=c.filename
-  $("version").textContent=c.version
+  $("version").textContent=edition(c)
   $("title").textContent=c.title
   $("title").title=c.title
   const rate=Number(c.fps.toFixed(2))
@@ -173,7 +174,7 @@ function chooseSlot(slot){
   for(const node of document.querySelectorAll(".slot")) {
     const c=selected(node.dataset.slot)
     node.setAttribute("aria-pressed",String(slot===node.dataset.slot))
-    if(c)node.querySelector("span").textContent=c.version+"  "+c.title
+    if(c)node.querySelector("span").textContent=edition(c)+"  "+c.title
   }
 }
 function updateArrival(){
@@ -184,10 +185,10 @@ function updateArrival(){
     return
   }
   const action=state.compare?"换到 "+state.slot.toUpperCase()+" 栏":"查看"
-  const title=action+"新片 "+clip.version+" "+clip.title
+  const title=action+"新片 "+edition(clip)+" "+clip.title
   if(button.title!==title){
     label(button,title)
-    button.replaceChildren(el("span","truncate","新片 "+clip.version+" →"))
+    button.replaceChildren(el("span","truncate","新片 "+edition(clip)+" →"))
   }
   button.hidden=false
 }
@@ -200,8 +201,9 @@ function show(fresh=false){
   $("placeholder").hidden=!!a
   $("info").hidden=!a||state.compare
   $("pairbar").hidden=!state.compare
-  $("libraryTab").setAttribute("aria-pressed",String(!state.compare))
-  $("compareTab").setAttribute("aria-pressed",String(state.compare))
+  $("libraryTab").setAttribute("aria-pressed",String(!state.menu&&!state.compare))
+  $("compareTab").setAttribute("aria-pressed",String(!state.menu&&state.compare))
+  $("menuTab").setAttribute("aria-pressed",String(state.menu))
   updateArrival()
   if(!a){
     const trash=state.filter==="trash"
@@ -215,11 +217,10 @@ function show(fresh=false){
   }else{
     controls(a)
     if(state.compare)chooseSlot(state.slot)
-    const url=new URL(location.href)
-    url.hash=state.compare?a.id+":"+b.id:a.id
-    if(url.href!==location.href)history.replaceState(null,"",url)
   }
-  if(last!==key||fresh){
+  const hash=state.menu?"menu":!a?"":state.compare?a.id+":"+b.id:a.id
+  if(location.hash.slice(1)!==hash)history.replaceState(null,"",location.pathname+location.search+(hash?"#"+hash:""))
+  if(!state.menu&&(last!==key||fresh)){
     last=key
     $("strip").replaceChildren()
     $("locator").hidden=!a?.chapters.length
@@ -252,7 +253,7 @@ function compare(enable){
   const b=comparisonFor(a,clips)
   if(!b){drawShelf();toast("需要两部可用样片才能对比");return}
   state.a=a.id;state.b=b.id;state.slot="b";state.compare=true
-  if(!a.primary||a.version===b.version)state.expanded.add(a.version)
+  if(!a.primary||edition(a)===edition(b))state.expanded.add(edition(a))
   show()
 }
 function beforeChange(c) {
@@ -266,18 +267,19 @@ function afterChange(row,focus=false){
   if(i<0)state.clips.push(row)
   else state.clips[i]=row
   if(focus) {
+    if(state.menu)menu(false)
     resetFilter()
     state.a=row.id;state.b=null;state.compare=false
-    state.expanded.add(row.version)
+    state.expanded.add(edition(row))
   }
   if(row.trashed&&state.filter!=="trash"&&row.id===state.a){
     state.a=visibleClips()[0]?.id??usable()[0]?.id??null
   }else if(state.filter==="trash"&&!row.trashed){
     resetFilter()
     state.a=row.id
-    if(!row.primary)state.expanded.add(row.version)
+    if(!row.primary)state.expanded.add(edition(row))
   }
-  if(!row.primary&&!row.trashed&&row.id===state.a)state.expanded.add(row.version)
+  if(!row.primary&&!row.trashed&&row.id===state.a)state.expanded.add(edition(row))
   show()
   if(focus) $("items").querySelector('[data-id="'+row.id+'"]')?.scrollIntoView({block:"nearest"})
 }
@@ -297,17 +299,33 @@ function libraryError(e,first){
   const retry=$("placeholder").querySelector("button")
   retry.hidden=false;retry.textContent="重试";retry.onclick=refresh
 }
+function menu(open){
+  state.menu=open
+  $("library").hidden=open
+  $("menu").hidden=!open
+  document.querySelector(".mast-actions").hidden=open
+  if(open){
+    player.pause()
+    if(!$("menu").childElementCount)mountMenu($("menu"))
+  }
+  show()
+}
 $("screen").hidden=true
+if(state.menu)menu(true)
+$("menuTab").onclick=()=>menu(true)
 $("libraryTab").onclick=()=>{
-  compare(false)
+  const leaving=state.menu
+  if(leaving)menu(false)
+  if(!leaving||state.compare)compare(false)
   if(onMobile())$("shelfHeading").scrollIntoView({block:"start"})
 }
-$("compareTab").onclick=()=>compare(true)
+$("compareTab").onclick=()=>{if(state.menu)menu(false);compare(true)}
 $("arrival").onclick=()=>{
   const clip=selected("arrival")
   if(!clip)return
+  if(state.menu)menu(false)
   if(state.filter==="trash")resetFilter()
-  if(!clip.primary)state.expanded.add(clip.version)
+  if(!clip.primary)state.expanded.add(edition(clip))
   select(clip)
 }
 $("importBtn").onclick=()=>files.import()
@@ -320,7 +338,7 @@ for(const slot of document.querySelectorAll(".slot"))slot.onclick=()=>{
 for(const f of document.querySelectorAll("[data-filter]"))f.onclick=()=>filterBy(f.dataset.filter)
 $("query").oninput=()=>{
   state.expanded.clear()
-  if($("query").value.trim())for(const c of visibleClips())state.expanded.add(c.version)
+  if($("query").value.trim())for(const c of visibleClips())state.expanded.add(edition(c))
   $("items").scrollTop=0
   drawShelf()
 }
@@ -335,10 +353,11 @@ $("favoriteBtn").onclick=async()=>{
 }
 $("detailsBtn").onclick=()=>files.manage(selected("a"))
 window.addEventListener("keydown",e=>{
-  if($("files").open||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return
+  if(document.querySelector("dialog[open]")||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return
   if(e.key==="/"&&e.target.tagName!=="INPUT"){
-    e.preventDefault();$("query").focus();$("query").select()
-  }else if(e.key==="Escape"&&document.activeElement===$("query")){
+    const field=$(state.menu?"foodQuery":"query")
+    e.preventDefault();field?.focus();field?.select()
+  }else if(!state.menu&&e.key==="Escape"&&document.activeElement===$("query")){
     $("query").blur();$("query").value="";drawShelf()
   }
 })

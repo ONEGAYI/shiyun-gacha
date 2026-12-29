@@ -1,7 +1,8 @@
-import {canMonitor,sealTrack,starStudy} from "./player.js"
+import {edition,canMonitor,sealTrack,starStudy} from "./player.js"
 
 // 只渲染本地维护的线稿。片名、文件名与备注始终按纯文本插入。
 const glyphs = {
+  menu:"M3 17h18M4 14a8 8 0 0 1 16 0H4ZM12 6V3M10 3h4M7 20h10",
   film: "M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM7.5 3v18m9-18v18M3 8h4.5M3 13h4.5M3 17h4.5m9-9H21m-4.5 5H21m-4.5 4H21M7.5 12h9",
   panels:"M3.5 4H10v16H3.5A1.5 1.5 0 0 1 2 18.5v-13A1.5 1.5 0 0 1 3.5 4ZM14 4h6.5A1.5 1.5 0 0 1 22 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14Z",
   refresh:"M20.5 10A8.6 8.6 0 0 0 6 6L3.5 8.5M3.5 3.7v4.8h4.8M3.5 14A8.6 8.6 0 0 0 18 18l2.5-2.5m0 4.8v-4.8h-4.8",
@@ -168,7 +169,7 @@ export function comparisonFor(a,clips){
   }
   const editions=clips.filter(c=>c.primary&&c.id!==a.id&&canMonitor(a,c))
   if(editions.length)return editions.sort((l,r)=>r.order-l.order)[0]
-  const other=clips.filter(c=>c.primary&&c.version!==a.version)
+  const other=clips.filter(c=>c.primary&&edition(c)!==edition(a))
   return other.find(c=>c.order<a.order)??other[0]??clips.find(c=>c.id!==a.id)
 }
 
@@ -189,7 +190,7 @@ export function mergeLibrary(state,items,initialHash){
   state.b=right?.id??null
   state.compare=!!right
   if(first)for(const c of [left,right]){
-    if(c&&(!c.primary||group.find(item=>item.version===c.version)!==c))state.expanded.add(c.version)
+    if(c&&(!c.primary||group.find(item=>edition(item)===edition(c))!==c))state.expanded.add(edition(c))
   }
   const arrival=state.clips.find(c=>!c.trashed&&!seen.has(c.id))??
     state.clips.find(c=>!c.trashed&&c.id===state.arrival)

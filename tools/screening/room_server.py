@@ -21,9 +21,10 @@ from vault import file_revision
 
 APP = "shiyun-screening-room/1"
 HOST, PORT = "127.0.0.1", 47652
-STATIC = {"index.html","app.css","app.js","brand.svg","player.js","player.css","ui.js","files.js"}
+STATIC = {"index.html","app.css","app.js","brand.svg","player.js","player.css","ui.js","files.js","menu.js","menu.css"}
 TYPES = {".html":"text/html; charset=utf-8", ".css":"text/css; charset=utf-8",
          ".js":"text/javascript; charset=utf-8", ".svg":"image/svg+xml",
+         ".webp":"image/webp", ".json":"application/json; charset=utf-8",
          ".mov":"video/quicktime", ".mp4":"video/mp4", ".webm":"video/webm", ".m4v":"video/mp4"}
 MAX_IMPORT = 2048 * 1024 * 1024
 HIDDEN = getattr(subprocess,"CREATE_NO_WINDOW",0)
@@ -34,9 +35,14 @@ def assets():
     launcher = Path(sys.argv[0])
     if launcher.suffix == ".pyz" and is_zipfile(launcher):
         with ZipFile(launcher) as z:
-            return {n:z.read("static/"+n) for n in STATIC if "static/"+n in z.namelist()}
+            names = [p.removeprefix("static/") for p in z.namelist() if p.startswith("static/")]
+            return {n:z.read("static/"+n) for n in names
+                    if n in STATIC or n == "menu.json" or re.fullmatch(r"food/[a-z0-9_-]+\.webp", n)}
+    from menu_catalog import menu_assets
     folder = Path(__file__).resolve().parent/"static"
-    return {n:(folder/n).read_bytes() for n in STATIC if (folder/n).is_file()}
+    pack = folder.parents[2]/"app/build/packs/base.sypack"
+    base = {n:(folder/n).read_bytes() for n in STATIC if (folder/n).is_file()}
+    return base | menu_assets(pack if pack.is_file() else None)
 
 
 def interval(value, length):

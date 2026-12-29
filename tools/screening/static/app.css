@@ -290,6 +290,19 @@ fieldset{min-width:0}
   .filters{gap:3px}
   #toast{max-width:90%;width:max-content}
 }
+@media(max-width:820px){
+  .mast nav{gap:clamp(11px,2vw,23px)}
+  .mast .page-tab{gap:5px;font-size:14px}
+  #arrival span{max-width:5.5em}
+}
+@media(max-width:750px){
+  .mast .page-tab .svg{display:none}
+}
+@media(max-width:640px){
+  .mast nav{gap:26px}
+  .mast .page-tab .svg{display:inline-block}
+  .mast nav:has(#arrival:not([hidden])) .page-tab .svg{display:none}
+}
 @media(max-width:370px){
   .film-actions #saveBtn{display:none}
   .pick .thumb{flex-basis:72px}

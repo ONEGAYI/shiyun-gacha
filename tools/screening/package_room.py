@@ -1,16 +1,18 @@
-"""把本地放映器打成单个 Python 包；不打包用户视频、索引、缩略图或缓存。"""
+"""把本地放映器打成单个 Python 包；不打包用户视频、索引、样片缩略图或缓存。"""
 import argparse
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZIP_DEFLATED
 
+from menu_catalog import menu_assets
+from room_server import STATIC
+
 SOURCE=Path(__file__).resolve().parent
 PROGRAM="Shiyun-Screening.pyz"
 MODULES=("vault.py","history.py","room_server.py")
-ASSETS=("index.html","app.js","ui.js","files.js","player.js","app.css","player.css","brand.svg")
 
 
-def publish(dest):
+def publish(dest, menu_pack=None):
     dest=Path(dest)
     dest.mkdir(parents=True,exist_ok=True)
     with TemporaryDirectory(dir=dest) as scratch:
@@ -19,8 +21,10 @@ def publish(dest):
             z.writestr("__main__.py","from room_server import main\nmain()\n")
             for f in MODULES:
                 z.write(SOURCE/f, f)
-            for f in ASSETS:
+            for f in sorted(STATIC):
                 z.write(SOURCE/"static"/f, "static/"+f)
+            for name, data in menu_assets(menu_pack).items():
+                z.writestr("static/"+name, data)
         for verb,params in [("打开","--background --open"),("关闭","--stop")]:
             script=stage/(verb+"样片室.cmd")
             script.write_text('@echo off\nsetlocal\ncd /d "%~dp0"\n'
@@ -34,4 +38,6 @@ def publish(dest):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder",type=Path,help="放置样片室的目录（同名应用与启动命令将更新）")
-    print(publish(parser.parse_args().folder))
+    parser.add_argument("--menu-pack",type=Path,help="随包加入官方菜单小图，省略则使用文字版")
+    args = parser.parse_args()
+    print(publish(args.folder, args.menu_pack))
