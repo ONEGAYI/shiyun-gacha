@@ -14,18 +14,37 @@ internal fun isMenuHomepage(value: String): Boolean = try {
     false
 }
 
-internal data class MenuPackHint(val id: String, val name: String, val version: String, val homepage: String?) {
-    fun json() = JSONObject().put("id", id).put("name", name).put("version", version).put("homepage", homepage)
+internal data class MenuPackHint(
+    val id: String, val name: String, val version: String, val homepage: String?,
+    // 仅展示路径带 ZIP 解压长度和 CRC。旧版 v2 没有这对字段。
+    val entry: Pair<Long, Long>? = null,
+) {
+    fun json() = JSONObject().put("id", id).put("name", name).put("version", version).put("homepage", homepage).apply {
+        entry?.let { (size, crc) ->
+            put("size", size.toInt())
+            // ArchiveJson 的整数范围是非负 Int，ZIP CRC 则用满 32 位。
+            put("crc", crc.toString(16).padStart(8, '0'))
+        }
+    }
 
     companion object {
-        fun read(o: JSONObject): MenuPackHint {
+        private val zipCrc = Regex("[0-9a-f]{8}")
+
+        fun read(o: JSONObject, appearance: Boolean = false): MenuPackHint {
             val id = o.getString("id")
             require(PackSchema.packageId.matches(id))
             val version = o.getString("version")
             PackSchema.parts(version)
             val url = if (o.has("homepage")) PackSchema.label(o.get("homepage"), "homepage") else null
             require(url == null || isMenuHomepage(url))
-            return MenuPackHint(id, PackSchema.label(o.get("name"), "name"), version, url)
+            val entry = if (o.has("size") || o.has("crc")) {
+                require(appearance)
+                val size = o.get("size")
+                val crc = o.get("crc")
+                require(size is Int && size in 1..PackArchive.MAX_BYTES && crc is String && zipCrc.matches(crc))
+                size.toLong() to crc.toLong(16)
+            } else null
+            return MenuPackHint(id, PackSchema.label(o.get("name"), "name"), version, url, entry)
         }
     }
 }
@@ -53,7 +72,7 @@ internal data class MenuReference(
             val appearance = files.keys().asSequence().associateWith { path ->
                 require(path == "model.tray" || path == "lettering.png" || path == "preview.webp" ||
                     texture.matches(path) && files.has("model.tray"))
-                MenuPackHint.read(files.getJSONObject(path))
+                MenuPackHint.read(files.getJSONObject(path), appearance = true)
             }
             require("model.tray" !in appearance || "preview.webp" !in appearance)
             val raw = o.getJSONArray("tags")
@@ -71,27 +90,29 @@ internal data class MenuReference(
     }
 }
 
-private fun PackManifest.hint() = MenuPackHint(id, name, version, homepage?.takeIf(::isMenuHomepage))
+private fun PackManifest.hint(entry: Pair<Long, Long>? = null) =
+    MenuPackHint(id, name, version, homepage?.takeIf(::isMenuHomepage), entry)
 
 /** 不枚举安装清单。模型生效时图片签只是备用；不匹配的贴图已由 origins 跳过。 */
-internal fun PackLibrary.currentReference(id: String): MenuReference {
+internal fun PackLibrary.currentReference(id: String, title: String): MenuReference {
     val files = origins(id)
     val dir = foodDirectory(id)
     val appearance = buildMap {
         for ((path, pack) in files) {
             val key = path.removePrefix(dir)
             if (key == "food.json" || key == "preview.webp" && dir + "model.tray" in files) continue
-            put(key, pack.manifest.hint())
+            if (key == "lettering.png" && !matchesLettering(id, title, pack)) continue
+            put(key, pack.manifest.hint(pack.entryInfo(path)))
         }
     }
     return MenuReference(source(id)?.manifest?.hint(), appearance, labels.tagsFor(id))
 }
 
-/** 选中时存一份，导出时再按当下生效的组合取一次。缺定义时沿用菜单的最后一份。 */
+/** 选中、应用资源与导出时都按当前生效的组合取一次。缺定义时沿用菜单的最后一份。 */
 internal fun MenuDish.rememberSource(library: PackLibrary): MenuDish {
     val id = foodId ?: return this
     if (!library.defines(id)) return this
-    return copy(reference = library.currentReference(id))
+    return copy(reference = library.currentReference(id, name))
 }
 
 internal data class MissingFoods(val pack: MenuPackHint?, val dishes: List<MenuDish>)
@@ -115,10 +136,11 @@ internal fun MealMenu.availability(library: PackLibrary): MenuAvailability {
             continue
         }
         val expected = dish.reference?.appearance ?: continue
-        val actual = library.currentReference(id).appearance
+        val actual = library.currentReference(id, dish.name).appearance
         val changed = expected.filter { (key, hint) ->
             val from = actual[key]
-            from == null || from.id != hint.id || from.version != hint.version
+            from == null || from.id != hint.id || from.version != hint.version ||
+                hint.entry != null && hint.entry != from.entry
         }
         if (changed.isNotEmpty() || actual.keys != expected.keys) different++
         for (hint in changed.values) art.putIfAbsent(hint.id, hint)
