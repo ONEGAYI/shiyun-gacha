@@ -1,17 +1,17 @@
-# 午餐定稿 · V22.3 一匙载舟
+# 午餐 · 一匙载舟 1.0
 
 [播放原画版](http://127.0.0.1:47652/#b21e2b19b9b1555f98afbd6519087153)。画面从主菜单的青花碗进入水乡，4.30 秒收成匙心的釉画，4.73 秒沿匙颈后撤看见小馄饨。6.85 秒漆盘停稳。全长 9.6 秒，540 × 1200，60 fps。
 
-## V22.3 · 过桥听水（实录拟音定稿）
+## 过桥听水（1.0 实录拟音定稿）
 
 [播放实录版](http://127.0.0.1:47652/#0c4fba421d4c5757bd100ed105f17b51) · [与 V22.1 对听](http://127.0.0.1:47652/#0c4fba421d4c5757bd100ed105f17b51:b21e2b19b9b1555f98afbd6519087153)。同屏时只听左侧，交换左右后重播。听 3.6 秒桥下滴水的短回声、4.69 秒回到瓷匙的一碰，以及 6.85 秒木托停稳后的余响。
 
 [实录剪辑](river/field.py)用水面、入水、陶碗、木板和轻擦的[本地录音选段](../../art/audio/table/README.md)完成全部拟音。沿用 V22.1 的乐轨及原来的音量曲线。家庭版使用这一版的混音和分轨。V22.2 是另一支《穿窗入席》，不作本片输入。
 
-在独立树根目录用下述制片依赖和已归档的 V22.1 合片。只复制 H.264 画面；输出到新目录，包含 V22.3.mp4、同名混音 WAV、music.wav 和 effects.wav。
+在独立树根目录用下述制片依赖和定稿本身合片。只复制 H.264 画面；输出到新目录，包含 V22.3.mp4、同名混音 WAV、music.wav 和 effects.wav。
 
 ~~~powershell
-$video='D:/CODE/Project/_Artifacts/shiyun-gacha/v22.1/animatic/V22.1-一匙载舟.mp4'
+$video='D:/CODE/Project/_Artifacts/shiyun-gacha/v22.3/animatic/V22.3-一匙载舟·过桥听水（实录拟音版）.mp4'
 python -B -m unittest -v tools.lunch.river.test_field
 if ($LASTEXITCODE) { throw '检查午餐实录和乐轨' }
 python -B -m tools.lunch.river.field $video build/river/recorded
@@ -31,6 +31,8 @@ python -B -m tools.lunch.river.field $video build/river/recorded
 
 - `camera`：从 [A 版摄影机](river/motion.py)导出盘底位置、焦距和姿态；[首盘跟镜](../../app/src/feast/java/com/suian/shiyungacha/NoonLens.kt)按绝对时间把真实网格交给入格轨迹。独立食器审片的单测也只需这张数表。
 - `canal`、`room`：[水乡](../../app/src/feast/java/com/suian/shiyungacha/RiverScene.kt)分别移动岸、柳、桥、倒影与金叶；[水榭](../../app/src/feast/java/com/suian/shiyungacha/NoonStage.kt)由 13 个空景机位及其射线采样网格重投影。画幅以原片为准，不把食物、题字烘进漆盘。
+  - 茶室的 [NRM1 网格](river/room_grid.py) 保留 1/8 像素坐标。每个机位首帧独立，随后记录相对前一帧的变化；每帧再按列存相邻行差值，仍是小端有符号 16 位整数。[手机读取](../../app/src/feast/java/com/suian/shiyungacha/NoonGrid.kt)按相反顺序还原，随机跳帧不需要补算前面的画面。
+  - 桥、拱腹、柳与金叶用无损 WebP。四层按原 PNG 的 Android 舍入规则预乘透明度，解码时不能再乘一次。釉面、远岸和茶室的 JPEG 沿用原图尺寸、量化与采样，只优化熵编码。
 - `sound`：从本仓库原件输出整段混音、单独音乐、单独拟音三条 Ogg。两个开关都关时不启动播放器。
 
 ## 只换声音，不重画镜头

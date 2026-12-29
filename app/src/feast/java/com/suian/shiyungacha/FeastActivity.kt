@@ -61,7 +61,7 @@ class FeastActivity : ComponentActivity() {
                 val track = scene.sound(rules.music, rules.effects)
                 audio = track?.let(::prepareTrack)
                 audio?.setOnErrorListener { _, what, extra ->
-                    Log.e("Feast19", "${scene.version} audio error $what/$extra")
+                    Log.e("Feast19", "${scene.folder} ${scene.version} audio error $what/$extra")
                     releaseTrack()
                     if (::desk.isInitialized) desk.fail()
                     true

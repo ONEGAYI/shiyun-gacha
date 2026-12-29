@@ -44,7 +44,7 @@ def camera():
 
 
 def sounds():
-    """V22.3 使用实录水声、瓷响与落桌，保留 A 版配乐和原让位曲线。"""
+    """《一匙载舟》1.0 使用实录水声、瓷响与落桌，保留 A 版配乐和原让位曲线。"""
     from tools.lunch.river import field
     from tools.meal_audio import RATE, soundtrack
     return soundtrack(*field.stems(), round(DURATION * RATE))
@@ -78,6 +78,31 @@ def river():
     return np.array(rows, dtype='<f4')
 
 
+def save_layer(out, name, image):
+    from PIL import Image
+    # 按旧 PNG 在 Android 上的舍入方式做预乘。直接解 WebP 会在半透明边缘相差一级。
+    rgba = np.array(image, dtype=np.uint16)
+    rgba[..., :3] = (rgba[..., :3] * rgba[..., 3:] + 127) // 255
+    Image.fromarray(rgba.astype('u1')).save(out / f'{name}.webp', lossless=True, exact=True, method=6)
+
+
+def save_view(out, name, image, frame=''):
+    # 用各自原有的量化和采样从源图编码一次；optimize 只优化霍夫曼表。
+    options = {
+        'glaze': dict(quality=93, subsampling=0),
+        'shore': dict(quality=94),
+        'room': dict(quality=92, subsampling=0),
+    }
+    image.save(out / f'{name}{frame}.jpg', optimize=True, **options[name])
+
+
+def ink_layer(glaze, src, width):
+    from PIL import Image
+    img = Image.fromarray(glaze.cobalt()[np.asarray(src.getchannel('L'))])
+    img.putalpha(src.getchannel('A'))
+    return img.resize((width, round(src.height*width/src.width)), Image.Resampling.LANCZOS)
+
+
 def banks(out, market, worktop):
     import compose
     import porcelain_in as entry
@@ -87,14 +112,12 @@ def banks(out, market, worktop):
     studio = compose.Studio(market=market, worktop=worktop)
     for frame in (0, 20, 27, 34, 42, 54):
         bowl = studio.base(0.) if frame == 0 else entry._enter(frame/FPS, studio)
-        bowl.save(out/f'glaze{frame}.jpg', quality=93, subsampling=0)
+        save_view(out, 'glaze', bowl, frame)
     # 远岸与近岸分离。中央为真正印到匙底的水乡，画外额外三分之一给摇镜留余幅。
     mural = compose.wide_canal()
-    mural.crop((540, 72, 1620, 1872)).save(out/'shore.jpg', quality=94)
+    save_view(out, 'shore', mural.crop((540, 72, 1620, 1872)))
     for name, src, width in [('bridge', g.bridge(), 1470), ('willow', g.willow(0), 432)]:
-        img = Image.fromarray(g.cobalt()[np.asarray(src.getchannel('L'))])
-        img.putalpha(src.getchannel('A'))
-        img.resize((width, round(src.height*width/src.width)), Image.Resampling.LANCZOS).save(out/f'{name}.png')
+        save_layer(out, name, ink_layer(g, src, width))
     # 拱腹圆筒展开为由洞口向外的同心券石，半径一倍以外的部分被前桥遮住。
     v, u = (np.mgrid[-512:512, -512:512].astype('f')+.5)/128
     r = np.hypot(u, v)
@@ -105,7 +128,7 @@ def banks(out, market, worktop):
     level += 76*g.clip((1.36-r)*2.8)**2 - 21*g.clip(1-seam*16) + 17*g.clip(1-abs(seam-.085)*22)
     vault = Image.fromarray(g.cobalt()[g.byte(level)])
     vault.putalpha(Image.fromarray(g.byte(255*g.clip((r-1)*128))))
-    vault.save(out/'vault.png')
+    save_layer(out, 'vault', vault)
     # 在黑白两种底色上取差，留下半透明暖晕和叶缘。飞行、翻面和倒影由屏幕时钟控制。
     bg = [Image.new('RGB', (320, 320), (k, k, k)) for k in (0, 255)]
     for im in bg:
@@ -114,7 +137,7 @@ def banks(out, market, worktop):
     a = np.clip(255-(white-black).mean(2), 0, 255)
     leaf = Image.fromarray(g.byte(black*255/np.maximum(1., a[..., None])))
     leaf.putalpha(Image.fromarray(g.byte(a)))
-    leaf.save(out/'leaf.png')
+    save_layer(out, 'leaf', leaf)
 
 
 def bake(work):
@@ -177,22 +200,25 @@ def cover(pos):
 
 def pack(work, out):
     import cv2
+    import room_grid
     from PIL import Image
     with (out / 'room.bin').open('wb') as dest:
-        np.array([NX, NY, len(VIEWS), *VIEWS], dtype='<i4').tofile(dest)
+        room_grid.write_header(dest, NX, NY, VIEWS)
         for j, frame in enumerate(VIEWS):
             with Image.open(work / f'{frame}.png') as im:
-                im.convert('RGB').save(out / f'room{frame}.jpg', quality=92, subsampling=0)
+                save_view(out, 'room', im.convert('RGB'), frame)
             cloud = np.load(work / f'{frame}.npy')
             start = VIEWS[max(j-1, 0)]
             end = VIEWS[min(j+1, len(VIEWS)-1)]
+            positions = []
             for i in range(start, end+1):
                 pos = project(cloud, frame/FPS, i/FPS)
                 # 遮挡突变处把视差分摊至相邻格点，保留整张纸的投影连续性。
                 soft = cv2.GaussianBlur(pos, (5, 5), .83, borderType=cv2.BORDER_REPLICATE)
                 pos[1:-1, 1:-1] = soft[1:-1, 1:-1]
                 cover(pos)
-                np.clip(np.rint(pos*8), -32768, 32767).astype('<i2').tofile(dest)
+                positions.append(np.clip(np.rint(pos*8), -32768, 32767).astype('<i2'))
+            room_grid.write_view(dest, positions)
 
 
 def main():

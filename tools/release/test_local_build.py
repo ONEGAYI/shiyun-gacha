@@ -110,8 +110,11 @@ class BuildTests(LocalFixture):
                         self.assertEqual(sys.executable, argv[0])
                 self.assertEqual([":app:prepareBasePack", ":app:testProbeUnitTest",
                                   ":app:lintProbe", ":app:assembleProbe"], tasks)
-                self.assertEqual(["tools/release", "tools/pack"],
-                                 [a[a.index("-s") + 1] for a in commands if "discover" in a])
+                self.assertEqual([
+                    ("tools/release", "test_*.py"), ("tools/breakfast", "test_compact.py"),
+                    ("tools/breakfast", "test_mobile_trays.py"), ("tools/breakfast", "test_tray_quality.py"),
+                    ("tools/pack", "test_*.py"),
+                ], [(a[a.index("-s") + 1], a[a.index("-p") + 1]) for a in commands if "discover" in a])
                 self.assertTrue(any("tools/test_family_build.py" in a for a in commands))
                 patterns = next(Path(a[-1]) for a in commands if "tools/pack/egg_patterns.py" in a)
                 self.assertFalse(patterns.exists())

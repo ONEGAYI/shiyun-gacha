@@ -116,6 +116,9 @@ _SEAL = replace(
     chapters=tuple((t, label, 588 / 60, 6) if label == "推盘" else (t, label, still, y)
                    for t, label, still, y in _FOR_YOU.chapters))
 _MAIN = {
+    "v31-animatic/V31-三餐开席·家庭版模拟器实录.mp4": _Cut(
+        "三餐开席 · 家庭版", "实录", 9., "模拟器实录，依次体验三餐。",
+        chapters=((4., "早餐", 10., 55), (26., "午餐", 30., 55), (45., "晚餐", 50., 55))),
     "v19_2-animatic/V19.2-出笼跟镜.mp4": _Cut(
         "出笼跟镜 · 三维食签墙", "实录", 12.0418,
         "首盘先坐在篦面，随笼口推近，从蒸汽里显出再端起。与 V19.1 使用相同搭配、换菜和《云上来客》原声。",
@@ -315,18 +318,30 @@ def _version(key: str) -> str:
     return "V" + number.replace("_", ".")
 
 
+# 文件仍用制片时的路径作稳定键；展示版号按三餐各自发行，不改链接和收藏。
+_FINAL = {
+    "v22_3-animatic/V22.3-一匙载舟·过桥听水（实录拟音版）.mp4": ("午餐", _Cut("一匙载舟", "正片", 2.1, "青花水乡收进瓷匙，漆盘回到桌上。",
+        chapters=((0., "入画", .65, 55), (2., "行舟", 2.5, 53), (4.3, "回匙", 4.55, 55), (6.85, "落盘", 7.25, 57)))),
+    "v26_7-animatic/V26.7-早雀打滑·晨窗听雀（实录拟音版）.mp4": ("早餐", _Cut("早雀打滑", "正片", 1.4, "花窗吹开，早雀随白纱探入屋里。",
+        chapters=((0., "早雀", .65, 54), (3., "打滑", 3.9, 61), (5.3, "开窗", 5.45, 44), (6., "掀帘", 6.3, 76), (7.45, "入席", 8.35, 57)))),
+    "v30_4-animatic/V30.4-折夜成席·月归灯下（弦乐连奏版）.mp4": ("晚餐", _Cut("折夜成席", "正片", 4.6, "月印碎开，折纸里的月光落到碗底。",
+        chapters=((0., "入夜", 1., 50), (3., "折纸", 3.25, 53), (5.4, "月印", 5.55, 50), (6.5, "开匣", 6.65, 53), (7.5, "入席", 8.15, 53)))),
+}
+
+
 def describe(key: str, duration: float) -> dict:
     version = _version(key)
-    cut = _MAIN.get(key) or _EXTRAS.get(key)
+    series, cut = _FINAL.get(key, (None, _MAIN.get(key) or _EXTRAS.get(key)))
     if not cut:
         title, poster, note = _TAKES.get(key, (
             Path(key).stem, duration / 3, "按所在目录归档，尚未标记分镜与触梁时间。"))
         cut = _Cut(title, "试拍", poster, note)
     return {
-        "version": version,
+        "version": "1.0" if series else version,
+        **({"series": series} if series else {}),
         "title": cut.title,
         "kind": cut.kind,
-        "primary": key in _MAIN,
+        "primary": bool(series) or key in _MAIN,
         "order": round(float(version.removeprefix("V")) * 1000) + cut.order_offset,
         "poster": cut.poster if cut.poster < duration else duration / 3,
         **({"posterY": cut.poster_y} if cut.poster_y is not None else {}),

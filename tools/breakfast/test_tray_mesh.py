@@ -112,7 +112,7 @@ class Assets(unittest.TestCase):
 
     def check_folder(self, folder, targets):
         expected = {r.slug for r in MENU} | {"tea_egg", "soy_milk"}
-        self.assertEqual(len(expected), 20)
+        self.assertEqual(len(expected), len(MENU) + 2)
         found = {p.stem for p in folder.glob("*.tray")}
         if targets:
             self.assertTrue(set(targets) <= expected & found)

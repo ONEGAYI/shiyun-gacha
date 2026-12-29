@@ -112,7 +112,7 @@ function label(button, name, text) {
 
 export function monitorLabel(clip) {
   // 手机下栏会截断同名主片，全屏则只有这两个标签。
-  return sealTrack(clip)?.label || clip.title.match(/^第一筷，给你 · (云上来客|晨光版|原声版)$/)?.[1] || clip.version;
+  return sealTrack(clip)?.label || clip.title.match(/^第一筷，给你 · (云上来客|晨光版|原声版)$/)?.[1] || edition(clip);
 }
 
 function screen(clip, slot, monitor) {
@@ -123,7 +123,7 @@ function screen(clip, slot, monitor) {
   const video = pane.querySelector("video");
   video.muted = slot === "B";
   video.src = clip.url;
-  video.setAttribute("aria-label", clip.version + " " + clip.title);
+  video.setAttribute("aria-label", edition(clip) + " " + clip.title);
   const id = document.createElement(monitor ? "button" : "span");
   id.className = "pj-id";
   if (monitor) {
@@ -131,7 +131,7 @@ function screen(clip, slot, monitor) {
     label(id, "volume", "监听 " + slot + "：" + clip.title);
     id.append(slot + " " + monitorLabel(clip));
   } else {
-    id.append(slot + "　" + clip.version);
+    id.append(slot + "　" + edition(clip));
   }
   pane.append(id);
   for (const img of pane.querySelectorAll("img")) {
@@ -141,13 +141,17 @@ function screen(clip, slot, monitor) {
   return pane;
 }
 
+export function edition(clip) {
+  return clip.series ? clip.series + " " + clip.version : clip.version;
+}
+
 export function createPlayer(root, { onFrame, onError }) {
   root.classList.add("projector");
   const prefs = { rate: 1, volume: 1, muted: false, detail: true };
   let current;
 
   function keydown(event) {
-    if (!current || ![" ", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
+    if (!current || root.closest("[hidden]") || ![" ", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
     const dialogs = document.querySelectorAll('dialog[open], [role="dialog"], [aria-modal="true"]');
     const blocked = Array.from(dialogs).some(el => el.getClientRects().length > 0);
     const command = shortcut(event, blocked);
@@ -165,6 +169,7 @@ export function createPlayer(root, { onFrame, onError }) {
     },
     seek: t => current?.seek(t),
     toggle: () => current?.toggle(),
+    pause: () => current?.pause(),
     step: delta => current?.step(delta),
     destroy() {
       document.removeEventListener("keydown", keydown);
@@ -468,7 +473,7 @@ function mount(root, a, b, prefs, onFrame, onError) {
 
   render(0);
   return {
-    seek, step, toggle,
+    seek, step, toggle, pause,
     dispose() {
       disposed = true;
       cancelAnimationFrame(raf);

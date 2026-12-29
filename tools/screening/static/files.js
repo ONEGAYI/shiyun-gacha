@@ -1,3 +1,4 @@
+import {edition} from "./player.js"
 import {$,btn,el,icon,stamp,thumb,size,toast,upload,change,reveal} from "./ui.js"
 
 export function createFiles({beforeChange,afterChange,onConflict,available}){
@@ -61,7 +62,7 @@ export function createFiles({beforeChange,afterChange,onConflict,available}){
   function summary(c){
     const row=el("div","detail")
     const text=el("div")
-    text.append(el("h3","",c.title),el("p","",c.version+" · "+stamp(c.duration)+" · "+size(c.size)))
+    text.append(el("h3","",c.title),el("p","",edition(c)+" · "+stamp(c.duration)+" · "+size(c.size)))
     row.append(thumb(c),text);body.append(row)
   }
   function primary(action,fn){

@@ -1,5 +1,7 @@
 package com.suian.shiyungacha
 
+private val wordSeparator = Regex("""[\s\p{Z}]+""")
+
 /** 只记录稳定 ID。缺包期间不删位置，补齐后仍回原处。 */
 internal data class PickerLayout(val order: List<String> = emptyList(), val hidden: Set<String> = emptySet()) {
     fun move(id: String, step: Int, available: Set<String>): PickerLayout {
@@ -52,8 +54,8 @@ private fun distinguish(names: Map<String, String>): Map<String, String> {
 }
 
 internal class PickerColumns(
-    private val items: List<MenuDish>, categories: List<MenuCategory>, labels: PackLabels,
-    prefs: PickerLayout = PickerLayout(),
+    private val items: List<MenuDish>, categories: List<MenuCategory>, private val labels: PackLabels,
+    prefs: PickerLayout = PickerLayout(), private val foods: Map<String, PackFood> = emptyMap(),
 ) {
     val all: Map<String, PickerTab>
     val visible: Map<String, PickerTab>
@@ -95,6 +97,42 @@ internal class PickerColumns(
 
     fun active(id: String?) = visible[id] ?: visible.values.first()
 
-    fun shelf(id: String, filters: Map<String, String>) = PickerShelf(items, active(id),
-        valid(filters).mapKeys { visible.getValue(it.key) })
+    // 只在开始搜索时整理一次。字段间留空格，避免一个词跨过菜名和分类的边界。
+    private val searchText by lazy {
+        val builtIn = PickerAxis.entries.associate { it.id to all.getValue(it.id) }
+        items.map { dish ->
+            buildSet {
+                add(dish.name)
+                dish.foodId?.let { add(it) }
+                foods[dish.foodId]?.let { food ->
+                    add(food.name)
+                    addAll(food.aliases)
+                }
+                // 导入菜单的原标签可能不在本机选项里，内置标签也可能有新的显示名。
+                addAll(dish.flavors)
+                addAll(dish.methods)
+                addAll(dish.ingredients)
+                for (tab in builtIn.values) {
+                    tab.values(dish).mapNotNullTo(this) { if (it == UNTAGGED) null else tab.choices[it] }
+                }
+                // 只看这道菜绑定的扩展分栏，不让没有「菜系」标签的菜也命中「菜系」。
+                for (tag in labels.tagsFor(dish.foodId)) {
+                    if (tag.facet in builtIn) continue
+                    val tab = all.getValue(tag.facet)
+                    add(tab.label)
+                    add(tab.choices.getValue(tag.id))
+                }
+            }.joinToString(" ").lowercase()
+        }
+    }
+
+    private fun search(query: String): List<MenuDish> {
+        if (query.isBlank()) return items
+        val words = query.trim().lowercase().split(wordSeparator)
+        return items.filterIndexed { index, _ -> words.all { it in searchText[index] } }
+    }
+
+    // 筛选是否有效只看完整货架，搜索暂时没有命中也要保留它。
+    fun shelf(id: String, filters: Map<String, String>, query: String = "") =
+        PickerShelf(search(query), active(id), valid(filters).mapKeys { visible.getValue(it.key) })
 }

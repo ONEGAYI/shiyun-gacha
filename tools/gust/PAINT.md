@@ -1,6 +1,6 @@
 # 早雀打滑 · 画版与配乐
 
-## V26.7 · 晨窗听雀
+## 早餐《早雀打滑》1.0 · 晨窗听雀
 
 [播放实录拟音版](http://127.0.0.1:47652/#c4aece9524655231b843161c217fe23a) · [与 V26.6 对听](http://127.0.0.1:47652/#c4aece9524655231b843161c217fe23a:68e725573bbe583188194ab21b68f33a)。先听落脚和两啄是不是两种材质，再听 2.53 秒溅水、勾沿后的两次扑腾。风只带动木窗，进屋前是两只爪尖先后着力和一幅纱帘拂过。所有画帧和《扑进晨光》与 V26.6 一致。[家庭版](MOBILE.md)使用这一版的配乐与实录分轨。
 
@@ -23,10 +23,10 @@
 
 ### 重建实录版
 
-在独立树根目录使用 Python、NumPy 和 FFmpeg。输入 V26.4 至 V26.6 任一画版，仅读其视频轨。输出目录需尚不存在；生成 V26.7.mp4、同名 WAV、music.wav 与 effects.wav。缺少素材时直接报错，不退回旧声音。
+在独立树根目录使用 Python、NumPy 和 FFmpeg。用定稿本身作画面输入，只复制视频轨，不叠加原声。输出目录需尚不存在；生成 V26.7.mp4、同名 WAV、music.wav 与 effects.wav。缺少素材时直接报错，不退回旧声音。
 
 ~~~powershell
-$video='D:/CODE/Project/_Artifacts/shiyun-gacha/v26.6/animatic/V26.6-早雀打滑·一拂入室.mp4'
+$video='D:/CODE/Project/_Artifacts/shiyun-gacha/v26.7/animatic/V26.7-早雀打滑·晨窗听雀（实录拟音版）.mp4'
 python -B -m unittest discover -s tools/gust -p test_dawn.py -v
 if ($LASTEXITCODE) { throw '请检查实录与动作同步' }
 python -B tools/gust/dawn.py $video build/gust/recorded --recorded
@@ -49,7 +49,7 @@ python -B tools/gust/dawn.py $video build/gust/linen --linen
 
 ## V26.5 · 扑进晨光
 
-[听配乐版](http://127.0.0.1:47652/#f928d566c0f354589e4d1950f229ba7b) · [与 V26.4 纯拟音版对听](http://127.0.0.1:47652/#f928d566c0f354589e4d1950f229ba7b:915d79c364ee506c808341c650e709b0)。同屏时只听左侧，交换左右后重播即可听另一版。两版共用原画和拟音；[手机画面](MOBILE.md)源自 V26.4，声音采用 V26.7。
+[听配乐版](http://127.0.0.1:47652/#f928d566c0f354589e4d1950f229ba7b) · [与 V26.4 纯拟音版对听](http://127.0.0.1:47652/#f928d566c0f354589e4d1950f229ba7b:915d79c364ee506c808341c650e709b0)。同屏时只听左侧，交换左右后重播即可听另一版。两版共用原画和拟音；[手机画面](MOBILE.md)源自 V26.4，声音采用早餐 1.0。
 
 [配乐原件](../../art/audio/sparrow-sun.wav)由 Sound 为这段动画生成。F52、62 两啄落在木管的停顿里。F93 勾住石沿后，木管才追着两轮扑翅跳起来；[混音](dawn.py)只把这句推迟 9 帧，没改速度。听过拂帘声，木管迎着室内晨光，把开场的短句拉长唱完。
 

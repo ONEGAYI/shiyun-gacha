@@ -36,9 +36,16 @@ def water = bake('canal', pigment) { task ->
     task.dependsOn 'syncStageAssets', 'prepareFeastTable'
     task.inputs.files(market.map { it.asFileTree.matching { include 'noon.glb', 'atlunch.glb', 'willow.webp' } }, lacquer)
     task.args market.get().asFile, lacquer.get().asFile
+    // 增量升级也只打包一套图层。限于此任务原来写出的四个文件。
+    def oldPng = ['bridge', 'willow', 'vault', 'leaf'].collect { name ->
+        assets.canal.get().file("noon/${name}.png").asFile
+    }
+    task.outputs.upToDateWhen { !oldPng.any { it.exists() } }
+    task.doLast { project.delete(oldPng) }
 }
 def room = bake('room', pigment) { task ->
     task.inputs.files(fileTree(river) { include 'film.py', 'tableau.py', 'teahouse.py', 'inkboat.py' })
+    task.inputs.file(new File(river, 'room_grid.py')).withPathSensitivity(PathSensitivity.RELATIVE)
     task.inputs.file(rootProject.file('tools/art/render_device.py')).withPathSensitivity(PathSensitivity.RELATIVE)
     task.inputs.property('renderDevice', providers.environmentVariable('SHIYUN_RENDER_DEVICE').getOrElse(''))
     task.inputs.property('blender', providers.environmentVariable('BLENDER').getOrElse('blender'))

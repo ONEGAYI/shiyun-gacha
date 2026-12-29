@@ -4,6 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DeskShowTest {
+    @Test fun releasesAreNumberedPerMeal() {
+        assertEquals(listOf("1.0", "1.0", "1.0"), FamilyScene.entries.map { it.version })
+        assertEquals(3, FamilyScene.entries.map { it.folder }.distinct().size)
+    }
+
     @Test fun waitForTheActualAudioOriginThenCoastPastTheEndOfTheTrack() {
         for ((scene, delay) in listOf(
             FamilyScene.NOON to 88L, FamilyScene.SPARROW to 169L, FamilyScene.FOLD to 202L,

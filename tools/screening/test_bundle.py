@@ -1,4 +1,4 @@
-"""分发件必须只含源代码并能脱离 Git 目录启动，关闭时不影响其他进程。"""
+"""分发件必须只含程序与官方菜单并能脱离 Git 目录启动，关闭时不影响其他进程。"""
 import http.client
 import json
 from pathlib import Path
@@ -24,7 +24,8 @@ class PublishedRoom(unittest.TestCase):
             with ZipFile(archive) as src:
                 self.assertIn("static/player.js",src.namelist())
                 self.assertNotIn("test_server.py",src.namelist())
-                self.assertFalse(any(n.endswith(("mp4","webm","jpg","log","apk","json")) for n in src.namelist()))
+                self.assertEqual([n for n in src.namelist() if n.endswith("json")], ["static/menu.json"])
+                self.assertFalse(any(n.endswith(("mp4","webm","jpg","log","apk","webp","tray","sypack")) for n in src.namelist()))
             with socket.socket() as s:
                 s.bind(("127.0.0.1",0))
                 port=s.getsockname()[1]
