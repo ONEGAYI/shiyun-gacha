@@ -179,12 +179,13 @@ internal fun SettingsSheet(home: HomeControl, packs: PackTransferState?, report:
     fun change(next: TableRules) = home.settings(book.copy(rules = next))
     Sheet("设置", close, { FlatAction("完成", close) }) {
         if (packs != null) {
+            val changes = packs.library?.let { book.categoryChanges(it).size } ?: 0
             Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).clickable(role = Role.Button) {
                 close()
                 packs.show()
             }, verticalAlignment = Alignment.CenterVertically) {
                 Text("资源包", Modifier.weight(1f), style = ink(18, Ochre))
-                Text("管理与导入", style = ink(16, Vermilion))
+                Text(if (changes == 0) "管理与导入" else "分类待查看 · $changes 项", style = ink(16, Vermilion))
             }
             Divider()
         }

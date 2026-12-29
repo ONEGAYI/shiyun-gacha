@@ -33,7 +33,11 @@ internal object MenuCodec {
         put("id", d.id)
         put("name", d.name)
         put("model", d.model)
-        if (!legacyZip) put("foodId", d.foodId)
+        if (!legacyZip) {
+            put("foodId", d.foodId)
+            put("packName", d.packName)
+            d.packCategories?.let { put("packCategories", JSONArray(it)) }
+        }
         put("categories", JSONArray(d.groups))
         put("flavors", JSONArray(d.flavors))
         put("methods", JSONArray(d.methods))
@@ -46,7 +50,8 @@ internal object MenuCodec {
         return MenuDish(
             o.getString("id"), o.getString("name"), model, o.strings("categories"),
             o.strings("flavors"), o.strings("methods"), o.strings("ingredients"), o.text("photo"),
-            o.text("foodId") ?: LegacyFoods.foodId(model)
+            o.text("foodId") ?: LegacyFoods.foodId(model),
+            o.text("packName"), if (o.has("packCategories")) o.strings("packCategories") else null
         )
     }
 

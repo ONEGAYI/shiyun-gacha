@@ -23,6 +23,8 @@ internal data class ResourcePack(
 ) {
     val paths get() = files.keys
 
+    fun sameFile(path: String, other: ResourcePack) = files.getValue(path) == other.files.getValue(path)
+
     fun bytes(path: String): ByteArray {
         val (size, crc) = files.getValue(path)
         return ZipFile(file).use { zip ->

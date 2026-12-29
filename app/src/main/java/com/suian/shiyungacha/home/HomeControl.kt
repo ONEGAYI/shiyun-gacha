@@ -42,6 +42,16 @@ internal class HomeControl(
     fun preset(name: String?) { settings(book.pickPreset(name)) }
     fun show(extra: ExtraSheet?) { sheet = extra; notice = null }
 
+    fun followPacks(library: PackLibrary) {
+        val next = path.copy(lobby = book.followPacks(library), basket = path.basket?.followPacks(library))
+        if (next != path) set(next, durable = true)
+    }
+
+    fun resolveCategory(change: CategoryChange, sync: Boolean): Boolean {
+        val next = book.resolveCategory(change, sync)
+        return next != book && set(path.copy(lobby = next), durable = true)
+    }
+
     fun returned() {
         busy = false
         revision++
