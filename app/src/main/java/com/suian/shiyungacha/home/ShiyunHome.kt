@@ -149,7 +149,13 @@ private fun FamilyMarket(
     val drag = rememberDraggableState { dx -> move(scroll.value.drag(-dx / width, last)) }
     // 文档选择器返回时编辑页可能已被系统重建，回调始终使用最新菜单。
     val catalog = home.room?.catalog.orEmpty()
-    val packs = home.room?.packs?.let { rememberPackTransfer(home, it) }
+    val packs = home.room?.packs?.let { store ->
+        rememberPackTransfer(home, store) { menu ->
+            home.settings(home.book.choose(menu.id))
+            move(MarketScroll(menu.meal.ordinal))
+            home.measure()
+        }
+    }
     val transfer = rememberMenuTransfer(catalog, { home.path.previewImport(it) }) { menu ->
         home.importMenu(menu).also { saved ->
             if (saved) move(MarketScroll(menu.meal.ordinal))

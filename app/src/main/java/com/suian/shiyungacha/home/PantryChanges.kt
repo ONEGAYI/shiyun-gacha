@@ -13,6 +13,8 @@ private fun MenuDish.pack() = JSONObject().apply {
     put("name", name)
     put("model", model)
     put("foodId", foodId)
+    put("packName", packName)
+    packCategories?.let { put("packCategories", JSONArray(it)) }
     put("photo", photo)
     put("groups", JSONArray(groups))
     put("flavors", JSONArray(flavors))
@@ -29,11 +31,24 @@ private fun unpack(id: String, data: String): MenuDish {
     val model = row.optString("model").ifEmpty { null }
     return MenuDish(id, row.getString("name"), model,
         tags("groups"), tags("flavors"), tags("methods"), tags("ingredients"),
-        row.optString("photo").ifEmpty { null }, row.optString("foodId").ifEmpty { LegacyFoods.foodId(model) })
+        row.optString("photo").ifEmpty { null }, row.optString("foodId").ifEmpty { LegacyFoods.foodId(model) },
+        row.optString("packName").ifEmpty { null }, if (row.has("packCategories")) tags("packCategories") else null)
 }
 
 internal fun EditBasket.looseDishes() = fields.filterKeys { it.startsWith(LOOSE) }
     .map { (key, value) -> unpack(key.removePrefix(LOOSE), value) }
+
+/** 未勾选的行也跟随未改过的菜名；不碰正在输入的文字。 */
+internal fun EditBasket.followPacks(library: PackLibrary): EditBasket {
+    val updated = fields.mapValues { (key, value) ->
+        if (key.startsWith(LOOSE)) {
+            val dish = unpack(key.removePrefix(LOOSE), value)
+            val next = dish.followPacks(library)
+            if (next != dish) next.pack() else value
+        } else value
+    }
+    return copy(menu = menu.followPacks(library), fields = updated)
+}
 
 internal fun EditBasket.toggleDish(dish: MenuDish): EditBasket {
     val old = menu.dishes.find { it.id == dish.id }
@@ -70,7 +85,10 @@ internal fun EditBasket.acceptDish(): EditBasket? {
         menu.dishes + input.copy(id = UUID.randomUUID().toString(), name = name)
     } else {
         if (menu.dishes.none { it.id == editingId }) return null
-        menu.dishes.map { if (it.id == editingId) input.copy(name = name) else it }
+        menu.dishes.map {
+            if (it.id == editingId) input.copy(name = name, packName = input.packName?.takeIf { it == name })
+            else it
+        }
     }
     return clearInput().copy(menu = menu.copy(dishes = dishes), allowRepeat = false)
 }
