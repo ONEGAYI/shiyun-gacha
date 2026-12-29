@@ -1,0 +1,142 @@
+"""只在临时 Git 仓库验证发行身份；Gradle、资产制作、暂存调用全部模拟。"""
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import distribution as dist
+import local_build
+
+
+TAG = "v1.2.3"
+LOG = """## Unreleased - 开发中
+
+## 1.2.3 - 2026-12-28
+
+本次更新。
+
+### 改进
+
+- 可以在本机预演。
+"""
+
+
+class LocalFixture(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory())) / "独立 工作树"
+        self.enterContext(patch.multiple(dist, ROOT=self.root, BUILD=self.root / "app/build"))
+        (self.root / "app").mkdir(parents=True)
+        (self.root / "app/version.properties").write_text("versionName=1.2.3\nversionCode=15\n")
+
+
+class SourceTests(LocalFixture):
+    def git(self, *args):
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+                   XDG_CONFIG_HOME=str(self.root))
+        return subprocess.check_output(["git", "-c", "user.name=Local test", "-c",
+                                        "user.email=test@example.invalid", *args],
+                                       cwd=self.root, env=env, encoding="utf-8", stderr=subprocess.STDOUT).strip()
+
+    def checkout(self, changelog):
+        (self.root / "CHANGELOG.md").write_text(changelog, encoding="utf-8-sig")
+        self.git("init", "-b", "main")
+        self.git("add", ".")
+        self.git("commit", "-m", "fixture")
+        self.git("tag", "-a", TAG, "-m", "fixture")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "--detach", TAG)
+
+    def test_annotated_tag_returns_commit_and_requires_a_clean_checkout(self):
+        self.checkout(LOG)
+        self.assertEqual(self.git("rev-parse", "HEAD"), local_build.check_source(TAG))
+        with self.assertRaises(ValueError):
+            local_build.check_source("v1.2.4")
+        self.git("config", "status.showUntrackedFiles", "no")
+        (self.root / "untracked").touch()
+        with self.assertRaisesRegex(ValueError, "工作树"):
+            local_build.check_source(TAG)
+        self.git("add", "untracked")
+        with self.assertRaisesRegex(ValueError, "工作树"):
+            local_build.check_source(TAG)
+        self.git("commit", "-m", "ahead")
+        with self.assertRaisesRegex(ValueError, "标签"):
+            local_build.check_source(TAG)
+
+    def test_clean_tag_with_unreleased_notes_is_rejected(self):
+        self.checkout(LOG.replace("## 1.", "### 修复\n\n- 尚未结转。\n\n## 1."))
+        with self.assertRaisesRegex(ValueError, "Unreleased"):
+            local_build.check_source(TAG)
+
+
+class BuildTests(LocalFixture):
+    def setUp(self):
+        super().setUp()
+        self.output = self.root / "暂存"
+        env = dict(os.environ, ANDROID_HOME=str(self.root / "sdk"), GITHUB_REPOSITORY="wrong/fork")
+        self.enterContext(patch.object(os, "environ", env))
+        self.stage = self.enterContext(patch.object(dist, "stage"))
+        self.run = self.enterContext(patch.object(subprocess, "run"))
+
+    def test_all_gates_use_the_same_build_and_only_unit_tests_force_a_rerun(self):
+        for offline, device in [(True, None), (False, "CPU")]:
+            with self.subTest(offline=offline, device=device):
+                self.run.reset_mock()
+                self.stage.reset_mock()
+                os.environ.pop("SHIYUN_RENDER_DEVICE", None)
+                if device:
+                    os.environ["SHIYUN_RENDER_DEVICE"] = device
+                local_build.build(TAG, self.output, offline)
+                self.stage.assert_called_once_with("1.2.3", 15, TAG, output=self.output,
+                                                   repo="ONEGAYI/shiyun-gacha")
+                calls = self.run.call_args_list
+                commands = [list(map(str, call.args[0])) for call in calls]
+                wrapper = dist.ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
+                tasks = []
+                for call, argv in zip(calls, commands):
+                    self.assertTrue(call.kwargs["check"])
+                    self.assertEqual(dist.ROOT, call.kwargs["cwd"])
+                    if argv[0] == str(wrapper):
+                        self.assertEqual(offline, "--offline" in argv)
+                        self.assertIn("-PshiyunDistribution=true", argv)
+                        self.assertNotIn("--rerun-tasks", argv)
+                        if ":app:testProbeUnitTest" in argv:
+                            self.assertEqual("--rerun", argv[argv.index(":app:testProbeUnitTest") + 1])
+                        self.assertEqual(device, call.kwargs["env"].get("SHIYUN_RENDER_DEVICE"))
+                        tasks.extend(arg for arg in argv if arg.startswith(":app:"))
+                    else:
+                        self.assertEqual(sys.executable, argv[0])
+                self.assertEqual([":app:prepareBasePack", ":app:testProbeUnitTest",
+                                  ":app:lintProbe", ":app:assembleProbe"], tasks)
+                self.assertEqual(["tools/release", "tools/pack"],
+                                 [a[a.index("-s") + 1] for a in commands if "discover" in a])
+                self.assertTrue(any("tools/test_family_build.py" in a for a in commands))
+                patterns = next(Path(a[-1]) for a in commands if "tools/pack/egg_patterns.py" in a)
+                self.assertFalse(patterns.exists())
+                for marker in ["tools/pack", ":app:testProbeUnitTest"]:
+                    env = next(call.kwargs["env"] for call in calls if marker in call.args[0])
+                    self.assertEqual(dist.BUILD / "packs/base.sypack", Path(env["SHIYUN_BASE_PACK"]))
+                    self.assertEqual(dist.BUILD / "generated", Path(env["SHIYUN_BAKED"]))
+                    self.assertEqual(patterns / "shiyun-red.sypack", Path(env["SHIYUN_EGG_PATTERN"]))
+
+    def test_no_rebuild_over_a_previous_preview_or_without_sdk(self):
+        self.output.mkdir()
+        with self.assertRaises(FileExistsError):
+            local_build.build(TAG, self.output, False)
+        os.environ.pop("ANDROID_HOME")
+        with self.assertRaisesRegex(ValueError, "ANDROID_HOME"):
+            local_build.build(TAG, self.root / "new", False)
+        self.run.assert_not_called()
+        self.stage.assert_not_called()
+
+    def test_failed_gate_stops_before_staging(self):
+        def fail(argv, **kwargs):
+            if "tools/pack" in argv:
+                raise subprocess.CalledProcessError(1, argv)
+        self.run.side_effect = fail
+        with self.assertRaises(subprocess.CalledProcessError):
+            local_build.build(TAG, self.output, True)
+        self.assertIn("tools/pack", self.run.call_args.args[0])
+        self.stage.assert_not_called()

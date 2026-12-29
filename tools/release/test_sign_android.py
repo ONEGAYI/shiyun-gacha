@@ -24,7 +24,7 @@ class SigningTests(unittest.TestCase):
                         ANDROID_KEYSTORE_PASSWORD='temporary-store', ANDROID_CERT_SHA256='AC:' * 31 + 'AC')
 
     def run_sign(self, result):
-        with patch.dict(os.environ, self.env, clear=True), patch.object(sign_android, "apksigner", side_effect=result):
+        with patch.object(os, "environ", dict(self.env)), patch.object(sign_android, "apksigner", side_effect=result):
             sign_android.sign(self.source, self.dest)
 
     def test_missing_key_and_malformed_material_never_sign(self):

@@ -33,18 +33,24 @@ def read_version(source):
     return name, int(code)
 
 
+def app_version():
+    return read_version((ROOT / "app/version.properties").read_text(encoding="utf-8"))
+
+
 def check_tag(root, tag, version, code):
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=root, text=True, encoding="utf-8").strip()
 
     if not re.fullmatch("v" + VERSION, tag) or tag != "v" + version:
         raise ValueError(f"标签必须与应用版本 v{version} 一致")
-    if git("rev-parse", "refs/tags/" + tag + "^{commit}") != git("rev-parse", "HEAD"):
+    commit = git("rev-parse", "HEAD")
+    if git("rev-parse", "refs/tags/" + tag + "^{commit}") != commit:
         raise ValueError("标签不在本次构建的提交上")
-    if subprocess.run(["git", "merge-base", "--is-ancestor", "HEAD", "origin/main"], cwd=root).returncode:
+    main = "refs/remotes/origin/main"
+    if subprocess.run(["git", "merge-base", "--is-ancestor", commit, main], cwd=root).returncode:
         raise ValueError("正式版本必须来自 origin/main")
     # 标签可以补在旧提交上，因此须看整个远端主线，而不只是候选提交的祖先。
-    for name in git("tag", "--merged", "origin/main", "--list", "v*.*.*").splitlines():
+    for name in git("tag", "--merged", main, "--list", "v*.*.*").splitlines():
         if not re.fullmatch("v" + VERSION, name) or name == tag:
             continue
         if tuple(map(int, name[1:].split("."))) >= tuple(map(int, version.split("."))):
@@ -52,6 +58,7 @@ def check_tag(root, tag, version, code):
         _, previous = read_version(git("show", f"refs/tags/{name}:app/version.properties"))
         if code <= previous:
             raise ValueError(f"versionCode 须大于 {name} 的 {previous}")
+    return commit
 
 
 def check_badging(badging, version, code):
@@ -78,25 +85,29 @@ def run(*args):
     subprocess.run([sys.executable, "-B", *args], cwd=ROOT, check=True)
 
 
-def stage(version, code, tag):
+def stage(version, code, tag, *, output=None, repo=None):
+    if output is None:
+        output = OUT
     apk = BUILD / "outputs/apk/probe/app-probe-unsigned.apk"
     base = BUILD / "packs/base.sypack"
     sdk = Path(os.environ["ANDROID_HOME"]) / "build-tools/36.0.0"
-    subprocess.run([sdk / "zipalign", "-c", "-P", "16", "4", apk], check=True)
-    check_badging(subprocess.check_output([sdk / "aapt", "dump", "badging", apk],
+    ext = ".exe" if os.name == "nt" else ""
+    subprocess.run([sdk / f"zipalign{ext}", "-c", "-P", "16", "4", apk], check=True)
+    check_badging(subprocess.check_output([sdk / f"aapt{ext}", "dump", "badging", apk],
                                          encoding="utf-8", errors="replace"), version, code)
     run("tools/pack/cli.py", "validate", base)
     pack_version = check_embedded(apk, base)
-    OUT.mkdir(parents=True, exist_ok=False)
+    output.mkdir(parents=True, exist_ok=False)
     catalog = f"shiyun-base-{pack_version}.sypack"
     kit = f"shiyun-pack-kit-v{version}.zip"
-    run("tools/release/creator_kit.py", "--output", OUT / kit)
-    shutil.copyfile(base, OUT / catalog)
-    shutil.copyfile(apk, OUT / "family-unsigned.apk")
+    run("tools/release/creator_kit.py", "--output", output / kit)
+    shutil.copyfile(base, output / catalog)
+    shutil.copyfile(apk, output / "family-unsigned.apk")
     if tag:
-        notes = OUT / "notes.md"
+        notes = output / "notes.md"
         run("tools/release/notes.py", "extract", "--tag", tag, "--output", notes)
-        repo = os.environ["GITHUB_REPOSITORY"]
+        if repo is None:
+            repo = os.environ["GITHUB_REPOSITORY"]
         if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
             raise ValueError("仓库名无效")
         with notes.open("a", encoding="utf-8", newline="\n") as stream:
@@ -115,7 +126,7 @@ def main():
     parser.add_argument("command", choices=["check", "stage"])
     parser.add_argument("--tag", default="")
     args = parser.parse_args()
-    version, code = read_version((ROOT / "app/version.properties").read_text(encoding="utf-8"))
+    version, code = app_version()
     if args.tag:
         check_tag(ROOT, args.tag, version, code)
     if args.command == "check":

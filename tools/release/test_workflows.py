@@ -1,5 +1,9 @@
 """发版结构约束：普通提交不拿密钥，发布只消费本次已验证的附件。"""
+import os
 from pathlib import Path
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
 import unittest
 
 import yaml
@@ -18,8 +22,9 @@ def steps(job):
 class WorkflowTests(unittest.TestCase):
     def test_checks_are_shared_and_read_only(self):
         ci = workflow("ci.yml")
-        self.assertTrue({"push","pull_request","workflow_dispatch","workflow_call"} <= set(ci["on"]))
-        self.assertNotIn("pull_request_target",ci["on"])
+        self.assertEqual({"push","pull_request","workflow_dispatch","workflow_call"}, set(ci["on"]))
+        for event in ("push", "pull_request"):
+            self.assertEqual({"branches": ["main"]}, ci["on"][event])
         self.assertEqual({"contents":"read"},ci["permissions"])
         self.assertNotIn("secrets.",str(ci))
         commands = steps(ci["jobs"]["build"])
@@ -39,15 +44,90 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn(name, commands)
         self.assertIn('"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"', commands)
 
-    def test_secrets_are_isolated_and_release_has_no_default_branch_trigger(self):
+    def test_release_is_manual_and_checks_before_baking_and_publishing(self):
         release = workflow("release.yml")
-        self.assertEqual({"push"}, set(release["on"]))
-        self.assertEqual({"tags"}, set(release["on"]["push"]))
+        self.assertEqual({"workflow_dispatch": ""}, release["on"])
         self.assertEqual("android-release",release["concurrency"]["group"])
         self.assertEqual("false",release["concurrency"]["cancel-in-progress"])
+        self.assertEqual({"contents": "read"}, release["permissions"])
         jobs = release["jobs"]
+        gate = jobs["preflight"]
+        self.assertNotIn("permissions", gate)
+        self.assertNotIn("secrets.", str(gate))
+        self.assertEqual("preflight", jobs["check"]["needs"])
+        self.assertNotIn("if", jobs["check"])
         self.assertEqual("./.github/workflows/ci.yml",jobs["check"]["uses"])
+        self.assertEqual("${{ github.ref_name }}", jobs["check"]["with"]["release_tag"])
         self.assertNotIn("secrets",jobs["check"])
+        publish = jobs["publish"]["steps"]
+        self.assertIn(gate["steps"][0], publish[:-1])
+        self.assertIn("gh release create", publish[-1]["run"])
+
+    def test_preflight_rejects_wrong_refs_moved_tags_existing_releases_and_api_errors(self):
+        jobs = workflow("release.yml")["jobs"]
+        self.assertIn("preflight", jobs)
+        # 预检与公开前复检共用这一步；分别以两个作业的身份执行。
+        script = jobs["preflight"]["steps"][0]["run"]
+        # 运行实际 Bash 预检，用函数替代 gh，不继承用户的令牌或配置。
+        mock = """
+        gh() {
+          local selector='.object | .type + ":" + .sha'
+          case "$*" in
+            "api repos/test/repo/git/ref/tags/$GITHUB_REF_NAME --jq $selector") echo "$REF_OBJECT" ;;
+            "api repos/test/repo/git/tags/$TAG_SHA --jq $selector") echo "$TAG_TARGET" ;;
+            "api repos/test/repo/releases?per_page=100 --paginate --jq .[] | [.draft, .tag_name] | @tsv")
+              echo "$RELEASES"; return "$LIST_STATUS" ;;
+            *) echo "unexpected gh $*" >&2; return 2 ;;
+          esac
+        }
+        """
+        bash = Path("/bin/bash")
+        if os.name == "nt":  # 避免调到 Windows 自带的 WSL 启动器
+            bash = Path(shutil.which("git")).parent.parent / "usr/bin/bash.exe"
+        head, tag_sha, moved = "a" * 40, "b" * 40, "c" * 40
+        with TemporaryDirectory() as cwd:
+            def run(ref="refs/tags/v1.2.3", target=f"commit:{head}", peeled="", releases="", status=0,
+                    job="preflight", drafts=""):
+                rows = [f"false\t{name}" for name in releases.splitlines()]
+                rows.extend(f"true\t{name}" for name in drafts.splitlines())
+                env = {k: os.environ[k] for k in ("SYSTEMROOT", "TMP", "TEMP") if k in os.environ}
+                env.update(PATH=str(bash.parent), GITHUB_REPOSITORY="test/repo", GITHUB_SHA=head,
+                           GITHUB_JOB=job, GITHUB_REF=ref, GITHUB_REF_NAME=ref.split("/", 2)[2],
+                           REF_OBJECT=target, TAG_SHA=tag_sha, TAG_TARGET=peeled,
+                           RELEASES="\n".join(rows), LIST_STATUS=str(status))
+                return subprocess.run([bash, "--noprofile", "--norc", "-c", mock + script],
+                                      env=env, cwd=cwd, capture_output=True)
+
+            for ref in ("refs/heads/main", "refs/heads/v1.2.3", "refs/tags/v01.2.3",
+                        "refs/tags/v1x2x3", "refs/tags/v1.2.3-rc1"):
+                with self.subTest(ref=ref):
+                    self.assertNotEqual(0, run(ref).returncode)
+            for target, peeled in ((f"commit:{moved}", ""), (f"tree:{head}", ""),
+                                   (f"tag:{tag_sha}", f"commit:{moved}"),
+                                   (f"tag:{tag_sha}", f"blob:{head}"),
+                                   (f"tag:{tag_sha}", f"tag:{head}")):
+                with self.subTest(target=target, peeled=peeled):
+                    self.assertNotEqual(0, run(target=target, peeled=peeled).returncode)
+            self.assertNotEqual(0, run(releases="v1.2.2\nv1.2.3\nv1.2.30").returncode)
+            self.assertNotEqual(0, run(releases="v1.2.2", status=1).returncode)
+            for target, peeled in ((f"commit:{head}", ""), (f"tag:{tag_sha}", f"commit:{head}")):
+                with self.subTest(target=target):
+                    valid = run(target=target, peeled=peeled, releases="v1.2.30\nv1x2x3")
+                    self.assertEqual(0, valid.returncode, valid.stderr)
+
+            # 云端烘焙期间，本地途径可能已先发新版；公开前必须重查版本顺序。
+            for newer in ("v1.2.30", "v1.3.0", "v1.10.0", "v2.0.0"):
+                with self.subTest(newer=newer):
+                    result = run(job="publish", releases=f"v0.9.0\n{newer}\nv1.0.0")
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertIn(newer.encode(), result.stdout)
+            self.assertNotEqual(0, run(job="publish", drafts="v1.2.3").returncode)
+            valid = run("refs/tags/v1.10.2", job="publish", drafts="v1.11.0",
+                        releases="v1.9.50\nv2.0.0-rc1\nv02.0.0")
+            self.assertEqual(0, valid.returncode, valid.stderr)
+
+    def test_secrets_are_isolated_and_release_consumes_verified_files(self):
+        jobs = workflow("release.yml")["jobs"]
         self.assertEqual("check",jobs["sign"]["needs"])
         self.assertEqual("android-release",jobs["sign"]["environment"])
         self.assertEqual({"contents":"read"},jobs["sign"]["permissions"])
@@ -55,12 +135,13 @@ class WorkflowTests(unittest.TestCase):
         secret_steps = [s for s in jobs["sign"]["steps"] if "secrets." in str(s)]
         self.assertEqual(1,len(secret_steps))
         self.assertIn("sign_android.py",secret_steps[0]["run"])
+        self.assertIn("candidate/notes.md", steps(jobs["sign"]))
         publish = jobs["publish"]
         self.assertEqual("sign",publish["needs"])
         self.assertEqual({"contents":"write"},publish["permissions"])
         self.assertNotIn("secrets.",str(publish))
         command = steps(publish)
-        for option in ("gh release create", "--verify-tag","--notes-file", ".sypack", ".apk", ".zip"):
+        for option in ("gh release create", "--verify-tag","--notes-file notes.md", ".sypack", ".apk", ".zip"):
             self.assertIn(option,command)
         self.assertNotIn("--clobber",command)
         self.assertNotIn("gradle",command)
