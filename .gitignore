@@ -19,6 +19,7 @@ local.properties
 *.keystore
 *.p12
 *.pfx
+*.credential.xml
 keystore.properties
 __pycache__/
 *.pyc

@@ -24,6 +24,13 @@ def apksigner(*args):
                                    stdin=subprocess.DEVNULL, text=True, encoding="utf-8")
 
 
+def verify_signed(signed, expected):
+    report = apksigner("verify", "--verbose", "--print-certs", str(signed))
+    fingerprints = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]+)$", report, re.M)
+    if [v.lower() for v in fingerprints] != [expected]:
+        raise ValueError("签名证书数量或指纹不符合 ANDROID_CERT_SHA256，停止发布")
+
+
 def sign(source, dest):
     if dest.exists():
         raise FileExistsError(dest)
@@ -48,10 +55,7 @@ def sign(source, dest):
         apksigner("sign", "--ks", str(store), "--ks-key-alias", alias,
                   "--ks-pass", "env:ANDROID_KEYSTORE_PASSWORD", "--key-pass", "env:ANDROID_KEY_PASSWORD",
                   "--v4-signing-enabled", "false", "--out", str(signed), str(source))
-        report = apksigner("verify", "--verbose", "--print-certs", str(signed))
-        fingerprints = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]+)$", report, re.M)
-        if [v.lower() for v in fingerprints] != [expected]:
-            raise ValueError("签名证书数量或指纹不符合 ANDROID_CERT_SHA256，停止发布")
+        verify_signed(signed, expected)
         signed.replace(dest)
 
 

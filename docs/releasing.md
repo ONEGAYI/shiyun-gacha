@@ -1,44 +1,23 @@
-# 从一条标签到三份发布附件
+# 本地发版，云端备用
 
-应用维护者使用这份流程。只想做一道自己的菜，请读[制作资源包](pack-developer.md)。
+日常发布用开发机完成三餐烘焙、检查、签名和上传。**推标签只标记源码，不触发全量烘焙或公开发布**。维护者在独立、干净的工作树内操作。制作自己的菜请看[资源包指南](pack-developer.md)。
 
-| 操作 | GitHub Actions 做什么 |
-| --- | --- |
-| 向 `main` 提 PR 或推送提交 | 检查 CHANGELOG 和发行工具，从原件烘焙官方包，编译家庭版，跑实包、换纹、菜单和变体测试。不用签名凭据。 |
-| 在 Actions → CI 选择 Run workflow | 在上述检查之外，生成三餐全片、跑 Lint、组装和检查正式版未签名 APK 与开发套件。没有公开发布动作。 |
-| 为已经进入 `main` 的提交推送新的 `vX.Y.Z` 标签 | 从该提交重做完整构建，隔离签名并验签，然后一次创建含完整说明和三份附件的 GitHub Release。 |
-
-日常不为每个 PR 烘焙晚餐全部 300 帧。正式标签和手动完整构建走同一条 [CI](../.github/workflows/ci.yml)，使用 Ubuntu 24.04、Python 3.13、JDK 17、Android SDK 36、Blender 5.3.1。托管机用 CPU 和文鼎楷体，不降低帧数、分辨率或采样数。字体、降噪器和编码器与本机不同时，像素可能不同。
-
-## 首次发布前，只配一次
-
-1. 确认仓库的默认分支为 `main`，有完整源码、制作原件和两份工作流，已开启 GitHub Actions。给 `main` 配置合入检查，给 `v*` 配置规则集，限制创建、移动和删除标签的权限。公开前核对素材、音频和历史文件的分发权限。
-2. 使用专门的 Android 发布证书，不用开发机的 debug.keystore。已有正式签名就继续使用它。新项目只需在受控电脑的仓库外运行一次以下命令，按提示设置密码并备份密钥及密码。后续升级沿用这把密钥；不要在 CI 中临时生成。
-
-   ~~~powershell
-   keytool -genkeypair -keystore shiyun-release.p12 -storetype PKCS12 -alias shiyun -keyalg RSA -keysize 3072 -validity 10000
-   keytool -list -v -keystore shiyun-release.p12 -alias shiyun
-   ~~~
-
-3. 在 GitHub 仓库的 **Settings → Environments** 新建 `android-release`，部署范围仅允许正式版本标签（Tags → `v*`）。如需人工把关可加审核人。把下列值保存在这个环境，不放进源码、仓库级变量、PR 或聊天。
-
-| 类型 | 名称 | 内容 |
+| 入口 | 做什么 | 公开发布 |
 | --- | --- | --- |
-| Secret | `ANDROID_KEYSTORE_BASE64` | 整个发布密钥库文件的单行 Base64，不含文件名或引号 |
-| Secret | `ANDROID_KEYSTORE_PASSWORD` | 密钥库密码 |
-| Secret | `ANDROID_KEY_ALIAS` | 例如 `shiyun` |
-| Secret | `ANDROID_KEY_PASSWORD` | 私钥密码。使用同一密码的 PKCS12 也要单独填这项 |
-| Variable | `ANDROID_CERT_SHA256` | 上面 keytool 输出里该别名的证书 SHA256 指纹，有无冒号均可。不是 APK 文件摘要 |
+| PR 到 main 或推送 main | 日常 CI：检查发行工具、官方包、家庭版和兼容性，不烘焙全片 | 否 |
+| 本机 `local.py v1.2.3` | 用本地标签完整构建，检查并暂存未签名 APK 和发布材料 | 否 |
+| 本机 `local.py v1.2.3 --publish --keystore …` | 核对远端，构建、签名、验签，再上传并回读 | 是 |
+| Actions → **CI** → Run workflow | 用托管机 CPU 完整构建，不签名 | 否 |
+| 手动对版本标签运行 **Release** | 本机不可用时，改在云端完整构建、签名、发布 | 是 |
 
-若已安装并登录 GitHub CLI，可从密钥库所在目录直接把编码结果送到已建好的环境，不在终端打印内容：
+## 维护者首次准备
 
-~~~powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path .\shiyun-release.p12).Path)) | gh secret set ANDROID_KEYSTORE_BASE64 --env android-release --repo ONEGAYI/shiyun-gacha
-~~~
+- 按 [README 构建环境](../README.md#在电脑上一键构建) 准备工具与依赖。另装 `python -m pip install PyYAML==6.0.3`。使用 JDK 17，设置 `JAVA_HOME` 和 `ANDROID_HOME`，SDK Build Tools 36.0.0 必须可用。默认使用本机 OptiX；仅无显卡时指定 `SHIYUN_RENDER_DEVICE=CPU`。不改变帧数、分辨率或采样数。
+- 正式上传使用已登录 github.com 的 GitHub CLI，需支持 `gh api --slurp`，且有此仓库的内容读写权限，以便检查同名草稿。限制 main 和 `v*` 的写权限，只对已审查合入 main 的可信提交发版。
+- 沿用首发证书，保管好**仓库外**的 PKCS12 文件和密码备份。脚本用已发布 v0.9.0 的公开证书指纹验签；临时证书、debug 证书或多个签名者都不能发布。改指纹不是密钥轮换，不能保证旧手机覆盖升级。
+- 本机默认由 Android SDK 交互询问密码。也可在 Windows 上显式指定当前账户用 `Export-Clixml` 加密保存的 PSCredential 文件，要求单密钥 PKCS12、库和私钥密码相同、系统带 Windows PowerShell 5.1 与 .NET Framework 4.x。凭据只供签名子进程使用；不要把密码放在脚本、参数、日志、环境文件或聊天里。换机或重装前确认另有可恢复备份。
 
-签名作业只读取候选和签名脚本，不运行 Gradle；只有签名步骤接触四个 Secret。签名后用 Android SDK 验签，必须只有一个签名者且与配置指纹一致。只有最后的发布作业有 `contents: write`。不要对来自 fork 的 PR 放开签名环境。
-
-## 每次发版
+## 准备一个版本
 
 1. 平时将用户可感知的变化写在 [CHANGELOG.md](../CHANGELOG.md) 顶部的 `## Unreleased - 开发中`。发版时在它下面新建版本段，把条目转入该段，留下空的开发中标题。格式与 Vsidian 一致：标题不带 v 和方括号，日期写实际发版日；先写一两句概述，再用「新增、改进、修复」分类。大主题下分条写，普通小改进直接列一行。只写有内容的分类。下面仅演示格式，不代表已发布版本：
 
@@ -65,21 +44,69 @@
    python -B tools/release/notes.py extract --tag v1.2.3 --output build/preview.md
    ~~~
 
-4. PR 合入后，查看目标提交的 CI 结果。首次发版或调整构建链时建议先在 `main` 手动跑一次完整 CI。**确认要公开发布后**，在已同步的仓库核对目标提交，再推送这一个标签。正式标签共用同一个发布队列。请等前一版发布完成后再推下一版，不要批量推送旧标签。
+4. PR 合入后检查主线 CI。把下面的 `v1.2.3` 换成真实版本号，选定提交并建立独立工作树。在已有标签上恢复时跳过创建步骤，先确认它仍指向原提交，不移动标签。
 
-   ~~~powershell
-   git fetch --prune origin
-   git log -1 --oneline origin/main
-   git tag -a v1.2.3 origin/main -m "食运降临 v1.2.3"
-   git push origin refs/tags/v1.2.3
-   ~~~
+~~~powershell
+git fetch --prune origin
+git log -1 --oneline origin/main
+git tag -a v1.2.3 origin/main -m "食运降临 v1.2.3"
+git worktree add --detach ../release-1.2.3 refs/tags/v1.2.3
+cd ../release-1.2.3
+~~~
 
-5. 在 [Releases](https://github.com/ONEGAYI/shiyun-gacha/releases) 查看说明和附件。安装 `shiyun-vX.Y.Z.apk` 即可体验。独立的 `shiyun-base-<包版本>.sypack` 是从同次构建取出的整包，发布前已与 APK 内嵌版本逐字节比对。开发者可解压 `shiyun-pack-kit-vX.Y.Z.zip` 后按 README 制作示例。签名只用于 Android 安装包，不为资源包增加签名门槛。
+只想看本机结果，执行 `python -B tools/release/local.py v1.2.3`。输出在 `build/distribution/`，包括未签名的 `family-unsigned.apk`、官方包、开发者套件和 `notes.md`。不覆盖已有预演目录。预演不是发布的必需步骤，正式发布不拿旧预演目录上传。`--offline` 只限制 Gradle 依赖解析，首次必须备齐缓存，正式发版仍须联网。
 
-## 排查与重试
+## 正式发布，只选一条路
 
-- **检查失败**：标签、提交、版本、变更日志不一致，或者上次发布的版本号未递增时，先改源码走新版本，不强移已推送的标签。第一次发布没有历史版本也能检查。普通 CI 接受只有开发中内容的 CHANGELOG，标签发布不接受。
-- **没有签名或证书不符**：在环境中核对密码、证书别名及指纹，不要上传测试签名顶替。缺密钥时不会创建 Release。「食运降临·正式」的 ID 是 `com.suian.shiyungacha`，本机 [build.cmd](../build.cmd) 保持 `.probe` 及测试签名。
-- **网络中断或临时凭据不全**：先检查同名 Release 有没有发布或留下草稿。未创建且标签未变时，可在本次 Actions 运行中重跑失败的作业；中间附件仅保留 1 天，过期后请重跑全部作业。若已有草稿，先人工核对处理；已有正式版本不得覆盖。发布脚本不强制替换任何旧附件。
+确认主线未前移、没有其他人正在发同一版后，推送**这一个**标签。若已推送，不要重复推。
 
-[发布工作流](../.github/workflows/release.yml) · [签名与发布边界](adr/0011-release-boundary.md) · [官方包重建与恢复](base-pack.md)
+~~~powershell
+git fetch --prune origin
+git log -1 --oneline origin/main
+git log -1 --oneline HEAD
+git push origin refs/tags/v1.2.3
+~~~
+
+### 首选：在本机完成
+
+在上述独立工作树里运行。示例路径是占位符，换成你保管的文件。交互签名时只输入给 SDK，不用生成新的密钥。
+
+~~~powershell
+python -B tools/release/local.py v1.2.3 --publish --keystore "E:/keys/shiyun-release.p12"
+~~~
+
+使用 Windows 加密凭据时，在**同一条命令**末尾加 `--credential "E:/keys/shiyun-release.credential.xml"`，不要把两种方式各跑一次。命令明确指定哪个文件才会使用它，不自动搜索个人目录。上传使用本次独立暂存的三份附件和完整说明，退出后释放临时目录。普通 [build.cmd](../build.cmd) 仍生成 .probe 试演版。
+
+### 备用：在云端手动执行
+
+仅在本地发版已终止、没有同名 Release 或草稿、没有别的发布在运行时使用。在仓库根目录显式指定正式标签：
+
+~~~powershell
+gh workflow run release.yml --ref v1.2.3
+~~~
+
+不要在 main 分支上点 Release。标签必须包含支持手动触发的工作流；旧版本 v0.9.0 不改签也不重发。备选工作流在 GitHub 自己的发布队列中串行；本机和 Actions 不共用队列。托管机从头用 CPU 烘焙，字体、降噪器和编码器可能与本机不同。
+
+首次配置备用环境时，在 GitHub 仓库的 **Settings → Environments** 新建 `android-release`，部署范围仅允许正式版本标签（Tags → `v*`）。如需人工把关可加审核人。把下列值保存在这个环境，不放进源码、仓库级变量、PR 或聊天。
+
+| 类型 | 名称 | 内容 |
+| --- | --- | --- |
+| Secret | `ANDROID_KEYSTORE_BASE64` | 整个发布密钥库文件的单行 Base64，不含文件名或引号 |
+| Secret | `ANDROID_KEYSTORE_PASSWORD` | 密钥库密码 |
+| Secret | `ANDROID_KEY_ALIAS` | 例如 `shiyun` |
+| Secret | `ANDROID_KEY_PASSWORD` | 私钥密码。使用同一密码的 PKCS12 也要单独填这项 |
+| Variable | `ANDROID_CERT_SHA256` | 与本地入口核对一致的正式证书 SHA-256 指纹，有无冒号均可。不是 APK 文件摘要 |
+
+云端只在独立签名作业读取签名 Secret，不运行 Gradle。仅最后的发布作业有 `contents: write`。不要对来自 fork 的 PR 开放签名环境。
+
+## 发布后与中断恢复
+
+在 [Releases](https://github.com/ONEGAYI/shiyun-gacha/releases) 核对标题、说明和以下三个附件。GitHub 自动显示的两种源码归档不计入附件。
+
+- `shiyun-vX.Y.Z.apk`：日常只装这一个。正式版 ID 是 `com.suian.shiyungacha`。
+- `shiyun-base-<包版本>.sypack`：与同次 APK 的内置包逐字节一致，无需单独签名。
+- `shiyun-pack-kit-vX.Y.Z.zip`：解压后从 README.md 开始，制作一个示例验证。
+
+**上传中断或返回不明**：先检查同名正式版和草稿（包括仅有部分附件的草稿）。已有正式版就核对内容，不再重发；如有草稿，由维护者核对后处理。只有确认未发布、无草稿、无活动任务、标签未移动，才重新选一条发布路径。不要用 `--clobber`。若源码有问题，修复后走新版本，不强推原标签。
+
+[本机入口](../tools/release/local.py) · [日常检查](../.github/workflows/ci.yml) · [云端备选](../.github/workflows/release.yml) · [发版边界](adr/0011-release-boundary.md) · [本机优先的决定](adr/0012-local-release.md)
