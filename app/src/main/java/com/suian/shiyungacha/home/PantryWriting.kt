@@ -80,12 +80,12 @@ internal fun PantryWriting(
             }
         }
     }, scroll) {
+        PantryField("菜名", draft.writing, "比如，巷口的豆腐脑", {
+            error = ""
+            added = ""
+            change(draft.copy(writing = it))
+        }) { submit(false) }
         if (dish.isHandwritten) {
-            PantryField("菜名", draft.writing, "比如，巷口的豆腐脑", {
-                error = ""
-                added = ""
-                change(draft.copy(writing = it))
-            }) { submit(false) }
             if (added.isNotEmpty()) Text(added, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 color = Pantry.jade, fontSize = 14.sp)
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -106,10 +106,18 @@ internal fun PantryWriting(
                 }
             }
         } else {
-            Text(dish.name, style = ink(21, Pantry.ink))
-            LocalPackLibrary.current.pickerSource(dish, sameName = true)?.let { source ->
+            val library = LocalPackLibrary.current
+            val food = library.foods[dish.foodId]
+            if (food != null && (dish.name != food.name || dish.packName == null)) {
+                PantryLink("恢复库名 · " + food.name, Pantry.jade) {
+                    error = ""
+                    change(draft.writeDish(dish.copy(name = food.name, packName = food.name)))
+                }
+            }
+            library.pickerSource(dish, sameName = true)?.let { source ->
                 Text(source, fontSize = 14.sp, color = Pantry.hint)
             }
+            Text("改名只对这套菜单生效", color = Pantry.hint, fontSize = 14.sp)
         }
         PickerAxis.entries.forEach { axis ->
             PantryRule()

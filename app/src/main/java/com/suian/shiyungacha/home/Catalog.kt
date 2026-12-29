@@ -89,7 +89,8 @@ internal fun MealMenu.stock(
             var local = model ?: ("p:" + food.id)
             while (!used.add(local)) local = "p:" + local
             val groups = categories.filter { it.id != UNGROUPED && it.name in food.categories }
-            MenuDish(local, food.name, model, groups = groups.mapTo(linkedSetOf()) { it.id }, foodId = food.id)
+            MenuDish(local, food.name, model, groups = groups.mapTo(linkedSetOf()) { it.id },
+                foodId = food.id, packName = food.name, packCategories = food.recommended)
         }
     }
     val foods = catalog.associateBy { it.key }

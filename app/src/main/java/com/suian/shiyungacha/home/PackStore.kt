@@ -9,9 +9,30 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
 
-/** 待确认的文件不会被 open() 发现。取消、离开页面或确认时释放，不记录外部 URI。 */
+/** 只释放待确认的暂存文件；查看本地上一版不拥有该副本。 */
 internal class PackReview internal constructor(val pack: ResourcePack, val base: PackLibrary) : Closeable {
-    override fun close() { pack.file.delete() }
+    val comparison = base.installed[pack.manifest.id]?.let { PackComparison(base, it, pack) }
+    val rollback = base.previous[pack.manifest.id] == pack.file
+    override fun close() { if (!rollback) pack.file.delete() }
+}
+
+/** 文件的增减与真正切换的资源分别统计。版本改变还可能让别包的依赖满足或失效。 */
+internal class PackComparison(base: PackLibrary, val old: ResourcePack, candidate: ResourcePack) {
+    val next = base.inserting(candidate, null)
+    val added = candidate.paths - old.paths
+    val removed = old.paths - candidate.paths
+    val changed = old.paths.intersect(candidate.paths).filterTo(linkedSetOf()) {
+        it != "manifest.json" && !old.sameFile(it, candidate)
+    }
+    val effective = buildSet {
+        val paths = base.packs.flatMapTo(mutableSetOf()) { it.paths } + added
+        for (path in paths) {
+            if (!path.startsWith("assets/")) continue
+            val from = base.provider(path)
+            val to = next.provider(path)
+            if (from?.manifest?.id != to?.manifest?.id || (to === candidate && path in changed)) add(path)
+        }
+    }
 }
 
 /**
@@ -34,7 +55,18 @@ private class PackIndex(private val folder: File) {
                 val names = data.getJSONArray(key)
                 return List(names.length()) { load(archives.getValue(names.getString(it))) }
             }
-            return PackLibrary(packs("enabled"), packs("disabled"))
+            val enabled = packs("enabled")
+            val disabled = packs("disabled")
+            val previous = buildMap {
+                val names = data.optJSONObject("previous") ?: return@buildMap
+                for (pack in enabled + disabled) {
+                    val id = pack.manifest.id
+                    // 只认本目录里的存档；备份不在时仍可启动并使用当前版。
+                    val file = archives[names.optString(id)] ?: continue
+                    if (file != pack.file) put(id, file)
+                }
+            }
+            return PackLibrary(enabled, disabled, previous)
         } catch (e: PackError) {
             throw e
         } catch (_: Exception) {
@@ -47,6 +79,7 @@ private class PackIndex(private val folder: File) {
             .put("version", 1)
             .put("enabled", JSONArray(next.packs.map { it.file.name }))
             .put("disabled", JSONArray(next.disabled.map { it.file.name }))
+            .put("previous", JSONObject(next.previous.mapValues { it.value.name }))
         val temp = File.createTempFile("index-", ".part", folder)
         try {
             temp.outputStream().use { out ->
@@ -78,6 +111,7 @@ internal class PackStore(
         val loaded = index.read(files.toList()) { PackArchive.read(it, verifyImage) }
         // 卸载只撤销索引引用；旧餐仍可能按需读图。下次冷启动才回收无引用的私有副本。
         val live = loaded.installed.values.mapTo(hashSetOf()) { it.file }
+        live.addAll(loaded.previous.values)
         for (file in files) {
             val staged = file.extension == "part" && (file.name.startsWith("import-") || file.name.startsWith("index-"))
             if (staged || (file.extension == "sypack" && file !in live)) file.delete()
@@ -86,7 +120,8 @@ internal class PackStore(
         return loaded
     }
 
-    fun preview(input: InputStream): PackReview {
+    /** 只有能展示新旧对照的入口才可请求替换预览。旧的首次安装入口仍拒绝同 ID。 */
+    fun preview(input: InputStream, compareUpdates: Boolean = false): PackReview {
         val current = open()
         val temp = File.createTempFile("import-", ".part", folder)
         try {
@@ -103,7 +138,8 @@ internal class PackStore(
                 out.fd.sync()
             }
             val pack = PackArchive.read(temp, verifyImage)
-            current.checkNew(pack)
+            if (!compareUpdates && pack.manifest.id in current.installed)
+                throw PackError("已安装 " + pack.manifest.id + "，请在资源包设置中比较后替换")
             return PackReview(pack, current)
         } catch (error: Throwable) {
             temp.delete()
@@ -112,11 +148,21 @@ internal class PackStore(
     }
 
     @Synchronized
+    fun previewPrevious(base: PackLibrary, id: String): PackReview {
+        checkCurrent(base)
+        val file = base.previous[id] ?: throw PackError("找不到上一版，请重新选择资源包")
+        val pack = PackArchive.read(file, verifyImage)
+        if (pack.manifest.id != id) throw PackError("上一版的包 ID 不符，请重新选择资源包")
+        return PackReview(pack, base)
+    }
+
+    @Synchronized
     fun install(review: PackReview, position: Int? = 0): PackLibrary {
         val pack = review.pack
-        require(pack.file.parentFile == folder && pack.file.extension == "part")
         checkCurrent(review.base)
+        require(pack.file.parentFile == folder && (review.rollback || pack.file.extension == "part"))
         validate(pack)
+        if (review.rollback) return publish(review.base.inserting(pack, position))
         val target = File(folder, "pack-" + UUID.randomUUID() + ".sypack")
         val next = review.base.inserting(pack.copy(file = target), position)
         Files.move(pack.file.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)

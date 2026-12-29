@@ -1,5 +1,7 @@
 package com.suian.shiyungacha
 
+import java.io.File
+
 private val foodPath = Regex("assets/([^/]+)/food/([^/]+)/.+")
 internal fun foodIdAt(path: String): String? = foodPath.matchEntire(path)?.let {
     it.groupValues[1] + ":food/" + it.groupValues[2]
@@ -30,6 +32,8 @@ internal data class PackOrder(val enabled: List<String>, val disabled: List<Stri
 internal class PackLibrary(
     val packs: List<ResourcePack> = emptyList(),
     val disabled: List<ResourcePack> = emptyList(),
+    // 只留私有副本的引用。回退时才读，不参与当前解析或依赖判断。
+    val previous: Map<String, File> = emptyMap(),
 ) {
     val order = PackOrder(packs.map { it.manifest.id }, disabled.map { it.manifest.id })
     val installed = (packs + disabled).associateBy { it.manifest.id }
@@ -38,13 +42,19 @@ internal class PackLibrary(
     }
 
     fun arranged(order: PackOrder): PackLibrary = PackLibrary(
-        order.enabled.map(installed::getValue), order.disabled.map(installed::getValue)
+        order.enabled.map(installed::getValue), order.disabled.map(installed::getValue),
+        previous.filterKeys { it in order.enabled || it in order.disabled }
     )
 
     fun inserting(pack: ResourcePack, position: Int?): PackLibrary {
-        checkNew(pack)
-        return if (position == null) PackLibrary(packs, listOf(pack) + disabled)
-        else PackLibrary(packs.toMutableList().apply { add(position, pack) }, disabled)
+        val id = pack.manifest.id
+        val old = installed[id]
+        if (old != null) {
+            fun replace(list: List<ResourcePack>) = list.map { if (it.manifest.id == id) pack else it }
+            return PackLibrary(replace(packs), replace(disabled), previous + (id to old.file))
+        }
+        return if (position == null) PackLibrary(packs, listOf(pack) + disabled, previous)
+        else PackLibrary(packs.toMutableList().apply { add(position, pack) }, disabled, previous)
     }
 
     private val files = buildMap<String, MutableList<ResourcePack>> {
@@ -116,11 +126,6 @@ internal class PackLibrary(
             else candidates(path).filter { it !== pack && waitingFor(it, path) == null }
         return PackTrace(path, winner, replaced, waitingFor(pack, path),
             winner === pack && path.endsWith("/food.json") && foodIdAt(path) in builtIn)
-    }
-
-    fun checkNew(pack: ResourcePack) {
-        if (pack.manifest.id in installed)
-            throw PackError("已安装 " + pack.manifest.id + "，暂不替换，请选择其他资源包")
     }
 
     companion object {

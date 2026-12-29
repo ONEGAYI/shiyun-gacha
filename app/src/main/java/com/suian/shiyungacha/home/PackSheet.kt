@@ -24,13 +24,16 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun PackSheet(
-    page: PackPage, state: PackTransferState, close: () -> Unit, pick: () -> Unit,
-    reload: () -> Unit, apply: () -> Unit, install: (PackPage.Preview, Int?) -> Unit,
+    page: PackPage, book: FamilyLobby, close: () -> Unit, pick: () -> Unit,
+    install: (PackPage.Preview, Int?) -> Unit,
 ) {
     when (page) {
-        PackPage.ListPacks -> PackManager(state, close, pick, reload, apply)
         is PackPage.Preview -> {
             val review = page.review
+            if (review.comparison != null) {
+                PackCompareSheet(book, review, close) { install(page, null) }
+                return
+            }
             val pack = review.pack
             var position by rememberSaveable(review) { mutableStateOf<Int?>(0) }
             val sample = remember(review, position) { review.base.inserting(pack, position ?: 0) }
