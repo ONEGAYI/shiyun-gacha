@@ -1,152 +1,184 @@
 """晨光双拼、鲜果燕麦酸奶杯。尺寸为厘米，器皿承托面为 z=0。"""
 
-from math import atan2, cos, hypot, pi, sin, sqrt, tau
+from math import atan2, cos, exp, hypot, pi, sin, tau
 from random import Random
 
 
 def _cob(k, rng, rows, length, radius, tip):
-    # 局部 Z 是穗轴。将每粒的肩部展宽、根部收窄，沿圆周弯曲贴芯。
-    n = 16
-    pitch = length / rows
+    # 局部 Z 是穗轴。相邻粒共用列界；两列一组略有错位，沿轴同向偏转。
+    lanes = 14
+    pitch = length/rows
+    cuts = [i + rng.uniform(-.068, .068) for i in range(lanes)]
+    cuts.append(cuts[0]+lanes)
 
     def taper(t):
-        return radius * (1 - .038 * (1 - t)**4 - tip * t**3 - .035 * t**12)
+        return radius * (1 - .045*(1-t)**5 - tip*t**3 - .032*t**12)
+
+    # 掰开的芯是浅象牙色的纤维面，越接近粒根，茬口越深、越参差。
+    section = [(0, 0), (.14, .005), (.23, .008), (.29, .036), (.35, .013),
+               (.42, .052), (.49, .024), (.54, .064), (.603, .15)]
+    profile = section + [(.603, length*t) for t in (.22, .52, .81)]
+    profile.extend((r, length-z-.07) for r, z in reversed(section))
+
+    def core(u, v):
+        a = tau*u
+        r, z = profile[round(v*(len(profile)-1))]
+        r *= 1 + .027*cos(lanes*a) + .018*sin(5*a)
+        z += max(0., r-.21)*(.27*sin(23*a+43*r)*cos(10*a-17*r) + .17*cos(8*a-24*r))
+        d = r*taper(z/length)
+        return d*cos(a), d*sin(a), max(0, z)
 
     def pith(x, y, z):
-        r = hypot(x, y) / taper(z / length)
-        fleck = .25 * sin(31*x + y) * sin(23*y)
-        if r < .47:
-            return k.mix("fff3cd", "dea95e", .32 + fleck + .18*cos(25*r))
-        return k.mix("ffda8b", "ad5912", .42 + fleck + .37*cos(16*atan2(y, x)))
+        r = hypot(x, y)/taper(z/length)
+        fleck = .25*sin(27*x+y)*sin(23*y) + .14*cos(lanes*atan2(y, x))
+        pale = k.mix("fffde3", "e4c477", .23+fleck)
+        return k.mix(pale, "e7b669", (r-.34)*2.6+fleck)
 
-    profile = [(0, .025), (.23, .02), (.47, .023), (.65, .014), (.85, .004)]
-    for t in (0, 1):
-        section = [(taper(t)*r, t*length + (1-2*t)*z)
-                   for r, z in ((.43, .016), (.46, .028), (.53, .011), (.64, .035), (.7, .12))]
-        if t:
-            profile.extend((.7*taper(j/rows), pitch*j) for j in range(2, rows, 2))
-            profile.extend(reversed(section))
-            profile.extend([(.61, length-.024), (.44, length-.02), (.23, length-.023),
-                            (0, length-.017)])
-        else:
-            profile.extend(section)
-    k.lathe("玉米芯", profile, pith, seg=48, rough=.72)
+    k.grid("玉米芯", lanes*4, len(profile)-1, core, pith, rough=.73)
 
-    for i in range(n):
-        lane = i/n + rng.uniform(-.001, .001)
-        shift = rng.uniform(-.04, .04)
-        for j in range(rows):
-            mid = j + .5 + shift + rng.uniform(-.018, .018)
-            angle = tau*lane + .15*mid/rows
-            high = rng.uniform(.976, 1.015)
-            base = k.mix("ffb514", "ffe154", rng.random())
-            if rng.random() < .08:
-                base = "ffdf82"
-            # 环截面在表皮处转平、近胚端略凹，不做整列同径珠子。
-            rings = ((.59, 0), (.68, .77), (.87, 1), (.974, .91), (1, .66), (.991, 0))
+    # 以扁长的圆角楔形挤满一列。粒冠中间有的微凸、有的浅陷，粒根收紧扎进穗芯。
+    rings = ((.51, 0), (.68, .86), (.945, 1), (.983, .944), (1, .66), (1.015, 0))
+    for i in range(lanes):
+        phase = i*pi + .66*sin(2*i)
+        shift = .13*cos(phase) + rng.uniform(-.1, .1)
+        bounds = [rng.uniform(.01, .12)]
+        for j in range(1, rows):
+            offset = shift + .12*sin(.68*j+phase) + rng.uniform(-.088, .088)
+            bounds.append((j+offset)*pitch)
+        bounds.append(length+rng.uniform(-.19, .14))
+        for j, (lo, hi) in enumerate(zip(bounds, bounds[1:])):
+            high = rng.uniform(.986, 1.012)
+            lean = .053*sin(.72*j+phase)
+            dent = rng.uniform(.002, .022)
+            base = k.mix("ffbc09", "ffdc28", rng.random())
+            if rng.random() < .06:
+                base = "ffe260"
 
             def grain(u, v):
                 a = tau*u + pi/8
-                r, span = rings[round(v*5)]
-                s, c = sin(a), cos(a)
-                h = mid + .508 * span * s * (1.48 - .48*abs(s))
-                z = pitch*h
-                if j == 0 and s < 0 and span:
-                    z = max(.004, z - .06*abs(s))
-                if j == rows-1 and s > 0 and span:
-                    z = min(length-.005, z + .06*s)
-                theta = angle + pi/n * span * c * (1.48 - .48*abs(c)) + .015*(h-mid)
-                rad = taper(z/length) * r * high
+                i_ring = round(v*5)
+                r, span = rings[i_ring]
+                c, s = cos(a), sin(a)
+                x = span*c*(1.53-.5*abs(c))
+                y = span*s*(1.54-.51*abs(s))
+                z = lo + (hi-lo)*(.5+.5*y+lean*x*(1-abs(y)))
+                t = z/length
+                lane = cuts[i] + (cuts[i+1]-cuts[i])*(.5+.5*x)
+                theta = tau*lane/lanes + .134*t + .023*sin(4*t+tau*lane/lanes)
+                rad = taper(t)*high*(r+.008*x-.005*y-(dent if i_ring == 5 else 0))
                 return rad*cos(theta), rad*sin(theta), z
 
             def gold(x, y, z):
-                depth = hypot(x, y) / taper(z/length)
-                shade = k.mix("be610c", base, (depth-.62)*3.0)
-                return k.mix(shade, "fff3a4", (depth-.945)*5)
+                depth = hypot(x, y)/taper(z/length)/high
+                root = k.mix("fff3cf", base, (depth-.625)*3.1)
+                return k.mix(root, "fff999", (depth-.963)*4.3)
 
-            k.grid("玉米粒", 8, 5, grain, gold, rough=.31)
+            k.grid("玉米粒", 8, 5, grain, gold, rough=rng.uniform(.29, .39))
 
 
 def _yam(k, rng, length, radius, standing):
-    # 每块薯肉与薯皮共用撕裂边界，细小纵皱接到内侧的琥珀色薄层。
     phase = rng.random()*tau
+    split = -1.52 if standing else 1.24
+    steps = 64
 
-    def edge(a):
-        return .17*sin(3*a+phase) + .1*cos(7*a) + .065*sin(13*a+phase) + .045*cos(19*a)
+    def break_line(a):
+        return (.18*sin(3*a+phase) + .12*cos(7*a) + .062*sin(13*a+phase)
+                + .05*cos(21*a) + .027*sin(27*a))
 
-    def skin(a, t):
-        girth = (.52 if standing else .075) + (.48 if standing else .925)*sin(t*pi/2)**.83
-        r = radius * (girth + .046*sin(t*tau - .9)*t)
-        r *= (1 + .033*sin(3*a + 2*t) + .032*cos(5*a-t)
-              + .015*sin(14*a+4*t+phase) + .01*sin(31*a+6*sin(t*4)))
-        r += .018*sin(50*t+3*cos(5*a))
-        z = t*length + edge(a)*t**4
-        return .16*sin(pi*t) + r*cos(a), r*sin(a), z
+    def shoulder(a):
+        # 一侧有宽豁口，另一侧薄皮只裂开一道缝。沿同一条边翻皮、露瓤。
+        d = a-split
+        missing = (.11 + 1.48*exp(8*(cos(d)-1)) + 1.06*exp(56*(cos(d-1.01)-1))
+                   + .62*exp(18*(cos(d+2.12)-1)) - .32*exp(61*(cos(d+.15)-1)))
+        return 1 - missing*(1+.14*sin(15*a+phase)+.08*cos(24*a))/length
+
+    def shape(a, t, lip=0):
+        base = .5 if standing else .067
+        girth = base + (1-base)*sin(t*pi/2)**.8
+        r = radius * (girth + .065*sin(t*tau-1)*t)
+        r *= (1 + .053*sin(3*a + 2*t) + .03*cos(5*a-t)
+              + .013*sin(16*a+3*t+phase) + .008*sin(27*a+sin(t*7)))
+        r += .019*sin(37*t+3*cos(5*a)) + lip
+        return .25*sin(pi*t)+r*cos(a), r*sin(a), t*length + break_line(a)*t*t
 
     def peel(x, y, z):
         a = atan2(y, x)
-        v = (.43 + .14*cos(6*a+.9*z) + .18*sin(19*a+3*z)
-             + .16*cos(22*a-6*z) + .12*sin(45*a+11*z))
-        base = k.mix("612536", "ba5342", v)
-        return k.mix(base, "e68844", (v-.62)*2.7)
+        wrinkle = (.15*sin(19*a+z) + .09*cos(22*a-3*z) + .092*sin(45*a+11*z))
+        v = .46+.22*cos(5*a+.87*z)+.07*sin(8*z)+wrinkle
+        base = k.mix("712e2d", "bc6543", v)
+        return k.mix(base, "f6ad5e", (v-.74)*2.8)
+
+    def rim(a):
+        return shape(a, shoulder(a), -.042)
 
     def rind(u, v):
         a = tau*u
-        i = round(v*26)
+        i = round(v*20)
         if not i:
             return 0, 0, 0
-        x, y, z = skin(a, (i-1)/24 if i < 26 else 1)
-        if i == 26:
-            return x*.929, y*.929, z+.012
-        return x, y, z
+        if i == 20:
+            return rim(a)
+        lip = (.027+.041*sin(9*a)**2) if i == 19 else 0
+        return shape(a, shoulder(a)*(i-1)/18, lip)
 
-    k.grid("薯皮", 72, 26, rind, peel, rough=.66)
+    k.grid("薯皮", steps, 20, rind, peel, rough=.62)
 
     def pulp(a, r):
-        x, y, z = skin(a, 1)
-        s, t = x*r, y*r
-        fluff = (.12*sin(11*s+phase+sin(4*t))*cos(8*t+s) + .09*sin(6*s+3*t)
-                 + .12*cos(7*t+2*s+phase) + .12*sin(4*s+5*t+phase+cos(6*s)))
-        height = length + (z-length+.012)*r**2 + fluff*(1-r**5) + .24*(1-r**4)
-        return .929*x*r, .929*y*r, height
+        x, y, edge = shape(a, 1, -.038)
+        x, y = x*r, y*r
+        # 手掰断面的大块绵瓤有顺着断裂线的低谷，边缘才是较细的粉屑。
+        fissure = x+.34*sin(2*y+phase)-.28*y+.091*cos(8*y)
+        grain = sin(27*x + 7*cos(8*y+phase))*cos(15*y+sin(4*x))
+        fluff = (.15*sin(2.6*x+phase)*cos(2*y+x) - .27*exp(-34*fissure**2)
+                 + .066*sin(8*y+4*sin(3*x+phase))*cos(5*x+sin(y)) + .054*grain)
+        z = length + (edge-length)*r**3 + (.32+fluff)*(1-r**6)
+        return x, y, z
+
+    def flesh(u, v):
+        a = tau*u
+        i = round(v*21)
+        if i >= 5:
+            return pulp(a, (21-i)/16)
+        t = shoulder(a)
+        return shape(a, t+(1-t)*i/5, -.042+.04*sin(i*pi/5))
 
     def orange(x, y, z):
-        r = hypot(x, y)/radius
-        fluff = .2*sin(14*x+3*y)*cos(12*y) + .16*cos(8*x-6*y) + .17*sin(z*21)
-        base = k.mix("d85c04", "ffc13b", .67 + fluff - .28*r)
-        return k.mix(base, "ffde74", (r-.79)*6)
+        r, a = hypot(x, y)/radius, atan2(y, x)
+        fibers = .14*cos(39*a+3*z) + .12*sin(19*a+z)
+        fluff = .137*sin(14*x+3*y)*cos(12*y) + .116*cos(8*x-6*y) + .09*sin(z*21)
+        base = k.mix("f36b04", "ffca58", .68+fluff+.25*(z-length)-.3*r)
+        return k.mix(base, "ffd778", (r-.86)*1.32+fibers)
 
-    k.grid("蜜薯瓤", 72, 16, lambda u,v: pulp(tau*u, 1-v), orange, rough=.46)
-    for _ in range(42):
-        a, t = rng.uniform(0, tau), rng.uniform(.12, .93)
-        size = rng.uniform(.012, .046)
-        a = round(a*72/tau)*tau/72
-        t = round(t*24)/24
-        arc = [skin(a+q*size, t+.008*sin(q)) for q in (-2, -1, 0, 1, 2)]
-        k.tube("皮眼", arc, [.003, size*.74, size, size*.7, .003],
-               rng.choice(("69212b", "80302c", "ee9956")), sides=4, rough=.72)
+    k.grid("蜜薯瓤", steps, 21, flesh, orange, rough=.56)
+    for _ in range(23):
+        a, t = rng.randrange(steps)*tau/steps, rng.randrange(3, 18)/18
+        size = rng.uniform(.017, .056)
+        arc = [shape(a+q*size, t*shoulder(a)+.008*sin(q)) for q in (-2, -1, 0, 1, 2)]
+        k.tube("皮眼", arc, [.004, size*.74, size, size*.7, .004],
+               rng.choice(("622628", "7a3832", "e5954c")), sides=4, rough=.7)
 
-    for _ in range(32):
-        a, r = rng.uniform(0, tau), rng.uniform(.18, .91)
+    for _ in range(21):
+        a, r = rng.randrange(steps)*tau/steps, rng.randrange(4, 16)/16
         x, y, z = pulp(a, r)
-        dx, dy = .11*cos(a), .11*sin(a)
-        k.tube("拉丝薯筋", [(x, y, z-.095), (x, y, z+.025),
-                        (x+dx, y+dy, z+.14), (x+dx*1.66, y+dy*1.66, z+.16)],
-               [.042, .037, .02, .005], rng.choice(("ffbc45", "ffcd65", "ea810e")), sides=4)
+        size = rng.uniform(.07, .21)
+        dx, dy = size*cos(phase+.48*x), size*sin(phase+.48*x)
+        k.tube("拉丝薯筋", [(x, y, z-.066), (x, y, z+.018),
+                        (x+dx, y+dy, z+.094), (x+dx*1.67, y+dy*1.67, z+.11)],
+               [.032, .036, .018, .004], rng.choice(("ffbc45", "ffe286", "f7a833")), sides=4)
 
 
 def corn_yam(k):
     """玉米红薯：横穗露出粒列，短穗与两半蜜薯展示断面。"""
     rng = Random(310)
     k.plate()
-    with k.place(offset=(-5.4, -3.45, 2.3), rot=(0, pi/2, 1.14)):
-        _cob(k, rng, 12, 9.38, 2.32, .16)
-    with k.place(offset=(3, 3.75, 0), rot=(0, 0, .27)):
-        _cob(k, rng, 8, 5.88, 2.36, .07)
-    with k.place(offset=(-.47, -4.48, 0)):
-        _yam(k, rng, 4.14, 2.14, True)
-    with k.place(offset=(5.82, .94, .957), rot=(1.31, 0, -.22)):
-        _yam(k, rng, 6.1, 2.23, False)
+    with k.place(offset=(-5.8, -3.5, 2.4734), rot=(0, pi/2+.036, 1.075)):
+        _cob(k, rng, 15, 9.38, 2.32, .14)
+    with k.place(offset=(2.91, 3.65, 0), rot=(0, 0, .27)):
+        _cob(k, rng, 10, 5.82, 2.36, .065)
+    with k.place(offset=(-.54, -4.32, 0)):
+        _yam(k, rng, 4.16, 2.23, True)
+    with k.place(offset=(5.58, .97, .9458), rot=(1.29, 0, -.18)):
+        _yam(k, rng, 6.23, 2.28, False)
 
 
 def _cup(k):
@@ -177,112 +209,122 @@ def _cup(k):
 
 
 def _cream(x, y):
-    r = hypot(x, y)
-    return (.185 + .12*(r/6.48)**10 + .08*sin(r*3.1-atan2(y, x))*min(r, 1)
-            + .064*cos(1.6*x+y) + .034*sin(2.75*y))
+    # 勺背抹过稠酸奶，前沿是弧形软峰，紧接着留下一道浅匙痕。
+    r = hypot(x, y)/6.47
+    sweep = y+.26*x-.107*x*x+.24
+    lip = .44*exp(-3.2*sweep*sweep) - .103*exp(-1.6*(sweep+.91)**2)
+    curl = .34*exp(-3.4*(x-2.18+.29*y*y)**2-.12*y*y)
+    return (.13+.17*r**9 + (lip+curl+.098*sin(1.04*x-y)+.056*cos(1.84*y+x))*(1-r*r))
 
 
 def _strawberry(k, rng, half=False):
-    # 从尖端至果蒂的肩线；每隔三圈在顶点压出一排籽窝，籽随法线倾斜。
+    # 从果尖到内收的蒂窝，错开籽窝。剖开的半颗留出完整的红色外缘。
     columns = 18 if half else 36
     seeds = {}
-    for row in range(3, 22, 3):
-        step = 6 if row in (3, 21) else 3
-        for i in range((row//3)%2 + 1, columns, step):
-            seeds[i, row] = rng.uniform(.039, .079)
+    for j in range(3, 22, 3):
+        step = 6 if j in (3, 21) else 3
+        for i in range(j//3 % 2+1, columns, step):
+            seeds[i, j] = rng.uniform(.047, .082)
+        if half and 3 < j < 21:
+            seeds[0, j] = seeds[columns, j] = .031
 
     def berry(a, v, indent=0):
         t = pi*(v-.5)
-        r = (1.43 + .51*sin(t))*cos(t)
-        r *= 1 + .037*sin(3*a+v*5) + .015*cos(7*a+v)
-        return ((r-indent)*cos(a), (r-indent)*sin(a), 1.96*sin(t)+.035*sin(a*2)*cos(t))
+        h = sin(t)
+        r = (1.33+.41*h-.08*h*h)*cos(t)
+        r *= 1 + .041*sin(3*a+v*5) + .022*cos(7*a+v)
+        # 完整果蒂下陷；切开的那面沿 Z 单调收口，避免凹窝把切面上缘翻回去。
+        hollow = .16*max(0., h)**9 if half else .21*max(0., h)**18
+        z = 1.83*h - hollow + .055*sin(a*2)*cos(t)
+        return (r-indent)*cos(a), (r-indent)*sin(a), z
 
     def skin(u, v):
-        indent = seeds.get((round(u*columns), round(v*24)), 0)
-        return berry((pi if half else tau)*u, v, indent)
+        dent = seeds.get((round(u*columns), round(v*24)), 0)
+        return berry((pi if half else tau)*u, v, dent)
 
     def blush(x, y, z):
-        blush = k.mix("bc102a", "fb4142", .52+.28*sin(13*x+3*y)*cos(7*z))
-        return k.mix(blush, "ffb277", (z-1.34)*1.1)
+        tone = .62+.17*sin(11*x+4*y)*cos(8*z)+.19*sin(3*y-2*z)
+        red = k.mix("ad081e", "ff372b", tone)
+        return k.mix(red, "ffa057", (z-1.14)*.89)
 
-    k.grid("草莓", columns, 24, skin, blush, wrap_u=not half, rough=.29)
+    k.grid("草莓", columns, 24, skin, blush, wrap_u=not half, rough=.32)
     for (i, j), dent in seeds.items():
         a, v = i*tau/36, j/24
         r1 = hypot(*berry(a, v-.01)[:2])
         r2 = hypot(*berry(a, v+.01)[:2])
         tilt = atan2(r2-r1, berry(a, v+.01)[2]-berry(a, v-.01)[2])
-        k.ell("草莓籽", berry(a, v, dent*.79), (.045, .049, .091),
-              rng.choice(("ffc474", "f8df93", "ffd985")), seg=5, rings=3,
-              rot=(0, tilt, a), rough=.44)
+        k.ell("草莓籽", berry(a, v, dent*.7), (.049, .047, .083),
+              rng.choice(("ffc56d", "ffe4ab", "ffd683")), seg=5, rings=3,
+              rot=(0, tilt, a), rough=.47)
 
     if half:
         def cross(u, v):
-            l, r = berry(pi, v)[0], berry(0, v)[0]
-            return l+(r-l)*u, -.014*sin(u*pi)*sin(v*pi), berry(0, v)[2]
+            l, r = skin(1, v)[0], skin(0, v)[0]
+            return l+(r-l)*u, -.021*sin(u*pi)*sin(v*pi), berry(0, v)[2]
 
         def heart(x, y, z):
-            r = abs(x) / (.13+.63*(z+2)/4)
-            stripe = .21*cos(22*atan2(z-.56, abs(x)+.6))
-            pink = k.mix("ffd2ad", "f32b38", .13+.28*r+stripe)
-            return k.mix(pink, "fff2ce", 1.13-r+stripe)
+            # 果脉长在切面颜色里，贴着收尖的白心向红色表皮放射，不悬起细管投黑影。
+            d = abs(x-.047*sin(3*z))
+            angle = atan2(z-.53, d+.41)
+            ray = .22*sin(36*angle+1.8*cos(4*angle)+2*x)
+            pink = k.mix("ffb494", "ec1420", .17+.77*d-.085*z+ray)
+            slit = exp(-93*d*d-1.8*(z-.32)**2)
+            t = (z+1.83)/3.5
+            core = .89*t**.71 * (1-t**4)**.35
+            halo = exp(-23*(core-d)**2)
+            pale = k.mix(pink, "fff0d9", halo*.71+max(0., z-1)*1.01+.34*ray)
+            return k.mix(pale, "d7351b", .78*slit)
 
         k.grid("草莓果心", 32, 24, cross, heart, wrap_u=False, rough=.36)
-        for i in range(2, 23, 2):
-            v = i/24
-            for sign in (-1, 1):
-                width = abs(berry(0 if sign > 0 else pi, v)[0])
-                z = berry(0, v)[2]
-                line = [(sign*width*t, -.011, z*(.76+.24*t)+.12*(1-t))
-                        for t in (.28, .44, .69, .83, .95)]
-                k.tube("草莓果脉", line, [.011, .022, .018, .013, .004], "ff9e88", sides=4)
         return
 
-    for i in range(7):
-        angle = i*tau/7 + rng.uniform(-.2, .2)
-        length = rng.uniform(.88, 1.38)
-        curl = rng.uniform(.25, .58)
+    for i in range(6):
+        angle = i*tau/6 + rng.uniform(-.18, .18)
+        length = rng.uniform(.89, 1.31)
+        curl = rng.uniform(.08, .35)
 
         def leaf(u, v):
-            span = .29*sin(u*pi)**.73
             x = length*u
-            y = (2*v-1)*span
-            z = 1.94 - .31*x*x + .13*sin(pi*u) + curl*u**4 + .18*abs(y)
+            y = (2*v-1)*.242*sin(u*pi)**.79*(1+.19*sin(8*pi*u))
+            z = 1.61 + .24*sin(pi*u) - .35*x*x*u + curl*u**4 + .33*abs(y)
             return x, y, z
 
         with k.place(rot=(0, 0, angle)):
-            k.grid("果萼", 6, 4, leaf, lambda x,y,z: k.mix("4c8730", "9bb83b", .63*x),
-                   wrap_u=False, rough=.52)
-    k.tube("果柄", [(0, 0, 1.85), (.06, .04, 2.16), (.16, .05, 2.29)],
-           [.13, .085, .06], "648134")
+            k.grid("果萼", 9, 4, leaf, lambda x,y,z: k.mix("346127", "93af36", .61*x+.67*abs(y)),
+                   wrap_u=False, rough=.55)
+    k.tube("果柄", [(0, 0, 1.59), (.03, .06, 1.81), (.11, .06, 1.94)],
+           [.116, .076, .049], "61752c")
 
 
-def _blueberry(k):
-    # 花端形成凹窝与五裂宿萼，霜粉向果侧渐淡。
-    profile = [(0, -.68), (.34, -.63), (.62, -.44), (.756, -.16), (.76, .14),
-               (.662, .39), (.495, .558), (.31, .593), (.211, .565),
-               (.214, .71), (.164, .58), (.12, .51), (0, .498)]
+def _blueberry(k, phase):
+    # 五裂宿萼收向花端的暗窝；偏灰的霜斑有擦落处，露出蓝黑果皮。
+    profile = [(0, -.67), (.34, -.63), (.62, -.43), (.76, -.15), (.75, .17),
+               (.66, .39), (.49, .555), (.329, .61), (.256, .569),
+               (.232, .654), (.174, .516), (0, .466)]
 
     def berry(u, v):
-        i = round(v*12)
+        i = round(v*(len(profile)-1))
         r, z = profile[i]
         a = tau*u
         if i == 9:
-            r += .061*cos(5*a)
-            z += .088*cos(5*a)
-        r *= 1 + .013*sin(5*a)
+            r += .06*cos(5*a)
+            z += .055*cos(5*a)
+        r *= 1+.018*sin(5*a)+.02*cos(3*a+phase)
         return r*cos(a), r*sin(a), z
 
     def frost(x, y, z):
-        if z > .46 and hypot(x, y) < .29:
-            return "201838"
-        return k.mix("1c1639", "737db1", .54 + .54*z + .12*sin(23*x+5*y))
+        if z > .46 and hypot(x, y) < .23:
+            return "17152a"
+        powder = (.48 + .28*z + .23*sin(6*x+3*y+phase) + .16*cos(8*y+3*z)
+                  + .208*sin(24*x+17*y+phase))
+        return k.mix("101329", "929fbf", powder)
 
-    k.grid("蓝莓", 20, 12, berry, frost, rough=.44)
+    k.grid("蓝莓", 20, len(profile)-1, berry, frost, rough=.58)
 
 
 def _banana(k, rng):
-    profile = [(0, -.31), (1.29, -.31), (1.47, -.255), (1.49, .23), (1.43, .302),
-               (1.36, .32), (1.09, .32), (.82, .319), (.52, .331), (.29, .334), (0, .312)]
+    profile = [(0, -.18), (1.18, -.18), (1.34, -.14), (1.36, .136), (1.29, .168),
+               (1.21, .177), (.96, .173), (.69, .174), (.49, .185), (.27, .18), (0, .165)]
     phase = rng.uniform(0, tau)
 
     def slice_point(u, v):
@@ -290,59 +332,56 @@ def _banana(k, rng):
         r, z = profile[i]
         a = tau*u
         if i >= 7:
-            r *= 1 + .21*cos(3*a)
+            r *= 1+.21*cos(3*a)
         else:
-            r *= 1 + .041*cos(5*a+phase) + .018*sin(a*7)
-        return r*cos(a), r*sin(a)*.955, z+.029*r*sin(3*a+phase)
+            r *= 1+.033*cos(5*a+phase)+.034*sin(a*3)
+        return r*cos(a), r*sin(a)*.964, z+.018*r*sin(3*a+phase)
 
     def flesh(x, y, z):
-        a = atan2(y, x)
-        r = hypot(x, y)
-        if r > 1.29 or z < .22:
-            return k.mix("e9b653", "ffe588", .35+z+.19*sin(16*a))
-        vein = .11*sin(15*a) + .11*sin(19*a+3*r)
-        return k.mix("d59346", "fff3ba", .36 + .91*r - .18*cos(3*a) + vein)
+        a, r = atan2(y, x), hypot(x, y)
+        if r > 1.21 or z < .13:
+            return k.mix("eaaf56", "ffebac", .61+z+.19*sin(16*a))
+        vein = .13*sin(15*a)+.11*sin(19*a+3*r)
+        return k.mix("da9b56", "fff5ce", .36+.69*r-.17*cos(3*a)+vein)
 
-    k.grid("蕉片", 30, 10, slice_point, flesh, rough=.42)
+    k.grid("蕉片", 24, 10, slice_point, flesh, rough=.43)
     for i in range(3):
-        a = i*tau/3
-        for j in (-1, 1):
-            t = a+j*.23
-            r = rng.uniform(.28, .43)
-            k.ell("香蕉籽心", (r*cos(t), r*sin(t), .33), (.108, .049, .024),
-                  "bc743b", seg=6, rings=3, rot=(0, 0, t), rough=.52)
+        a = i*tau/3+rng.uniform(-.12, .12)
+        r = rng.uniform(.18, .32)
+        k.ell("香蕉籽心", (r*cos(a), r*sin(a), .18), (.096, .047, .019),
+              "b67e42", seg=6, rings=3, rot=(0, 0, a), rough=.5)
 
 
 def _granola(k, rng, x, y, size):
-    """每撮燕麦由烘烤碎块托住薄片；沿长轴压出浅槽。"""
-    z = _cream(x, y)
-    with k.place(offset=(x, y, z), scale=(size, size, size)):
-        for j in range(7):
-            a = rng.uniform(0, tau)
-            r = .45*sqrt(rng.random()) if j else 0
-            h = .22-r*.39
-            s = rng.uniform(.165, .31) if j else .34
-            k.ell("脆粒", (r*cos(a), r*sin(a), h), (s, .78*s, s),
-                  rng.choice(("bc6529", "d6812f", "a55723", "e69d43")),
-                  seg=7, rings=4, power=.69, rot=(a, .67, 2*a), rough=.71)
-        for i in range(4):
-            a = i*tau/4 + rng.uniform(-.32, .32)
-            r = rng.uniform(.18, .32)
-            with k.place(offset=(r*cos(a), r*sin(a), .36-r*.21),
-                         rot=(rng.uniform(-.44, .44), .43, a+.47)):
-                def flake(u, v):
-                    b = tau*u
-                    shape = (0, .92, 1, .72, 0)[round(v*4)]
-                    x, y = .34*shape*cos(b), .188*shape*sin(b)
-                    z = (.0, .015, .078, .085, .045)[round(v*4)] + .48*x*x
-                    return x, y, z
+    """烘烤碎块半沉在奶面上，压扁的燕麦片搭在碎块的棱上。"""
+    for j in range(6):
+        a = rng.uniform(0, tau)
+        d = size*rng.uniform(.17, .57) if j else 0
+        px, py = x+d*cos(a), y+d*sin(a)
+        s = size*(rng.uniform(.125, .258) if j else .289)
+        z = _cream(px, py) + (.49 if not j else .23)*s
+        k.ell("脆粒", (px, py, z), (s*1.22, .81*s, s),
+              rng.choice(("ad582a", "d88738", "aa622c", "efac56")),
+              seg=7, rings=4, power=.71, rot=(a, .46, 2*a), rough=.71)
+        if j > 0 and rng.random() < .39:
+            continue
 
-                k.grid("燕麦片", 8, 4, flake,
-                       lambda x,y,z: k.mix("cf8e47", "ffe2a1", .3+abs(y)*4), rough=.68)
+        def flake(u, v):
+            b = tau*u
+            i = round(v*4)
+            span = (0, .92, 1, .74, 0)[i]
+            x, y = .39*span*cos(b), .208*span*sin(b)*(1+.22*cos(b))
+            z = (0, .017, .059, .081, .052)[i] + .44*x*x
+            return x, y, z
+
+        with k.place(offset=(px, py, z+.78*s), scale=rng.uniform(.8, 1.18),
+                     rot=(rng.uniform(-.55, .49), rng.uniform(-.38, .46), a)):
+            k.grid("燕麦片", 8, 4, flake,
+                   lambda x,y,z: k.mix("c7813f", "ffe6ae", .47+abs(y)*3.8), rough=.68)
 
 
 def yogurt(k):
-    """鲜果燕麦酸奶杯。留出可见的白色旋涡，用脆粒串起两侧鲜果。"""
+    """鲜果燕麦酸奶杯。果切靠一侧，弧形蕉片顺着杯沿叠放，露出勺痕。"""
     rng = Random(618)
     _cup(k)
 
@@ -351,41 +390,40 @@ def yogurt(k):
         x, y = r*cos(tau*u), r*sin(tau*u)
         return x, y, _cream(x, y)
 
-    k.grid("酸奶", 72, 31, swirl, lambda x,y,z: k.mix("eee1d1", "fffefa", .49+z), rough=.28)
-
-    with k.place(offset=(-3.47, 2.24, 1.53), rot=(.22, -.41, -.36)):
+    k.grid("酸奶", 80, 32, swirl, lambda x,y,z: k.mix("f4e8db", "fffefa", .48+.88*z), rough=.32)
+    with k.place(offset=(-3.07, 2.41, 1.02), rot=(-.12, -.42, -.29)):
         _strawberry(k, rng)
-    with k.place(offset=(-.47, 2.87, 1.38), rot=(.53, .58, .51), scale=(.91, .91, .91)):
-        _strawberry(k, rng)
-    with k.place(offset=(-2.21, -1.06, 1.14), rot=(-1.39, .11, .69)):
+    with k.place(offset=(-2.12, -1.21, 1.02), rot=(-1.28, .21, .69)):
+        _strawberry(k, rng, half=True)
+    with k.place(offset=(-.39, 1.79, .84), rot=(-1.12, -.08, -.20), scale=.86):
         _strawberry(k, rng, half=True)
 
-    for x, y, angle in [(2.23, 3.87, .29), (3.68, 2.12, .59),
-                        (4.23, .01, .15), (3.67, -2.05, -.31)]:
-        with k.place(offset=(x, y, .72), rot=(.44, 0, angle)):
+    for angle in (.96, .59, .22, -.15, -.52, -.89):
+        with k.place(offset=(4.3*cos(angle), 4.3*sin(angle), .61), rot=(.41, 0, angle)):
             _banana(k, rng)
 
-    for x, y, s, turn in [(-4.83, -.18, .98, .23), (-4.03, -2.04, .9, -.29),
-                          (-2.27, 4.65, .88, .66), (.66, .75, 1.15, -.69),
-                          (.14, -.87, 1.02, .35), (1.56, -.64, .91, .18),
-                          (2.35, -3.68, 1.07, -.61)]:
-        with k.place(offset=(x, y, .17+.49*s), rot=(rng.uniform(.1, .89), turn, .26),
-                     scale=(s, s, s)):
-            _blueberry(k)
+    for x, y, s, turn in [(-5.03, .43, .96, .23), (-4.86, -1.16, .98, -.29),
+                          (-4.13, -2.47, .95, .66), (-1.25, 4.51, .86, -.69),
+                          (.28, 4.63, 1.03, .48), (.14, -1.55, 1.06, -.46),
+                          (1.07, -.21, .91, .31), (1.64, -1.59, .8, -.25)]:
+        z = _cream(x, y)+.26*s
+        with k.place(offset=(x, y, z), rot=(rng.uniform(.14, .88), turn, rng.uniform(-.83, .78)),
+                     scale=s):
+            _blueberry(k, rng.uniform(0, tau))
 
-    for x, y, s in [(-3.82, -3.31, .89), (-2.71, -3.77, 1.13), (-2.24, -4.73, .91),
-                    (-1.49, -3.44, .82), (-.96, -4.45, 1.14), (.26, -4.98, .86),
-                    (.42, -3.73, 1.18), (1.46, -4.62, .77), (1.31, -2.42, .91),
-                    (-.19, -2.51, .77), (2.16, 1.04, .82), (-.53, 4.95, 1.13),
-                    (.51, 4.49, .93), (-4.53, 3.13, .73), (-5.25, 1.02, .85)]:
+    for x, y, s in [(-3.57, -3.57, .95), (-2.63, -3.85, 1.2), (-2.01, -4.78, .92),
+                    (-1.61, -3.4, 1.04), (-1.19, -4.41, 1.22), (-.29, -4.96, .91),
+                    (-.26, -3.85, 1.29), (.36, -2.97, 1.11), (1.19, -4.67, 1.23),
+                    (.89, -3.58, .91), (-3.06, -4.36, .83), (-3.97, -3.65, .72),
+                    (-.72, -3.02, .93), (-.83, -3.68, 1.14), (.58, -4.13, 1.1),
+                    (1.85, 1.4, .89), (-2.71, 4.54, .75), (-5.06, 1.92, .72)]:
         _granola(k, rng, x, y, s)
 
-    # 落在成撮燕麦周围的细碎烤粒，嵌入旋涡而非贴在同一平面。
-    for _ in range(86):
-        a = rng.uniform(-2.55, -1.2)
-        r = rng.uniform(3.26, 5.58)
+    for _ in range(74):
+        a = rng.uniform(-2.42, -1.34)
+        r = rng.uniform(3.54, 5.62)
         x, y = r*cos(a), r*sin(a)
-        s = rng.uniform(.074, .165)
-        k.ell("烤燕麦碎", (x, y, _cream(x, y)+.1*s), (s*1.45, s, s*.87),
+        s = rng.uniform(.074, .17)
+        k.ell("烤燕麦碎", (x, y, _cream(x, y)+.07*s), (s*1.51, s, s*.87),
               rng.choice(("d08e3c", "e8b863", "f6d28f", "a45625")),
               seg=6, rings=3, rot=(.3, -.4, rng.uniform(0, tau)), power=.71, rough=.67)

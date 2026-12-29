@@ -12,7 +12,13 @@
 | 热汤粥面 | 热干面、鲜肉小馄饨、皮蛋瘦肉粥、胡辣汤 |
 | 家常快手 | 粢饭团、鸡蛋三明治、玉米红薯、鲜果燕麦酸奶杯 |
 
-前两道沿用分镜里的真实几何。打开 V18.3 审片包，选「鲜肉包」看三只包子的不同收褶，选「水蒸蛋」看整碗成品从蒸汽中露出。两者与茶叶蛋共用全程镜头和《云上来客》音轨。新做的十六道已加入 V19 食签墙素材，不改变旧版图录和家庭试演。
+## 手机餐品造型
+
+家庭版的 21 道菜来自[食运家常](../../docs/base-pack.md)。这里的十八道早餐采用厘米制配方，另有茶叶蛋和单杯豆浆；红烧肉饭单独从[晚餐食器](../fold/tray.py)导出。鲜肉包与水蒸蛋继续读取原生网格，在[上桌造型](native_dishes.py)里处理面团、肉末和蛋羹，不改旧菜单对应的键。
+
+单杯和豆浆油条共用[同一只青花杯](soyware.py)。`cup(k)` 的原点是杯底正中，杯体、把手、釉彩、液面和泡沫一起落桌。`soy_milk()` 配碟；[油条套餐](cruller.py)用位移把杯子放在长碟左后方。两者共用制作代码，各自导出完整的手机食器，单独替换其中一道不会破坏另一道。
+
+改配方后在根目录运行 `python -B -m unittest discover -s tools/breakfast -p "test_*_real.py" -v`，检查面皮、断面、浸水深度与杯底落点等。包子和蒸蛋需要真实部件，`:app:prepareFeastPlates` 导出后会自动检查包脚、蛋色和肉末接触。然后按[手机出厂标准](../../docs/base-pack.md#手机出厂标准)验收实际成品。
 
 选菜参考：[上海早餐](https://english.shanghai.gov.cn/en-GlobalTasteinShanghai2026-LocalFlavors/20260515/83c642503a5049a68673b4d85c677222.html)、[汉味早点](https://www.wuchang.gov.cn/zjwc/wcly/chi/hwzd/202103/t20210324_1655434.html)、[广州早茶](https://sw.gz.gov.cn/swzx/gnmy/content/post_11016191.html)。[肉末蒸水蛋实拍](https://omnivorescookbook.com/steamed-egg-with-minced-pork/)用来观察肉粒、油光和酱汁的边界。图录里的食物和器皿均由模型渲染，没有把参考照片贴到几何上。
 

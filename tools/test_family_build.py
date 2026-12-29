@@ -81,6 +81,9 @@ gradle.taskGraph.whenReady { graph ->
             it.outputs.files.files.collect(path)
         },
         syncPack: graph.allTasks.any { it.path == ':app:prepareBasePack' && it instanceof org.gradle.api.tasks.Sync },
+        nativeChecks: graph.allTasks.findAll { it.path == ':app:prepareFeastPlates' }.collectMany {
+            it.inputs.files.files.findAll { it.name.startsWith('test_') }*.name
+        },
         plateConsumers: usesPlates*.name, packConsumers: usesPack*.name, sparrowConsumers: usesSparrow*.name,
         birdSoundConsumers: usesBirdSound*.name, dinnerConsumers: usesDinner*.name, foldAudioConsumers: usesFoldAudio*.name,
     ]
@@ -155,6 +158,8 @@ class FamilyBuild(unittest.TestCase):
             self.assertEqual(variant == "Animatic", f"build/generated/{folder}/assets" in model["assets"])
         tasks = model["tasks"]
         self.assertFalse(FEAST.difference(tasks))
+        self.assertTrue({"test_signatures.py", "test_native_serving.py"} <= set(model["nativeChecks"]),
+                        model["nativeChecks"])
         self.assertLess(tasks.index(f"compile{variant}Kotlin"), tasks.index("prepareFeastPlates"))
         self.assertLess(tasks.index("prepareFeastPlates"), tasks.index(f"merge{variant}Assets"))
 

@@ -106,15 +106,22 @@ class BuildTests(LocalFixture):
                             self.assertEqual("--rerun", argv[argv.index(":app:testProbeUnitTest") + 1])
                         self.assertEqual(device, call.kwargs["env"].get("SHIYUN_RENDER_DEVICE"))
                         tasks.extend(arg for arg in argv if arg.startswith(":app:"))
+                    elif "tools/fold/test_rice_real.py" in argv:
+                        self.assertEqual(os.environ.get("BLENDER", "blender"), argv[0])
+                        self.assertIn("--disable-autoexec", argv)
+                        self.assertEqual(["--", "app/build/generated/dinner-bowl/assets/feast/mesh"], argv[-2:])
                     else:
                         self.assertEqual(sys.executable, argv[0])
                 self.assertEqual([":app:prepareBasePack", ":app:testProbeUnitTest",
                                   ":app:lintProbe", ":app:assembleProbe"], tasks)
                 self.assertEqual([
                     ("tools/release", "test_*.py"), ("tools/breakfast", "test_compact.py"),
+                    ("tools/breakfast", "test_*_real.py"),
                     ("tools/breakfast", "test_mobile_trays.py"), ("tools/breakfast", "test_tray_quality.py"),
                     ("tools/pack", "test_*.py"),
                 ], [(a[a.index("-s") + 1], a[a.index("-p") + 1]) for a in commands if "discover" in a])
+                rice, = [i for i, a in enumerate(commands) if "tools/fold/test_rice_real.py" in a]
+                self.assertLess(next(i for i, a in enumerate(commands) if ":app:prepareBasePack" in a), rice)
                 self.assertTrue(any("tools/test_family_build.py" in a for a in commands))
                 patterns = next(Path(a[-1]) for a in commands if "tools/pack/egg_patterns.py" in a)
                 self.assertFalse(patterns.exists())

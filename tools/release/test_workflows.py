@@ -58,6 +58,10 @@ class WorkflowTests(unittest.TestCase):
         daily = steps({"steps": [s for s in pipeline if s.get("if") != "env.FULL_BUILD == 'true'"]})
         full = steps({"steps": [s for s in pipeline if s.get("if") == "env.FULL_BUILD == 'true'"]})
         self.assertIn("test_compact.py", daily)
+        self.assertIn("test_*_real.py", daily)
+        self.assertNotIn("tools/fold/test_rice_real.py", daily)
+        self.assertLess(full.index(":app:prepareBasePack"), full.index("tools/fold/test_rice_real.py"))
+        self.assertIn("-- app/build/generated/dinner-bowl/assets/feast/mesh", full)
         for name in ("test_mobile_trays.py", "test_tray_quality.py"):
             self.assertIn(name, full)
             self.assertNotIn(name, daily)
