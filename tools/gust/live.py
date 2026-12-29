@@ -21,6 +21,7 @@ W, H = lens.W, lens.H
 IDENTITY = np.eye(3)
 RECESS, LIGHT, HEM = 1, 2, 4
 ABOVE, BELOW = 8, 16
+GRID_REF, LIGHT_REF = 32, 64
 CORNERS = np.array(((0.,0.),(1.,0.),(1.,1.),(0.,1.)))
 
 
@@ -40,12 +41,32 @@ def fixed(points):
     return values.astype('<i2').tobytes()
 
 
+def visible_columns(poses, width):
+    """取所有拍真正进镜的最左/右列。石台背面有消失线，不能直接反投影屏幕四角。"""
+    # 在纹理的单位方形内裁剪相机视锥，八条边界两两相交，再排除落在外侧的点。
+    # 多留两像素屏幕抗锯齿范围；长屏余幅只重投镜内最靠边的四行。
+    square = np.array([[1,0,0], [0,1,0], [-1,0,1], [0,-1,1]])
+    screen = np.array([[1,0,2], [0,1,2], [-1,0,W+2], [0,-1,H+2]])
+    planes = np.concatenate((np.broadcast_to(square, (len(poses),4,3)), screen @ poses), axis=1)
+    i, j = np.triu_indices(8, 1)
+    points = np.cross(planes[:,i], planes[:,j])
+    valid = np.abs(points[...,2]) > 1e-10
+    points[valid] /= points[valid,2,None]
+    inside = (points @ planes.transpose(0,2,1) >= -1e-7).all(-1)
+    cols = points[valid & inside,0] * width
+    # 双线性过滤和省电档各留两列，裁去偶数列以保留半采样的原点。
+    left = max(0, int(np.floor(cols.min()/2))*2 - 4)
+    right = width - max(0, int(np.floor((width-cols.max())/2))*2 - 4)
+    return left, right
+
+
 class Parts:
     """每块纹理只存一次。平面从单位方形投影；变形层先走局部网格再投影。"""
     def __init__(self, out):
         self.folder = out / 'parts'
         self.folder.mkdir(parents=True, exist_ok=True)
         self.names = []
+        self.images = []
 
     def add(self, name, pixels):
         if pixels.shape[2] == 4:
@@ -55,8 +76,25 @@ class Parts:
         if not ok or name in self.names:
             raise ValueError(name)
         self.names.append(name)
-        data.tofile(self.folder / (name + '.webp'))
+        self.images.append(data)
         return len(self.names)-1
+
+    def save(self, motion):
+        regions = {}
+        for part, (name, data) in enumerate(zip(self.names, self.images)):
+            if name in ('lip', 'under', 'jamb_west', 'jamb_east', 'lintel', 'shaft'):
+                poses = [matrix for stack in motion for head, matrix, _ in stack.layers if head[0] == part]
+                image = cv.imdecode(data, -1)
+                w = image.shape[1]
+                left, right = visible_columns(poses, w)
+                if right - left < w:
+                    # 先解码旧的整张有损 WebP，再无损存取景部分。直接重压会改变木纹和水光。
+                    ok, data = cv.imencode('.webp', image[:,left:right], [cv.IMWRITE_WEBP_QUALITY, 101])
+                    if not ok:
+                        raise ValueError(name)
+                    regions[part] = rect(left/w, 0, (right-left)/w, 1)
+            data.tofile(self.folder / (name + '.webp'))
+        return regions
 
     def header(self):
         yield struct.pack('<4sHH', b'SG26', lens.COUNT, len(self.names))
@@ -65,8 +103,17 @@ class Parts:
 
 
 class Stack:
-    def __init__(self):
+    def __init__(self, blocks):
+        self.blocks = blocks
         self.layers = []
+
+    def block(self, flag, cols, rows, data):
+        # 首次逐字节写入；相同网格可配不同的光，同一块帘子前后可用不同的裁切线。
+        key = flag, cols, rows, data
+        if key in self.blocks:
+            return flag, struct.pack('<H', self.blocks[key])
+        self.blocks[key] = len(self.blocks)
+        return 0, data
 
     def put(self, part, matrix, *, alpha=1., flags=0, grid=None, light=None, clip=None):
         if alpha <= 0:
@@ -74,11 +121,14 @@ class Stack:
         rows, cols, payload = 0, 0, b''
         if grid is not None:
             rows, cols = grid.shape[0]-1, grid.shape[1]-1
-            payload = fixed(grid)
+            ref, payload = self.block(GRID_REF, cols, rows, fixed(grid))
+            flags |= ref
         if light is not None:
             assert light.shape == (rows+1, cols+1)
-            flags |= LIGHT
-            payload += np.clip(np.rint(255*light), 0, 255).astype('u1').tobytes()
+            levels = np.clip(np.rint(255*light), 0, 255).astype('u1').tobytes()
+            ref, data = self.block(LIGHT_REF, cols, rows, levels)
+            flags |= LIGHT | ref
+            payload += data
         if clip is not None:
             payload += fixed(clip)
         # 长屏只需重投影真正擦到上下两条余幅的部件。以齐次坐标比较，不除以近零深度。
@@ -89,11 +139,17 @@ class Stack:
         if np.max(yz[...,0]-(H-4)*yz[...,1]) > 0:
             flags |= BELOW
         # 小端，与 SparrowRig.readHeader 对应。9 个 float 为 Android Matrix 行序。
-        self.layers.append(struct.pack('<6B9f', part, round(255*alpha), flags, cols, rows,
-                                      0 if clip is None else len(clip), *matrix.flat) + payload)
+        head = bytes([part, round(255*alpha), flags, cols, rows, 0 if clip is None else len(clip)])
+        self.layers.append((head, matrix, payload))
 
-    def encode(self):
-        return struct.pack('<H', len(self.layers)) + b''.join(self.layers)
+    def encode(self, regions):
+        yield struct.pack('<H', len(self.layers))
+        for head, matrix, payload in self.layers:
+            yield head
+            if head[0] in regions:
+                matrix = matrix @ regions[head[0]]
+            yield struct.pack('<9f', *matrix.flat)
+            yield payload
 
 
 def yard(parts, art):
@@ -364,8 +420,9 @@ def export(out):
     silk = curtain(parts, art[2])
     room = kitchen(parts, empty)
     motion = []
+    blocks = {}
     for f in range(lens.COUNT):
-        stack = Stack()
+        stack = Stack(blocks)
         t = f/lens.FPS
         if f < 201:
             silk(stack,t,False)
@@ -376,8 +433,12 @@ def export(out):
             room(stack,t)
         if 165 < f < 238:
             silk(stack,t,True)
-        motion.append(stack.encode())
-    (out / 'rig.bin').write_bytes(b''.join(parts.header()) + b''.join(motion))
+        motion.append(stack)
+    regions = parts.save(motion)
+    with (out / 'rig.bin').open('wb') as stream:
+        stream.writelines(parts.header())
+        for stack in motion:
+            stream.writelines(stack.encode(regions))
     mobile.rail().tofile(out / 'rail.bin')
     return parts.names
 

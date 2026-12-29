@@ -2,8 +2,10 @@ package com.suian.shiyungacha
 
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import java.io.File
 
+@Category(BakedAssets::class)
 class LetteringTest {
     @Test fun preserveSixFrameBeatsAndMasterBounds() {
         val marks=LetterMarks.decode(File(Original.stage,"lettering.bin").readBytes())

@@ -5,7 +5,9 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.experimental.categories.Category
 
+@Category(BakedAssets::class)
 class BasketLensTest {
     private val lens=BasketLens(
         BoardTiming(java.io.File("../tools/triptych/take1.csv").readText(),BoardChoice.MORNING),

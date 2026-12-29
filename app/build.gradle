@@ -98,9 +98,6 @@ androidComponents {
     }
 }
 
-apply from: 'art.gradle'
-apply from: 'animatic.gradle'
-
 def filament = '1.74.1'
 def os = System.getProperty('os.name').toLowerCase(Locale.ROOT)
 def classifier = os.startsWith('windows') ? 'windows-x86_64' : (os.contains('mac') ? 'osx-aarch_64' : 'linux-x86_64')
@@ -117,6 +114,29 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
 }
+
+// 日常检查编译正式家庭版的同一套源码，但没有可安装的资源；绝不能拿来打包。
+if (providers.gradleProperty('shiyunCodeOnly').isPresent()) {
+    if (!official || gradle.startParameter.taskNames != [':app:testProbeUnitTest']) {
+        throw new GradleException('shiyunCodeOnly 仅用于 -PshiyunDistribution=true :app:testProbeUnitTest')
+    }
+    layout.buildDirectory.set(layout.projectDirectory.dir('build/code-check'))
+    // Kotlin 引用了这两个资源 ID。直接使用仓库里的原画，不挂载旧版制片目录。
+    def pictures = layout.buildDirectory.dir('res')
+    def originals = tasks.register('copyCodeCheckDrawables', Sync) {
+        from(rootProject.file('art/illustrations')) { include 'wordmark.png', 'fortune.png' }
+        into pictures.map { it.dir('drawable-nodpi') }
+    }
+    android.sourceSets.probe.res.srcDir(pictures)
+    tasks.matching { it.name == 'preProbeBuild' }.configureEach { dependsOn originals }
+    tasks.withType(Test).configureEach {
+        useJUnit { excludeCategories 'com.suian.shiyungacha.BakedAssets' }
+    }
+    return
+}
+
+apply from: 'art.gradle'
+apply from: 'animatic.gradle'
 
 def compileMaterials = { taskName, compiled, stageSources ->
     tasks.register(taskName) {

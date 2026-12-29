@@ -4,7 +4,9 @@ import java.io.File
 import kotlin.math.abs
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.experimental.categories.Category
 
+@Category(BakedAssets::class)
 class LidActTest {
     private val play=Rail(File(Original.stage,"acting/acting.bin").readBytes(),240,471,Rail.ACTING)
     private val hero=HeroShot(play)

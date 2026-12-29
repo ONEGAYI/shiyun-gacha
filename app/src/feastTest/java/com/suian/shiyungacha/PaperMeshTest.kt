@@ -44,4 +44,43 @@ class PaperMeshTest {
             assertThrows(IllegalArgumentException::class.java) { PaperSheet(row.copyOf().apply { this[j] = v }) }
         }
     }
+
+    @Test fun everyRoomVertexMatchesThePointCameraEvenAcrossTheNearPlane() {
+        val shot = PaperSheet(row)
+        val point = FloatArray(2)
+        for (mesh in listOf(PaperMesh(54,26), PaperMesh(32,16))) {
+            var behind = 0
+            for (vertical in listOf(true, false)) {
+                mesh.plane(shot, -150f,41f,80f,300f,88f,vertical)
+                var k = 0
+                for (j in 0..mesh.rows) for (i in 0..mesh.columns) {
+                    val v = 88f*j/mesh.rows
+                    val d = PaperMesh.project(row, -150f+300f*i/mesh.columns,
+                        if (vertical) 41f else 41f-v, if (vertical) 80f-v else 80f, point, 0)
+                    if (d < 8f) behind++
+                    assertEquals(point[0], mesh.xy[k++], 0f)
+                    assertEquals(point[1], mesh.xy[k++], 0f)
+                }
+            }
+            assertTrue(behind in 1 until mesh.xy.size)
+        }
+    }
+
+    @Test fun cullOnlyIfTheWholeWingIncludingItsRimMissesTheExtendedView() {
+        fun wing(left: Float, top: Float, right: Float, bottom: Float) = PaperSheet(row.copyOf().apply {
+            floatArrayOf(left,top,50f, right,top,60f, right,bottom,65f, left,bottom,55f).copyInto(this, 12)
+        })
+        // 360×800 的纸景上沿在 -80；短屏仍按中心裁切，不能按 0..640 判断。
+        val high = wing(10f,-75f, 150f,-60f)
+        assertFalse(high.outside(0, 800f))
+        assertTrue(high.outside(0, 594f))
+        val low = wing(50f,730f, 330f,750f)
+        assertTrue(low.outside(0, 800f))
+        assertFalse(low.outside(0, 878f))
+        assertTrue(wing(400f,80f, 510f,95f).outside(0, 800f))
+        assertTrue(wing(-160f,80f, -90f,95f).outside(0, 800f))
+        // 四角都在画外、纸面仍穿过画幅；纸芯中心线出框，粗描边仍擦进画幅。
+        assertFalse(wing(-100f,20f, 460f,200f).outside(0, 800f))
+        assertFalse(wing(364f,100f, 1350f,130f).outside(0, 800f))
+    }
 }

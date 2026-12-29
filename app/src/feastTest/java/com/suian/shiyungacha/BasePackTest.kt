@@ -9,6 +9,7 @@ import org.junit.Assert.*
 import org.junit.Assume.assumeNotNull
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.rules.TemporaryFolder
 
 class BasePackTest {
@@ -113,6 +114,7 @@ class BasePackTest {
     }
 
     // 显式提供 Gradle/CLI 产物时做生产读包与逐盘拍摄，不把烘焙挂到常规单测。
+    @Category(BakedAssets::class)
     @Test fun catalogAndRedGlazeFromTheAuthorCli() {
         val source = System.getenv("SHIYUN_BASE_PACK")
         val red = System.getenv("SHIYUN_EGG_PATTERN")

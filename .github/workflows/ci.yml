@@ -18,6 +18,11 @@ on:
 permissions:
   contents: read
 
+# 只淘汰同一 PR 的旧检查，不让推送、手动任务或发版调用互相取消。
+concurrency:
+  group: shiyun-ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     name: 家庭版与官方资源包
@@ -39,17 +44,33 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: 判断本次是否只改说明文档
+        id: scope
+        if: env.FULL_BUILD != 'true'
+        run: python3 -B tools/ci/scope.py
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.13'
+          cache: ${{ steps.scope.outputs.docs_only == 'false' && 'pip' || '' }}
+          cache-dependency-path: tools/art/requirements.txt
       - name: 先检查版本、变更记录与发版来源
         run: python tools/release/distribution.py check --tag "$RELEASE_TAG"
+      - name: 核对变更记录和开发者套件中的文档、链接与示例
+        id: guides
+        if: steps.scope.outputs.docs_only == 'true'
+        run: |
+          python -B -m unittest -v tools.release.test_notes \
+            tools.release.test_creator_kit.CreatorKitTest.test_local_guide_links_and_sections_exist_inside_zip \
+            tools.release.test_creator_kit.CreatorKitTest.test_two_file_example_without_site_packages
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        if: steps.scope.outputs.docs_only != 'true'
         with:
           distribution: temurin
           java-version: '17'
+          cache: ${{ steps.scope.outputs.docs_only == 'false' && 'gradle' || '' }}
       - name: 检查 Android SDK，只补齐缺少的组件
         id: android-sdk
+        if: steps.scope.outputs.docs_only != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -60,7 +81,13 @@ jobs:
           if (( ${#missing[@]} )); then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "${missing[@]}"
           fi
+      - name: 编译家庭版并运行无需制片资产的单测
+        if: env.FULL_BUILD != 'true' && steps.scope.outputs.docs_only != 'true'
+        run: |
+          python -m pip install -c tools/art/requirements.txt numpy Pillow PyYAML==6.0.3
+          ./gradlew --max-workers=2 -PshiyunDistribution=true -PshiyunCodeOnly :app:testProbeUnitTest
       - name: 准备美术工具
+        if: env.FULL_BUILD == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends fonts-arphic-ukai imagemagick ffmpeg g++ libxkbcommon0 libxi6 libxrender1 libxxf86vm1 libxfixes3 libgl1 libegl1
@@ -74,13 +101,21 @@ jobs:
           tar -xJf blender.tar.xz --strip-components=1 -C blender
           ./blender/blender --version
           echo "$RUNNER_TEMP/blender" >> "$GITHUB_PATH"
-      - name: 发行工具、开发者套件与 CPU 烘焙契约
-        run: python -m unittest discover -s tools/release -p 'test_*.py' -v
-      - name: 编译正式家庭版代码，先生成实际食器和基础包
+      - name: 发行工具和开发者套件
+        if: steps.scope.outputs.docs_only != 'true'
         run: |
+          python -m unittest discover -s tools/release -p 'test_*.py' -v
+      - name: 资源包格式与兼容性
+        if: env.FULL_BUILD != 'true' && steps.scope.outputs.docs_only != 'true'
+        run: python -m unittest discover -s tools/pack -p 'test_*.py' -v
+      - name: 早雀原画、食器和官方资源包
+        if: env.FULL_BUILD == 'true'
+        run: |
+          python -B tools/gust/test_live.py -v
           ./gradlew --no-daemon --max-workers=2 -PshiyunDistribution=true :app:prepareBasePack
           python tools/pack/egg_patterns.py build/patterns
-      - name: 实包、红曲覆盖、旧菜单和 Android 变体
+      - name: 实包、红曲覆盖、旧菜单和全部家庭版单测
+        if: env.FULL_BUILD == 'true'
         env:
           SHIYUN_BASE_PACK: ${{ github.workspace }}/app/build/packs/base.sypack
           SHIYUN_EGG_PATTERN: ${{ github.workspace }}/build/patterns/shiyun-red.sypack
@@ -88,7 +123,10 @@ jobs:
         run: |
           python -m unittest discover -s tools/pack -p 'test_*.py' -v
           ./gradlew --no-daemon --max-workers=2 -PshiyunDistribution=true :app:testProbeUnitTest
-          python tools/test_family_build.py -v
+      # 这里离线读取 AGP 任务图，两条路径都必须已运行过根项目 Gradle。
+      - name: 家庭版与独立审片的变体任务图
+        if: steps.scope.outputs.docs_only != 'true'
+        run: python tools/test_family_build.py -v
       - name: 全量烘焙三餐、Lint 和未签名安装包
         if: env.FULL_BUILD == 'true'
         run: |

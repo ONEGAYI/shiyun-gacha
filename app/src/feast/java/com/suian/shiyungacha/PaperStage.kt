@@ -8,7 +8,11 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.RenderNode
 import android.graphics.Shader
+import android.os.Build
+import androidx.annotation.RequiresApi
+import kotlin.math.ceil
 import kotlin.math.hypot
 
 /** 折夜成席 V30.4。取景、纸翼和首盘严格同一拍；回放/跳帧不依赖前一拍的状态。 */
@@ -35,6 +39,20 @@ internal class PaperAssets(context: Context, val saver: Boolean) {
     }
 }
 
+/** 只保留当前一拍。画幅变化、跳拍或系统收回显示列表，都要从当前轨道重新录制。 */
+internal class PaperReplay {
+    private var index = -1
+    private var height = 0f
+
+    inline fun record(frame: Int, height: Float, valid: Boolean, paint: () -> Unit) {
+        if (valid && index == frame && this.height == height) return
+        index = -1
+        paint()
+        index = frame
+        this.height = height
+    }
+}
+
 private class PaperScene(source: PaperAssets) {
     private val lens = source.lens()
     private val room = PaperRoom(source)
@@ -53,17 +71,54 @@ private class PaperScene(source: PaperAssets) {
         style = Paint.Style.STROKE
         strokeJoin = Paint.Join.ROUND
     }
+    private var display: Display? = null
 
     fun draw(c: Canvas, height: Float, index: Int): FoldFrame {
         val frame = lens.at(index)
+        if (Build.VERSION.SDK_INT >= 29 && c.isHardwareAccelerated) {
+            val list = display ?: Display().also { display = it }
+            list.draw(c, height, frame)
+        } else {
+            paint(c, height, frame)
+        }
+        return frame
+    }
+
+    // 在绘制线程录制原始命令，不拍成位图。父画布仍以窗口的实际倍率栅格化，
+    // 同一拍重绘也照常提交，盘、影和入格动效继续独立取样。
+    @RequiresApi(29)
+    private inner class Display {
+        private val node = RenderNode("PaperStage")
+        private val replay = PaperReplay()
+
+        fun draw(c: Canvas, height: Float, frame: FoldFrame) {
+            replay.record(frame.index, height, node.hasDisplayList()) {
+                node.setPosition(0, 0, FoldFrame.WIDTH, ceil(height).toInt())
+                val target = node.beginRecording()
+                try {
+                    paint(target, height, frame)
+                } finally {
+                    node.endRecording()
+                }
+            }
+            c.drawRenderNode(node)
+        }
+    }
+
+    private fun paint(c: Canvas, height: Float, frame: FoldFrame) {
         val f = frame.index
         val p = frame.sheet
         c.save()
         // 高屏直接延展舞台的纵向视野，不把同一条窗棂或纸边拉成色块。
         c.translate(0f, (height-640f)*.5f)
         room.draw(c, p)
+        val t = f.toFloat()
+        val close = smooth(28f,88f,t) - smooth(180f,203f,t)
+        val lift = smooth(72f,98f,t) - smooth(181f,202f,t)
         for (i in 0..8) {
             val n = p.layer(i)
+            val scale = p.edgeScale(n)
+            if (n != 8 && p.outside(n, height, scale)) continue
             val reverse = n != 8 && p.back(n)
             val bitmap = when {
                 n == 8 -> if (f < 140) river else mat
@@ -71,14 +126,14 @@ private class PaperScene(source: PaperAssets) {
                 else -> front[n]
             }
             paper.leaf(p, n)
-            light(n, reverse, f.toFloat())
+            light(n, reverse, close, lift)
             c.drawBitmapMesh(bitmap, paper.columns, paper.rows, paper.xy, 0, colours, 0, image)
-            edge(c, p, n, reverse)
+            edge(c, p, n, reverse, scale)
             if (n == 8) {
                 // 收匣后才展平两岸。内盖遮严时不向画布提交不可见的水光。
                 if (f < 136 || f >= 182) waves.draw(c, p, f)
                 if (f < 136) {
-                    val relief = 1f - .91f*smooth(67f,126f,f.toFloat())
+                    val relief = 1f - .91f*smooth(67f,126f,t)
                     paper.plane(p, -10f, 9f, p.bed+.061f+.62f*relief, 20f, 12f, false)
                     c.drawBitmapMesh(quay, paper.columns, paper.rows, paper.xy, 0, null, 0, image)
                 }
@@ -86,12 +141,9 @@ private class PaperScene(source: PaperAssets) {
         }
         gold.draw(c, f)
         c.restore()
-        return frame
     }
 
-    private fun light(n: Int, reverse: Boolean, f: Float) {
-        val close = smooth(28f,88f,f) - smooth(180f,203f,f)
-        val lift = smooth(72f,98f,f) - smooth(181f,202f,f)
+    private fun light(n: Int, reverse: Boolean, close: Float, lift: Float) {
         val level = when {
             n == 8 -> 1f - .52f*close
             reverse && n < 4 -> .69f
@@ -111,14 +163,13 @@ private class PaperScene(source: PaperAssets) {
         }
     }
 
-    private fun edge(c: Canvas, p: PaperSheet, n: Int, reverse: Boolean) {
+    private fun edge(c: Canvas, p: PaperSheet, n: Int, reverse: Boolean, scale: Float) {
         rim.rewind()
         rim.moveTo(p.x(n,0), p.y(n,0))
         for (i in 1..3) rim.lineTo(p.x(n,i), p.y(n,i))
         rim.close()
-        val scale = hypot(p.x(n,1)-p.x(n,0), p.y(n,1)-p.y(n,0))/19.68f
         edge.color = 0xff372338.toInt()
-        edge.strokeWidth = maxOf(.8f,.20f*scale)
+        edge.strokeWidth = paperRimWidth(scale)
         c.drawPath(rim,edge)
         edge.strokeWidth = maxOf(.42f,.06f*scale)
         edge.color = if (reverse) 0xffc49575.toInt() else 0xff916d64.toInt()

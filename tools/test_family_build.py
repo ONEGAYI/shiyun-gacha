@@ -158,6 +158,27 @@ class FamilyBuild(unittest.TestCase):
         self.assertLess(tasks.index(f"compile{variant}Kotlin"), tasks.index("prepareFeastPlates"))
         self.assertLess(tasks.index("prepareFeastPlates"), tasks.index(f"merge{variant}Assets"))
 
+    def test_daily_compilation_has_no_production_assets_or_packaging(self):
+        flags = [WRAPPER, "--offline", "--dry-run", "--console=plain",
+                 "-PshiyunDistribution=true", "-PshiyunCodeOnly"]
+
+        def plan(*tasks):
+            return subprocess.run([*flags, *tasks], cwd=ROOT, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+
+        result = plan(":app:testProbeUnitTest")
+        self.assertEqual(0, result.returncode, result.stdout)
+        tasks = {line.split()[0].removeprefix(":app:") for line in result.stdout.splitlines()
+                 if line.startswith(":app:")}
+        self.assertTrue({"compileProbeKotlin", "compileProbeUnitTestKotlin", "testProbeUnitTest"} <= tasks)
+        self.assertFalse({t for t in tasks if t.startswith(("bake", "prepareFeast", "prepareLunch",
+                          "prepareDinner", "prepareSparrow", "prepareFold")) or t in
+                          ("compileStage", "prepareStorefront", "generateStage", "buildBasePack",
+                           "prepareBasePack", "packageProbe", "assembleProbe")})
+        refused = plan(":app:testProbeUnitTest", ":app:assembleProbe")
+        self.assertNotEqual(0, refused.returncode, refused.stdout)
+        self.assertIn("shiyunCodeOnly", refused.stdout)
+
     def test_default_probe(self):
         model = inspect("Probe")
         self.assertEqual(PACKAGE, model["id"])

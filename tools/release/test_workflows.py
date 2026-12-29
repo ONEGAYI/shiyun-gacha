@@ -32,8 +32,73 @@ class WorkflowTests(unittest.TestCase):
                      ":app:lintProbe","-PshiyunDistribution=true","tools/release/distribution.py check",
                      "tools/release/distribution.py stage"):
             self.assertIn(part,commands)
-        self.assertLess(commands.index(":app:prepareBasePack"),commands.index(":app:testProbeUnitTest"))
         self.assertEqual("CPU",ci["jobs"]["build"]["env"]["SHIYUN_RENDER_DEVICE"])
+
+    def test_docs_validate_the_pack_guide_without_android_or_baking(self):
+        ci = workflow("ci.yml")
+        pipeline = ci["jobs"]["build"]["steps"]
+        by_id = {s["id"]: s for s in pipeline if "id" in s}
+        self.assertIn("scope", by_id)
+        self.assertIn("tools/ci/scope.py", by_id["scope"]["run"])
+        self.assertEqual("env.FULL_BUILD != 'true'", by_id["scope"]["if"])
+        self.assertIn("workflow_dispatch", ci["jobs"]["build"]["env"]["FULL_BUILD"])
+        # 不使用 paths-ignore：纯文档也要检查版本、日志和压缩包里的使用说明。
+        check = next(s for s in pipeline if "distribution.py check" in s.get("run", ""))
+        self.assertNotIn("if", check)
+        self.assertEqual("steps.scope.outputs.docs_only == 'true'", by_id["guides"]["if"])
+        for check in ("test_notes", "test_creator_kit"):
+            self.assertIn(check, by_id["guides"]["run"])
+        code = [s for s in pipeline if s.get("if") == "steps.scope.outputs.docs_only != 'true'"]
+        self.assertTrue(any(s.get("uses", "").startswith("actions/setup-java@") for s in code))
+        self.assertIn("sdkmanager", steps({"steps": code}))
+        self.assertEqual("env.RELEASE_TAG != ''", by_id["upload"]["if"])
+
+    def test_only_full_builds_can_make_production_assets(self):
+        ci = workflow("ci.yml")
+        pipeline = ci["jobs"]["build"]["steps"]
+        full = [s for s in pipeline if s.get("if") == "env.FULL_BUILD == 'true'"]
+        daily = steps({"steps": [s for s in pipeline if s not in full]})
+        baking = steps({"steps": full})
+        for part in ("apt-get", "download.blender.org", "tools/gust/test_live.py", ":app:prepareBasePack",
+                     "tools/pack/egg_patterns.py", ":app:lintProbe", ":app:assembleProbe", "distribution.py stage"):
+            self.assertIn(part, baking)
+            self.assertNotIn(part, daily)
+        self.assertLess(baking.index(":app:prepareBasePack"), baking.index(":app:testProbeUnitTest"))
+        self.assertNotIn("shiyunCodeOnly", baking)
+        real = next(s for s in full if ":app:testProbeUnitTest" in s.get("run", ""))
+        for key in ("SHIYUN_BASE_PACK", "SHIYUN_EGG_PATTERN", "SHIYUN_BAKED"):
+            self.assertIn(key, real["env"])
+        fast = next(s for s in pipeline if "-PshiyunCodeOnly" in s.get("run", ""))
+        self.assertEqual("env.FULL_BUILD != 'true' && steps.scope.outputs.docs_only != 'true'", fast["if"])
+        self.assertIn("-PshiyunDistribution=true -PshiyunCodeOnly :app:testProbeUnitTest", fast["run"])
+        for part in ("unittest discover -s tools/release", "unittest discover -s tools/pack",
+                     "tools/test_family_build.py"):
+            self.assertIn(part, daily)
+            self.assertIn(part, steps({"steps": [s for s in pipeline if s.get("if") in (
+                "env.FULL_BUILD == 'true'", "steps.scope.outputs.docs_only != 'true'")]}))
+
+    def test_offline_variant_checks_follow_plugin_resolution_on_both_routes(self):
+        pipeline = workflow("ci.yml")["jobs"]["build"]["steps"]
+        # test_family_build 在根项目用 --offline 读 AGP 图；空缓存时要先正常解析插件。
+        for first in ("-PshiyunCodeOnly", ":app:prepareBasePack"):
+            with self.subTest(first=first):
+                warmup = next(s for s in pipeline if first in s.get("run", ""))
+                self.assertNotIn("--offline", warmup["run"])
+                graph = next(s for s in pipeline if "tools/test_family_build.py" in s.get("run", ""))
+                self.assertEqual("steps.scope.outputs.docs_only != 'true'", graph["if"])
+                self.assertLess(pipeline.index(warmup), pipeline.index(graph))
+
+    def test_cache_is_only_for_daily_dependencies(self):
+        ci = workflow("ci.yml")
+        pipeline = ci["jobs"]["build"]["steps"]
+        java = next(s for s in pipeline if s.get("uses", "").startswith("actions/setup-java@"))
+        self.assertIn("'gradle'", java["with"]["cache"])
+        for setup in (s for s in pipeline if "cache" in s.get("with", {})):
+            self.assertIn("steps.scope.outputs.docs_only == 'false'", setup["with"]["cache"])
+        self.assertFalse(any(s.get("uses", "").startswith("actions/cache@") for s in pipeline))
+        self.assertIn("github.event.pull_request.number", ci["concurrency"]["group"])
+        self.assertIn("github.run_id", ci["concurrency"]["group"])
+        self.assertEqual("${{ github.event_name == 'pull_request' }}", ci["concurrency"]["cancel-in-progress"])
 
     def test_android_sdk_uses_installed_components_without_path(self):
         build = workflow("ci.yml")["jobs"]["build"]

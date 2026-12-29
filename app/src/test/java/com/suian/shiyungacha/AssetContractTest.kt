@@ -3,10 +3,12 @@ package com.suian.shiyungacha
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.experimental.categories.Category
 
 class AssetContractTest {
     private val dir = Original.stage
 
+    @Category(BakedAssets::class)
     @Test fun assetsAreBuiltOutsideTheAndroidSources() {
         val generated = Original.generated
         val oldStage = File("src/main/assets/stage")
@@ -32,6 +34,7 @@ class AssetContractTest {
         }
     }
 
+    @Category(BakedAssets::class)
     @Test fun familyStageKeepsEveryShopAndOnlyItsRuntimeAssets() {
         org.junit.Assume.assumeTrue(BuildConfig.BUILD_TYPE == "probe")
         val home = File(Original.generated.parentFile, "storefront")
@@ -69,6 +72,7 @@ class AssetContractTest {
         assertEquals("OggS",header.decodeToString())
     }
 
+    @Category(BakedAssets::class)
     @Test fun realBakedMeshesDecode() {
         for ((name, vertices, tris) in listOf(Triple("assets",35416,59760), Triple("lane",82565,47035))) {
             val data = StageMesh.parse(File(dir, "$name.glb").readBytes())
@@ -79,6 +83,7 @@ class AssetContractTest {
             assertTrue(data.texture.size > 1000)
         }
     }
+    @Category(BakedAssets::class)
     @Test fun railKeepsAnchorAndIndependentProjection() {
         val poses = Rail(File(dir,"rail.bin").readBytes())
         assertEquals(250,poses.count)
