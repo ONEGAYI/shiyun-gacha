@@ -88,8 +88,12 @@ internal fun EditBasket.acceptDish(): EditBasket? {
     } else {
         if (menu.dishes.none { it.id == editingId }) return null
         menu.dishes.map {
-            if (it.id == editingId) input.copy(name = name, packName = input.packName?.takeIf { it == name })
-            else it
+            if (it.id != editingId) return@map it
+            val follow = input.packName?.takeIf { it == name }
+            val editedName = it.foodId != null && (name != it.name || follow != null)
+            // 留在输入框期间可能已经补包；来源和分类基准以菜单中最新一行为准。
+            input.copy(name = name, packName = follow, reference = it.reference,
+                packCategories = it.packCategories ?: MenuDish.NAME_ONLY.takeIf { editedName })
         }
     }
     return clearInput().copy(menu = menu.copy(dishes = dishes), allowRepeat = false)

@@ -43,7 +43,7 @@ internal class FeastArt(private val context:Context, private val library:PackLib
         val foodId=face?.foodId
         if(library!=null && foodId!=null) {
             try {
-                library.lettering(foodId)?.let { data ->
+                library.lettering(foodId, face.title)?.let { data ->
                     PackImage.decode(data, 512)?.let { return@getOrPut it }
                 }
             } catch (_: java.io.IOException) {
