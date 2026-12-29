@@ -204,4 +204,31 @@ class PackFacetsTest {
         val onlyExtra = PickerLayout(all.all.keys.toList(), PickerAxis.entries.map { it.id }.toSet())
         assertEquals(setOf(PickerAxis.GROUP.id), columns(main, prefs = onlyExtra).visible.keys)
     }
+
+    @Test fun pickerCaptionPrefersDishDetailsUnlessTheSourceDistinguishesRows() {
+        val library = PackLibrary(listOf(pack("house", rollPath to sweet, teaPath to plain)))
+        val dish = MenuDish("a", "肠粉", flavors = setOf("咸鲜"), methods = setOf("蒸制"), foodId = roll)
+        val other = MenuDish("b", "茶", foodId = tea)
+        val columns = PickerColumns(listOf(dish, other), emptyList(), library.labels)
+        val group = columns.active(PickerAxis.GROUP.id)
+        assertEquals("咸鲜 · 蒸制", library.pickerCaption(dish, false, columns, group, emptyMap()))
+        assertEquals("house · house:food/roll", library.pickerCaption(dish, true, columns, group, emptyMap()))
+        assertEquals("缺少餐品", PackLibrary().pickerCaption(dish, false, columns, group, emptyMap()))
+        assertEquals("house", library.pickerCaption(other, false, columns, group, emptyMap()))
+        assertEquals("手写菜名", library.pickerCaption(MenuDish("pen", "茶"), true, columns, group, emptyMap()))
+    }
+
+    @Test fun pickerCaptionUsesActiveLabelAndOmitsMissingCategoryOrTag() {
+        val library = PackLibrary(listOf(pack("south", rollPath to sweet, teaPath to plain,
+            facet to cuisine, tag to cantonese)))
+        val menu = FamilyLobby().begin().menu
+        val stock = menu.stock(emptyList(), library = library)
+        val columns = PickerColumns(stock, menu.categories, library.labels)
+        val tab = columns.active("china:facet/cuisine")
+        val dish = stock.single { it.foodId == roll }
+        assertEquals("粤菜", library.pickerCaption(dish, false, columns, tab, mapOf(tab.id to "china:tag/cantonese")))
+        assertEquals("south", library.pickerCaption(stock.single { it.foodId == tea }, false, columns, tab, emptyMap()))
+        assertEquals("水煮", library.pickerCaption(dish.copy(methods = setOf("水煮")), false, columns,
+            columns.active(PickerAxis.INGREDIENT.id), emptyMap()))
+    }
 }
