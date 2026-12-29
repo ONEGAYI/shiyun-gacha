@@ -25,10 +25,11 @@ def frames = tasks.register('prepareDinnerFrames', Exec) {
     inputs.files(optics, rootProject.fileTree('tools/fold') {
         include 'studio.py', 'parlour.py', 'room.py', 'clay.py', 'vellum.py', 'vellum_quay.py',
                 'vellum_stock.py', 'amber.py', 'amber_gold.py', 'paper.py', 'seal.py', 'dinner.py', 'foley28.py'
-    }, rootProject.files('tools/sparrow/film.py', 'tools/sparrow/kitchen.py', 'tools/sparrow/curtain.py',
+    }, rootProject.files('tools/art/render_device.py', 'tools/sparrow/film.py', 'tools/sparrow/kitchen.py', 'tools/sparrow/curtain.py',
         'tools/sparrow/motion.py', 'tools/lunch/foley.py', 'art/fold/01.png', 'art/fold/02.png',
         'art/fold/03.png')).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.property('blender', blender)
+    inputs.property('renderDevice', providers.environmentVariable('SHIYUN_RENDER_DEVICE').getOrElse(''))
     outputs.dir(fold.map { it.dir('frames') })
     commandLine blender, '-b', '--factory-startup', '--disable-autoexec', '-noaudio', '-t', '8',
         '--python-exit-code', '1', '-P', script, '--', fold.get().asFile
@@ -44,7 +45,9 @@ tasks.register('prepareDinnerBowl') {
         'tools/breakfast/recipes.py', 'tools/breakfast/kitchen.py', 'tools/breakfast/catalog_stills.py',
         'tools/breakfast/feast_type.py', 'art/fold/05.png', 'art/fold/06.png'))
         .withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.property('font', providers.environmentVariable('SHIYUN_CALLIGRAPHY').getOrElse('simkai.ttf'))
+    def font = providers.environmentVariable('SHIYUN_CALLIGRAPHY').getOrElse('simkai.ttf')
+    inputs.property('font', font)
+    if (new File(font).isAbsolute()) inputs.file(font)
     inputs.property('blender', blender)
     inputs.property('python', python)
     outputs.dir(dishes)

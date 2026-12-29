@@ -20,7 +20,8 @@ NX, NY = 27, 60
 
 
 def settings(atlas):
-    return Namespace(shot='A', device='AUTO', samples=6, width=540, no_blur=True,
+    from tools.art.render_device import cpu_requested
+    return Namespace(shot='A', device='CPU' if cpu_requested() else 'AUTO', samples=6, width=540, no_blur=True,
                      empty=True, boat=atlas, bare=False, check=False)
 
 
