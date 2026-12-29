@@ -212,6 +212,9 @@ internal fun rememberPackTransfer(
     LaunchedEffect(home, library, home.book.menus) {
         if (library != null) home.followPacks(library)
     }
+    LaunchedEffect(library?.damage) {
+        if (library?.damage != null) home.notice = HomeNotice("有资源包无法读取，可在「设置 → 资源包」中处理")
+    }
     val picker = rememberLauncherForActivityResult(remember { OpenDocument() }) { uri ->
         if (uri == null) state.cancelPick()
         else state.viewModelScope.launch {

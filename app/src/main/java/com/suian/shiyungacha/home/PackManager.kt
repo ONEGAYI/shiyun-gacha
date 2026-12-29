@@ -52,13 +52,15 @@ internal fun PackManager(
     val pack = library?.installed?.get(selected)
     if (pack != null && order != null) {
         val view = remember(library, order) { if (state.dirty) library.arranged(order) else library }
-        PackDetails(pack, view, state.dirty, state::arrange, previous, review) { selected = null }
+        PackDetails(pack, view, order, state.dirty, state::arrange, previous, review) { selected = null }
         return
     }
     Sheet("资源包", close, {
         when {
             state.loadError != null -> PantryButton("重新读取", Modifier.fillMaxWidth(), action = reload)
-            state.dirty -> SheetActions(close, "应用更改", confirm = apply)
+            state.dirty -> SheetActions(close, "应用更改",
+                enabled = library?.damage == null || order?.removeDamaged == true, confirm = apply)
+            library?.damage != null -> PantryButton("暂不处理", Modifier.fillMaxWidth(), action = close)
             else -> PantryButton("导入", Modifier.fillMaxWidth(), primary = true, enabled = library != null, action = pick)
         }
     }, scroll) {
@@ -71,6 +73,11 @@ internal fun PackManager(
                     style = ink(16, Pantry.jade))
             }
             state.applyError?.let { PantryError("未应用，仍用原配置。$it") }
+            library.damage?.let { damage ->
+                UnreadablePacks(damage, order.removeDamaged) {
+                    state.arrange(order.copy(removeDamaged = !order.removeDamaged))
+                }
+            }
             if (review != null) {
                 PantryButton("查看分类变化 · ${changes.size} 项", Modifier.fillMaxWidth().padding(bottom = 6.dp),
                     action = review)
@@ -79,9 +86,11 @@ internal fun PackManager(
             if (removed.isNotEmpty()) Text("待卸载：" + removed.joinToString("、") {
                 library.installed.getValue(it).manifest.name
             }, color = Pantry.seal, fontSize = 15.sp)
-            Text(if (library.installed.isEmpty()) "选择本机的 .sypack 文件。菜会进菜品库，选上并保存后才能抽到。"
-                else "上面的包优先。拖动左侧把手排序，点包名查看每个文件的来源。",
-                Modifier.padding(bottom = 9.dp), color = Pantry.ink, fontSize = 16.sp, lineHeight = 23.sp)
+            if (library.installed.isNotEmpty() || library.damage == null) {
+                Text(if (library.installed.isEmpty()) "选择本机的 .sypack 文件。菜会进菜品库，选上并保存后才能抽到。"
+                    else "上面的包优先。拖动左侧把手排序，点包名查看每个文件的来源。",
+                    Modifier.padding(bottom = 9.dp), color = Pantry.ink, fontSize = 16.sp, lineHeight = 23.sp)
+            }
             if (state.dirty) Text("尚未应用 · 取消可放弃本次调整", style = ink(15, Pantry.seal))
             if (library.installed.isNotEmpty()) {
                 PackGroup("已启用", order.enabled.size)
@@ -92,9 +101,27 @@ internal fun PackManager(
                         { state.arrange(order.place(id, 0)) })
                 }
             }
-            if (!state.dirty && bundled != null) PantryLink("导入随附基础包", Pantry.jade, action = bundled)
+            if (!state.dirty && bundled != null && library.damage == null)
+                PantryLink("导入随附基础包", Pantry.jade, action = bundled)
         }
     }
+}
+
+@Composable
+private fun UnreadablePacks(damage: PackDamage, removing: Boolean, toggle: () -> Unit) {
+    PackGroup(if (removing) "待移除的副本" else "无法读取的副本", damage.failures.size)
+    damage.failures.forEach { PantryError(it) }
+    Text("其他包仍可用。移除这些副本后才能应用调整或重新导入。下载的原文件、已选菜和食记不变。",
+        color = Pantry.ink, fontSize = 16.sp, lineHeight = 23.sp)
+    if (damage.recoverable.isNotEmpty()) {
+        Text("这些包的上一版会留在「已停用」，需要时可手动启用：",
+            Modifier.padding(top = 8.dp), style = ink(16, Pantry.jade))
+        damage.recoverable.forEach {
+            Text("${it.manifest.label} · ${it.manifest.version}", color = Pantry.ink, fontSize = 15.sp)
+        }
+    }
+    PantryLink(if (removing) "撤销移除" else "移除不可用副本", action = toggle)
+    PantryRule()
 }
 
 @Composable
@@ -106,12 +133,11 @@ private fun PackGroup(title: String, size: Int) {
 
 @Composable
 private fun PackDetails(
-    pack: ResourcePack, view: PackLibrary, dirty: Boolean, arrange: (PackOrder) -> Unit,
+    pack: ResourcePack, view: PackLibrary, order: PackOrder, dirty: Boolean, arrange: (PackOrder) -> Unit,
     previous: (String) -> Unit, review: (() -> Unit)?, back: () -> Unit,
 ) {
     val id = pack.manifest.id
     var removing by rememberSaveable(id) { mutableStateOf(false) }
-    val order = view.order
     if (removing) {
         val cancel = { removing = false }
         Sheet("卸载资源包？", cancel, {
@@ -131,7 +157,7 @@ private fun PackDetails(
     }) {
         if (dirty) Text("调整后的预览 · 尚未应用", style = ink(15, Pantry.seal))
         PackTitle(pack)
-        if (!dirty && id in view.previous) {
+        if (!dirty && view.damage == null && id in view.previous) {
             PantryButton("回退上一版", Modifier.fillMaxWidth()) { previous(id) }
         }
         if (review != null) PantryLink("查看菜单分类变化", Pantry.jade, review)
