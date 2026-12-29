@@ -120,14 +120,24 @@ internal class PackTransferState : ViewModel() {
 
     suspend fun preview(store: PackStore, input: () -> InputStream?) {
         if (page != PackPage.Picking) return
+        read { stage ->
+            val stream = input() ?: throw PackError("没有读到文件，请选择本机的 .sypack 文件")
+            stream.use { stage(store.preview(it, compareUpdates = true)) }
+        }
+    }
+
+    suspend fun previewPrevious(store: PackStore, id: String) {
+        val current = library ?: return
+        if (page != PackPage.ListPacks || dirty) return
+        read { stage -> stage(store.previewPrevious(current, id)) }
+    }
+
+    private suspend fun read(prepare: ((PackReview) -> Unit) -> Unit) {
         val reading = PackPage.Reading(currentCoroutineContext().job)
         page = reading
         var staging: PackReview? = null
         try {
-            withContext(Dispatchers.IO) {
-                val stream = input() ?: throw PackError("没有读到文件，请选择本机的 .sypack 文件")
-                stream.use { staging = store.preview(it) }
-            }
+            withContext(Dispatchers.IO) { prepare { staging = it } }
             if (page === reading) {
                 page = PackPage.Preview(checkNotNull(staging))
                 staging = null
@@ -148,7 +158,10 @@ internal class PackTransferState : ViewModel() {
         try {
             library = withContext(Dispatchers.IO) { store.install(shown.review, position) }
             loadError = null
-            page = if (position == null || shown.review.pack.foods.isEmpty()) {
+            page = if (shown.review.comparison != null) {
+                notice = (if (shown.review.rollback) "已回退 · " else "已替换 · ") + shown.review.pack.manifest.name
+                PackPage.ListPacks
+            } else if (position == null || shown.review.pack.foods.isEmpty()) {
                 notice = if (position == null) "已安装，暂未启用" else "资源包已启用"
                 PackPage.ListPacks
             } else PackPage.Installed
@@ -167,11 +180,17 @@ internal class PackTransferState : ViewModel() {
 }
 
 @Composable
-internal fun rememberPackTransfer(home: HomeControl, store: PackStore): PackTransferState {
+internal fun rememberPackTransfer(
+    home: HomeControl, store: PackStore, adjust: (MealMenu) -> Unit,
+): PackTransferState {
     val activity = LocalActivity.current as ComponentActivity
     val resolver = activity.applicationContext.contentResolver
     val state = remember(activity) { ViewModelProvider(activity)[PackTransferState::class.java] }
     LaunchedEffect(state, store) { state.load(store) }
+    val library = state.library
+    LaunchedEffect(home, library, home.book.menus) {
+        if (library != null) home.followPacks(library)
+    }
     val picker = rememberLauncherForActivityResult(remember { OpenDocument() }) { uri ->
         if (uri == null) state.cancelPick()
         else state.viewModelScope.launch {
@@ -188,11 +207,16 @@ internal fun rememberPackTransfer(home: HomeControl, store: PackStore): PackTran
         PackPage.Installed -> LaunchedEffect(page) {
             state.dismiss(page)
             home.edit()
+            if (library != null && home.book.categoryChanges(library).isNotEmpty())
+                home.notice = HomeNotice("有分类建议可在「设置 → 资源包」中查看")
         }
-        else -> PackSheet(page, state, { state.dismiss(page) }, pick,
+        PackPage.ListPacks -> PackManager(state, home, { state.dismiss(page) }, pick,
             reload = { state.viewModelScope.launch { state.load(store) } },
             apply = { state.viewModelScope.launch { state.applyChanges(store) } },
-        ) { shown, position ->
+            previous = { id -> state.viewModelScope.launch { state.previewPrevious(store, id) } },
+            adjust = { menu -> state.dismiss(page); adjust(menu) },
+        )
+        else -> PackSheet(page, home.book, { state.dismiss(page) }, pick) { shown, position ->
             state.viewModelScope.launch { state.confirm(store, shown, position) }
         }
     }

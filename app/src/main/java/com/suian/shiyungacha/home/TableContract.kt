@@ -16,6 +16,9 @@ internal data class MenuDish(
     val photo: String? = null,
     // id 与菜单共同标识单品；foodId 只引用库餐品，不取代本地 ID 或菜名快照。
     val foodId: String? = LegacyFoods.foodId(model),
+    // 有建议快照时，packName 为空表示使用个人菜名。建议基准和实际分类分开。
+    val packName: String? = null,
+    val packCategories: Set<String>? = null,
 ) {
     val isHandwritten get() = foodId == null && model == null
 }

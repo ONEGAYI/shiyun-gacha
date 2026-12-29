@@ -29,7 +29,7 @@ class PackMealTest {
     }
 
     private fun sample(name: String = "面", preview: ByteArray? = null, key: String = "noodles",
-                       register: Boolean = true): ByteArray {
+                       register: Boolean = true, group: String = "主食"): ByteArray {
         val data = ByteArrayOutputStream()
         ZipOutputStream(data).use { zip ->
             fun add(path: String, bytes: ByteArray) {
@@ -40,7 +40,7 @@ class PackMealTest {
             add("manifest.json", """{"format":1,"id":"@home/$key","name":"面馆","version":"1.0.0","authors":["甲"]}"""
                 .encodeToByteArray())
             if (register) add("assets/home/food/noodles/food.json",
-                """{"name":"$name","categories":["主食","未知"]}""".encodeToByteArray())
+                """{"name":"$name","categories":["$group","未知"]}""".encodeToByteArray())
             if (preview != null) add(picture, preview)
         }
         return data.toByteArray()
@@ -240,5 +240,48 @@ class PackMealTest {
         assertEquals(listOf(dish), saved.stock(emptyList(), library = again))
         assertTrue(ready.confirm())
         assertEquals("招牌面", ledger.record(ready.stamp!!)!!.order!!.seats.single().name)
+    }
+
+    @Test fun failedOrInterruptedReplacementStillDrawsAndMenuSyncNeverRewritesOrders() {
+        val first = store()
+        val original = first.preview(sample("原面", encoded).inputStream()).use(first::install)
+        val empty = FamilyLobby().begin().menu
+        val picked = empty.stock(emptyList(), library = original).single()
+        val saved = empty.copy(dishes = listOf(picked))
+        val plan = Combination("赶车", mapOf("主食" to 1))
+        val file = File(temp.root, "dining.json")
+        val ledger = MealLedger(file)
+        val rules = TableRules()
+        val history = DiningTable.serve(ledger, saved, plan, rules, Quality.AUTO, library = original)!!
+        assertTrue(history.confirm())
+        val oldMeal = ledger.record(history.stamp!!)!!
+        val updated = sample("新面", group = "点心")
+        assertThrows(PackError::class.java) {
+            first.preview(sample("坏面", byteArrayOf(0)).inputStream(), compareUpdates = true)
+        }
+        File(root, "pack-interrupted.sypack").writeBytes(updated)
+        File(root, "index-new.part").writeText("{")
+        val cold = store()
+        val offline = cold.open()
+        assertEquals("原面", offline.foods.getValue(id).name)
+        val opened = DiningTable.serve(ledger, saved, plan, rules, Quality.AUTO, library = offline)!!
+        val pending = ledger.order(saved.id)!!
+        assertArrayEquals(encoded, opened.library!!.preview(id))
+        val changed = cold.preview(updated.inputStream(), compareUpdates = true).use(cold::install)
+        val lobby = FamilyLobby().save(saved).followPacks(changed)
+        val synced = lobby.resolveCategory(lobby.categoryChanges(changed).single(), sync = true)
+        assertEquals(setOf("点心"), synced.active!!.dishes.single().groups)
+        val after = MealLedger(file)
+        val resumed = DiningTable.resume(after, synced.active!!, rules, Quality.AUTO, library = changed)!!
+        assertEquals(opened.state.wall, resumed.state.wall)
+        assertEquals("原面", DishCard.title(resumed.state.wall.single()))
+        assertEquals(pending, after.order(saved.id))
+        assertEquals(oldMeal, after.record(history.stamp!!))
+        val restored = cold.previewPrevious(changed, "@home/noodles").use(cold::install)
+        val rolled = synced.followPacks(restored).active!!
+        assertEquals("原面", rolled.dishes.single().name)
+        assertEquals(setOf("点心"), rolled.dishes.single().groups)
+        assertEquals(pending, MealLedger(file).order(saved.id))
+        assertEquals(oldMeal, MealLedger(file).record(history.stamp!!))
     }
 }

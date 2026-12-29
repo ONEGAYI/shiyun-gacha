@@ -31,16 +31,26 @@ import kotlin.math.roundToInt
 
 @Composable
 internal fun PackManager(
-    state: PackTransferState, close: () -> Unit, pick: () -> Unit, reload: () -> Unit, apply: () -> Unit,
+    state: PackTransferState, home: HomeControl, close: () -> Unit, pick: () -> Unit,
+    reload: () -> Unit, apply: () -> Unit, previous: (String) -> Unit, adjust: (MealMenu) -> Unit,
 ) {
     val library = state.library
     val order = state.order
     val scroll = rememberScrollState()
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var reviewing by rememberSaveable { mutableStateOf(false) }
+    val changes = remember(library, home.book.menus, home.book.archive) {
+        if (library == null) emptyList() else home.book.categoryChanges(library)
+    }
+    if (reviewing && !state.dirty) {
+        PackCategorySheet(home, changes, adjust) { reviewing = false }
+        return
+    }
+    val review: (() -> Unit)? = if (changes.isEmpty() || state.dirty) null else { { reviewing = true } }
     val pack = library?.installed?.get(selected)
     if (pack != null && order != null) {
         val view = remember(library, order) { if (state.dirty) library.arranged(order) else library }
-        PackDetails(pack, view, state.dirty, state::arrange) { selected = null }
+        PackDetails(pack, view, state.dirty, state::arrange, previous, review) { selected = null }
         return
     }
     Sheet("资源包", close, {
@@ -59,6 +69,10 @@ internal fun PackManager(
                     style = ink(16, Pantry.jade))
             }
             state.applyError?.let { PantryError("未应用，仍用原配置。$it") }
+            if (review != null) {
+                PantryButton("查看分类变化 · ${changes.size} 项", Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                    action = review)
+            }
             val removed = library.installed.keys - order.enabled.toSet() - order.disabled.toSet()
             if (removed.isNotEmpty()) Text("待卸载：" + removed.joinToString("、") {
                 library.installed.getValue(it).manifest.name
@@ -89,7 +103,8 @@ private fun PackGroup(title: String, size: Int) {
 
 @Composable
 private fun PackDetails(
-    pack: ResourcePack, view: PackLibrary, dirty: Boolean, arrange: (PackOrder) -> Unit, back: () -> Unit,
+    pack: ResourcePack, view: PackLibrary, dirty: Boolean, arrange: (PackOrder) -> Unit,
+    previous: (String) -> Unit, review: (() -> Unit)?, back: () -> Unit,
 ) {
     val id = pack.manifest.id
     var removing by rememberSaveable(id) { mutableStateOf(false) }
@@ -113,6 +128,10 @@ private fun PackDetails(
     }) {
         if (dirty) Text("调整后的预览 · 尚未应用", style = ink(15, Pantry.seal))
         PackTitle(pack)
+        if (!dirty && id in view.previous) {
+            PantryButton("回退上一版", Modifier.fillMaxWidth()) { previous(id) }
+        }
+        if (review != null) PantryLink("查看菜单分类变化", Pantry.jade, review)
         val index = order.enabled.indexOf(id)
         if (index >= 0) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
