@@ -1,0 +1,7 @@
+《食运降临》官方碗盘模板
+
+作者可以复用、修改这里的青花碟和青釉碗模板，并随食运资源包（.sypack）分发。
+此许可只适用于上述碗盘模板，不为其他素材或代码授予许可。
+
+素材来源：青花碟和示例茶纹由项目 tools/art/players/export.py 生成，
+青釉碗来自 tools/breakfast/kitchen.py，示例蛋形与摆盘来自 tools/pack/templates.py。

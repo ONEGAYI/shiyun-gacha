@@ -34,6 +34,8 @@ def limit(path):
         return 64 * KiB
     if path == "LICENSE":
         return 256 * KiB
+    if re.fullmatch(FOOD + r"model\.tray", path):
+        return 9 * MiB
     if path == "icon.png" or re.fullmatch(FOOD + ATTACHMENT, path):
         return 4 * MiB
     raise ValueError("不支持的文件或路径，请检查目录层级和小写 ID")
@@ -151,6 +153,9 @@ def inspect(entries):
                     manifest = obj
             elif path == "LICENSE":
                 data.decode("utf-8")
+            elif path.endswith(".tray"):
+                import tray_model
+                tray_model.validate(data)
             else:
                 check_image(path, data)
         except (ValueError, OSError, RecursionError, zipfile.BadZipFile, zlib.error, EOFError) as e:

@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.opengl.GLES30.*
 import android.opengl.GLUtils
 import com.suian.shiyungacha.TrayGLShaders as Shaders
+import java.io.IOException
 import java.nio.ByteBuffer
 
 /** 所有资源只属于窗口的独立 EGLContext；销毁上下文一并释放，重接不复用旧名字。 */
@@ -75,14 +76,33 @@ internal class TrayGLRenderer(private val context: Context) {
         }
     }
 
-    private data class Model(val vao: Int, val count: Int, val footprint: Int, val atlas: Int = 0)
+    private data class Paint(val slot: TraySlot, val texture: Int)
+    private data class Model(
+        val vao: Int, val count: Int, val footprint: Int, val atlas: Int = 0,
+        val materials: List<Paint> = emptyList(),
+    )
 
     fun loaded(key: String) = key in cache
 
     fun prepare(key: String) {
         if (loaded(key)) return
         val face = DishCard.face(key)
-        val model = if (face != null) {
+        val foodId = face?.foodId ?: LegacyFoods.foodId(key)
+        val tray = try {
+            if (foodId != null) library?.tray(foodId) else null
+        } catch (_: IOException) {
+            null // 验后私有文件不可读时，按原签号退回签面或旧模型。
+        }
+        val model = if (tray != null) {
+            val mesh = tray.mesh
+            val edge = if (mesh.slots.count { it.mapped } > 2) 512 else 1024
+            val materials = mesh.slots.map { slot ->
+                val data = try { tray.texture(slot) } catch (_: IOException) { null }
+                val texture = data?.let { PackImage.decode(it, edge) }?.let { atlas(it) } ?: 0
+                Paint(slot, texture)
+            }
+            upload(mesh, tray.bytes).copy(materials = materials)
+        } else if (face != null) {
             val photo = if (face.foodId != null) PackImage.preview(library, face.foodId, 512)
                 else DishPhoto.read(context, face.photo)
             try {
@@ -92,16 +112,14 @@ internal class TrayGLRenderer(private val context: Context) {
             }
         } else {
             val bytes = context.assets.open("feast/mesh/$key.tray").use { it.readBytes() }
-            val mesh = TrayGLMesh.read(bytes)
-            val plain = upload(mesh)
-            if (mesh.textureOffset == bytes.size) plain else plain.copy(atlas = atlas(bytes, mesh.textureOffset))
+            upload(TrayGLMesh.read(bytes), bytes)
         }
         val error = glGetError()
         check(error == GL_NO_ERROR) { "上传 $key 失败：GL 0x${error.toString(16)}" }
         cache[key] = model
     }
 
-    private fun upload(mesh: TrayGLMesh): Model {
+    private fun upload(mesh: TrayGLMesh, bytes: ByteArray? = null): Model {
         glGenVertexArrays(1, id, 0)
         val vao = id[0]
         glBindVertexArray(vao)
@@ -121,7 +139,8 @@ internal class TrayGLRenderer(private val context: Context) {
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, mesh.indices.remaining(), mesh.indices, GL_STATIC_DRAW)
         val footprint = footprint(mesh.indexCount)
         glBindVertexArray(0)
-        return Model(vao, mesh.indexCount, footprint)
+        val atlas = if (bytes != null && mesh.textureOffset < bytes.size) atlas(bytes, mesh.textureOffset) else 0
+        return Model(vao, mesh.indexCount, footprint, atlas)
     }
 
     private fun texture(): Int {
@@ -262,7 +281,17 @@ internal class TrayGLRenderer(private val context: Context) {
                 glDepthFunc(GL_EQUAL)
                 glEnable(GL_BLEND)
             }
-            glDrawElements(GL_TRIANGLES, model.count, GL_UNSIGNED_INT, 0)
+            if (model.materials.isEmpty()) {
+                glDrawElements(GL_TRIANGLES, model.count, GL_UNSIGNED_INT, 0)
+            } else {
+                // 揭帘时深度预写也按整盘做；仅着色时分段，独立的 mip 不会串到相邻槽。
+                for (j in model.materials.indices) {
+                    val (slot, texture) = model.materials[j]
+                    glUniform1i(textured, if (texture == 0) 0 else 1)
+                    glBindTexture(GL_TEXTURE_2D, texture)
+                    glDrawElements(GL_TRIANGLES, slot.indexCount, GL_UNSIGNED_INT, slot.firstIndex * 4)
+                }
+            }
             if (p.opacity < 1f) {
                 glDepthFunc(GL_LESS)
                 glDisable(GL_BLEND)
