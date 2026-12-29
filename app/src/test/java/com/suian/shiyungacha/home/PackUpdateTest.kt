@@ -7,6 +7,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -41,6 +42,20 @@ class PackUpdateTest {
 
     private fun PackStore.replace(data: ByteArray) =
         preview(data.inputStream(), compareUpdates = true).use { install(it) }
+
+    // 这些样例都只有一道蛋。除了本次生效的来源，菜单、个人修改和其他状态必须完全不变。
+    private fun FamilyLobby.withEggSource(id: String, art: Pair<String, String>? = null): FamilyLobby {
+        val source = MenuPackHint(id, "小摊", "1.0.0", null)
+        val preview = if (art == null) emptyMap() else {
+            val bytes = art.second.encodeToByteArray()
+            val entry = bytes.size.toLong() to CRC32().apply { update(bytes) }.value
+            mapOf("preview.webp" to source.copy(id = art.first, entry = entry))
+        }
+        val reference = MenuReference(source, preview)
+        return copy(menus = menus.map { menu ->
+            menu.copy(dishes = listOf(menu.dishes.single().copy(reference = reference)))
+        })
+    }
 
     @Test fun oldMenusKeepLocalEditsEvenWhenLaterPackageNamesCoincide() {
         val store = open()
@@ -79,7 +94,7 @@ class PackUpdateTest {
         val before = FamilyLobby().save(menu.copy(dishes = listOf(selected)))
         val after = store.replace(pack(art = "浓"))
         assertEquals("浓", after.preview(egg)!!.decodeToString())
-        assertEquals(before, before.followPacks(after))
+        assertEquals(before.withEggSource(base, base to "浓"), before.followPacks(after))
         assertTrue(before.categoryChanges(after).isEmpty())
         val off = store.apply(after, after.order.place(base, null))
         assertTrue(before.categoryChanges(off).isEmpty())
@@ -146,7 +161,8 @@ class PackUpdateTest {
         val artwork = store.add(pack(id = "@lake/skin", name = null, art = "签面"))
         val replacement = store.replace(pack(version = "2.0.0", name = "卤蛋", groups = "小吃"))
         for (view in listOf(covered, artwork, replacement)) {
-            assertEquals(first, first.followPacks(view))
+            val art = if (view === covered) null else "@lake/skin" to "签面"
+            assertEquals(first.withEggSource("@lake/cover", art), first.followPacks(view))
             assertTrue(first.categoryChanges(view).isEmpty())
         }
         val visible = store.apply(replacement, replacement.order.place("@lake/cover", null))

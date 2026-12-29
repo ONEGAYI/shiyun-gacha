@@ -10,7 +10,7 @@ internal fun MenuDish.followPacks(library: PackLibrary): MenuDish {
         name == food.name || LegacyFoods.menuZipV1.any { it.key == model && it.title == name }
     else packName == name
     return copy(name = if (follow) food.name else name, packName = food.name.takeIf { follow },
-        packCategories = packCategories ?: food.recommended)
+        packCategories = packCategories ?: food.recommended).rememberSource(library)
 }
 
 internal fun MealMenu.followPacks(library: PackLibrary): MealMenu {
@@ -77,3 +77,6 @@ internal fun FamilyLobby.resolveCategory(change: CategoryChange, sync: Boolean):
     val saved = menu.copy(dishes = menu.dishes.map { if (it.id == dish.id) updated else it })
     return copy(menus = menus.map { if (it.id == saved.id) saved else it })
 }
+
+internal fun PackLibrary.matchesLettering(id: String, title: String, from: ResourcePack): Boolean =
+    foods[id]?.name == title && (from.foods[id]?.name ?: title) == title

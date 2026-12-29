@@ -23,6 +23,8 @@ internal data class ResourcePack(
 ) {
     val paths get() = files.keys
 
+    fun entryInfo(path: String) = files.getValue(path)
+
     fun sameFile(path: String, other: ResourcePack) = files.getValue(path) == other.files.getValue(path)
 
     fun bytes(path: String): ByteArray {
