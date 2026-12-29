@@ -10,7 +10,7 @@
 
 ### 第一次，自己挑菜
 
-1. 首页能点选或左右滑动早餐、午餐和晚餐。以早餐为例，点「挑几道早餐」，直接进入菜单。21 道带模型的菜只是供挑选的目录，开头一道也没选。
+1. 首页能点选或左右滑动早餐、午餐和晚餐。以早餐为例，点「挑几道早餐」，直接进入菜单。随应用附带的[食运家常](docs/base-pack.md)有 21 道带模型的菜，三餐都能选，开头一道也没选。
 2. 顶部切换「类别、口味、做法、食材」，左边挑分栏，右边点菜。可以先按口味选咸鲜，再按做法选蒸制；「清空筛选」只清条件，不动已经勾上的菜。点「手写」可以连续添加自家的菜。没有专属模型时用立体菜名签，也可以从系统选择一张照片。
 3. 默认从整套菜单抽一份。想吃一份主食、一份点心和一杯饮品，点「本次抽 1 份」，按分类加份，点「用这份搭配」。可以先填「赶车」或「周末」，点「存为常用」。
 4. 「保存并开抽」直接揭晓。「仅保存」只存菜单。返回留草稿，下次点「继续编辑」；要丢掉草稿，点顶部菜单名旁的下拉箭头，再点「取消编辑」。可以保存空菜单，没菜时不会自动补菜。
@@ -19,14 +19,16 @@
 
 1. 把文件保存到手机，首页点齿轮 →「资源包」→「导入」。在系统文件选择器里找到它，不用解压，也不必先建菜单。
 2. 核对作者、依赖、新增菜和覆盖的文件。新包默认置顶，可以点「下移」换位置，或点「仅安装」留到以后启用。点「确认导入」才会保存；取消不影响原来的内容。
-3. 启用带菜品定义的新包后，会打开当前餐段的菜单。点菜名下方的来源可以看完整餐品 ID，以及图片、题字分别来自哪个包。同名不一定是同一道菜。点菜名或图片勾选，保存后才会抽到。
+3. 启用带菜品定义的新包后，会打开当前餐段的菜单。点菜名下方带「›」的一行可以看图鉴、完整餐品 ID，以及图片、题字分别来自哪个包。同名不一定是同一道菜。点菜名或图片勾选，保存后才会抽到。
 4. 早餐、午餐、晚餐都能选。原文件移走后，断网重开仍能抽。缺少模型时先用图片签，没有图用立体菜名签。
 
 **想换回原图**：在「资源包」里拖动已启用包左边的把手，越靠上越优先。也可以点包名，查看覆盖关系、上移、下移或卸载。调整顺序、启停和卸载都要点「应用更改」才生效。取消或应用失败时保留原配置。
 
 比如两包都写了同一颗茶叶蛋的题字，只有下层有图。上层启用时用上层的字、下层的图；停用上层后只换回原字。缺少依赖时，等着补齐的文件会在详情中标出，其他菜照常可用。最后一份餐品定义停用后，菜单仍保留原菜和 ID，用菜名签也能抽。重新启用就能恢复，不必重选，草稿、待选餐和食记不变。
 
-想自己做一包？看[两文件示例和制作命令](tools/pack/README.md)。资源包给菜品库添菜；下面的菜单 ZIP 传的是你选好的搭配。
+**换回随附版本**：停用过「食运家常」就在「已停用」里重新启用并应用。卸载过可点「导入随附基础包」，不必上网重新下载。另收到新版，也可以先[比较再替换或回退](docs/resource-pack-updates.md)。
+
+想自己做一包？看[两文件示例和制作命令](tools/pack/README.md)，或试试[只换茶叶蛋的蛋纹](docs/base-pack.md#只替换正式茶叶蛋的蛋纹)。资源包给菜品库添菜；下面的菜单 ZIP 传的是你选好的搭配。
 
 ### 把一套菜单发给家人
 
@@ -168,6 +170,7 @@ Windows 下在项目根目录双击 **build.cmd**，或在终端执行：
 | 想做什么 | 在根目录执行 |
 | --- | --- |
 | 生成模型、纹理、动作与混音 | `.\gradlew.bat :app:generateStage` |
+| 生成随附的 21 道餐品和[资源清单](docs/base-pack.md#21-道迁移清单) | `.\gradlew.bat :app:prepareBasePack` |
 | 只生成早雀空景、帘沿与分轨 | `.\gradlew.bat :app:prepareSparrow` |
 | 只生成午餐摄影表、场景与分轨 | `.\gradlew.bat :app:prepareLunch` |
 | 只生成折夜空景、遮挡、分轨与红烧肉饭 | `.\gradlew.bat :app:prepareDinner :app:prepareFoldAudio :app:prepareDinnerBowl` |
@@ -178,6 +181,7 @@ Windows 下在项目根目录双击 **build.cmd**，或在终端执行：
 
 - **制作原件**：[场景和相机校准](art/scene/)、[街景原画](art/illustrations/)、[早雀原画](art/gust/)、[折夜原画](art/fold/)、[握筷原画](art/celestial/hand.png)、[摊位配方](art/market/stalls.json)与[配乐和拟音原件](art/audio/)。这些输入保留在 Git 中。
 - **代码**：[Android](app/src/main/java/)、[着色器](app/src/main/materials/)、[美术生成器](tools/art/ART_DIRECTION.md)。[构建任务](app/art.gradle)分组跟踪输入，改菜名或 Kotlin 不重新烘焙竹笼。
-- **生成物**：分镜轨道、时钟副本和工作混音在 `app/build/generated/animatic/`。家庭版与三菜审片共用 `app/build/generated/three/` 和 `app/build/three-materials/`。`app/build/generated/shiyun/` 下的 `assets/stage/` 和 `res/` 是运行资源，包括从母带混出的 `res/raw/plunge.ogg`；`app/build/stage-materials/` 存放编译好的材质。它们和家庭版的 `app/build/generated/sparrow/`、`app/build/generated/lunch-*/`、`app/build/generated/dinner*/`、`app/build/generated/fold-audio/`、`app/build/generated/feast-*/`（包括从三维食器网格[生成的目录小图](tools/breakfast/catalog_stills.py)）、APK、日志、预览、模拟器都不进 Git。
+- **随附菜品**：在[目录原件](art/pack/catalog.json)改菜名、分类和标签。家庭版从 `app/build/packs/base.sypack` 取整包，菜单根据生效的模型和贴图重拍小图。独立开席审片仍读取原食器。
+- **生成物**：分镜轨道、时钟副本和工作混音在 `app/build/generated/animatic/`。家庭版与三菜审片共用 `app/build/generated/three/` 和 `app/build/three-materials/`。`app/build/generated/shiyun/` 下的 `assets/stage/` 和 `res/` 是运行资源，包括从母带混出的 `res/raw/plunge.ogg`；`app/build/stage-materials/` 存放编译好的材质。它们和家庭版的 `app/build/generated/sparrow/`、`app/build/generated/lunch-*/`、`app/build/generated/dinner*/`、`app/build/generated/fold-audio/`、`app/build/generated/feast-*/`、生成的资源包、APK、日志、预览、模拟器都不进 Git。
 
 [原轨与手机镜头取舍](docs/adr/0002-locked-optics.md) · [资产构建边界](docs/adr/0003-source-assets.md) · [领域用语](CONTEXT.md) · [协作约定](AGENTS.md)

@@ -1,0 +1,81 @@
+# 食运家常：21 道菜随应用到家
+
+第一次打开家庭版，点「挑几道早餐」就能看见烧卖、虾饺、豆浆和茶叶蛋。它们来自随应用交付的 **食运家常**（`@shiyun/base`），午餐和晚餐也能选。菜单从空开始；升级时保留自己选过的菜、待选餐和食记。浏览或更新资源包不会把菜加进菜单。
+
+## 在手机上换回原样
+
+首页点齿轮 →「资源包」。包装在本机，不需要代理、账号或网络。
+
+- **只想换回茶纹**：把提供蛋纹的包移到「食运家常」下方，或停用它，再点「应用更改」。菜单缩略图随生效的食器重拍；一桌从开始到结束只使用开席时的版本。
+- **想更新或回退**：在「导入」中选择新 `.sypack`，核对包 ID、版本、作者和变化，确认后才替换。停用状态和顺序不变。点包名 →「回退上一版」→「确认回退」，可换回上一次安装的版本。回退不撤销自己改的菜名、分类和搭配。
+- **停用过基础包**：在「已停用」中启用，再应用。若卸载过，点列表末尾「导入随附基础包」，预览后确认。此入口取的是当前应用附带的版本，和「回退上一版」不同。已经装有同 ID 的包时也要先确认替换。
+- **缺包或中断**：少了最后一份餐品定义，已选行仍能用菜名签抽取；补齐后点「接着选」可恢复原格。首次安装随附包失败时保留原菜品库，检查空间后在资源包页点「重新读取」。删除下载文件、断网重开均不影响已装包。
+
+只有初次交付会把随附包放在已有启用包的下方。同 ID 已安装时保留原版，不自动替换；停用或卸载后也不会在重启时自动恢复。第三方包和随附包都按同一完整路径、同一排序选取文件。安装前请自己核对来源，包名和作者名不是签名。
+
+## 从制作原件重建
+
+按[一键构建环境](../README.md#在电脑上一键构建)准备工具，在项目根目录运行：
+
+~~~powershell
+.\gradlew.bat :app:prepareBasePack
+.\shiyun-pack.cmd validate app/build/packs/base.sypack
+~~~
+
+双击 `build.cmd` 也会自动执行。构建依赖已缓存时可以加 `--offline`。要单独发给手机，只发 `app/build/packs/base.sypack`。每次构建的资产清点表在 `app/build/reports/base-pack/catalog.csv`，列出每道菜的顶点、三角面、内嵌图集、模型、图片签面和题字字节数，以及独立材质槽。
+
+1. 改[清单](../art/pack/manifest.json)和[目录原件](../art/pack/catalog.json)。`model` 是原件键，`id` 是餐品路径末段；目录顺序也是初次浏览顺序。标签键见[分栏对照](../tools/pack/LABELS.md)。换名称时还要核对[题字原件](../tools/breakfast/feast_type.py)及[红烧肉饭题字](../app/dinner.gradle)。
+2. [Gradle](../app/build.gradle)从[早餐食器](../tools/breakfast/tray_mesh.py)和[晚餐食器](../tools/fold/tray.py)烘焙真实网格。茶叶蛋使用[原片的蛋和青花盘](../tools/art/players/export.py)，不是教学示例的替代模型。[装配脚本](../tools/pack/base.py)还原两张材质图及各自的 UV，保留面、顶点色、法线、环境遮蔽和活动权重。盘身布局为 `plate-v1`，蛋纹布局为 `egg-v1`。
+3. `buildBasePack` 用通用 [CLI](../tools/pack/cli.py) 的 `build` 校验源目录、打包再验成品。临时文件不在 Android 资产目录。只有通过的 `base.sypack` 由 `prepareBasePack` 同步到 `assets/packs/`；公共按钮和食记字形不随菜停用。旧网格、目录小图、字模及打出的包不作为制作原件提交。
+
+## 只替换正式茶叶蛋的蛋纹
+
+~~~powershell
+python -B tools/pack/egg_patterns.py build/patterns
+.\shiyun-pack.cmd validate build/patterns/shiyun-red.sypack --against app/build/packs/base.sypack
+.\shiyun-pack.cmd validate build/patterns/shiyun-mint.sypack --against app/build/packs/base.sypack
+~~~
+
+用空的输出目录。每个包仅含清单与 `assets/shiyun/food/egg/textures/egg.png`，不会再注册一颗蛋。选一颗「茶叶蛋」保存，固定餐段和画质，先看菜单与开席，再逐项对照：
+
+| 操作 | 菜单和开席应看到 |
+| --- | --- |
+| 启用食运家常 | 原茶纹、青花盘 |
+| 置顶导入 `shiyun-red` | 红曲云纹；盘、题字不变 |
+| 再置顶导入 `shiyun-mint` | 详情提示 `egg-v2` 与 `egg-v1` 不合；继续用红曲 |
+| 导入 `shiyun-gold` 并确认替换 | 与红曲同包 ID，换成金桂；回退恢复红曲 |
+| 停用红曲并应用 | 跳过不合的薄荷纹，恢复原茶纹 |
+
+只想画自己的图，见[贴图路径与布局](../tools/pack/TEXTURES.md)。手写同名菜不套用上述模型或蛋纹。
+
+## 21 道迁移清单
+
+本版逐盘核对：21 份定义、21 份模型、21 张 192 × 152 的 WebP 图片签面和 21 份透明 PNG 题字齐全。20 份 TR01 与原烘焙逐字节一致；茶叶蛋改为 TR02，两张独立 PNG 的像素与原图集对应区域一致。分类仅是建议，新勾选时只取当前菜单已有的类别。
+
+| 原件键 | 餐品 ID | 菜名 | 推荐分类 | 模型 | 三角面 |
+| --- | --- | --- | --- | --- | ---: |
+| `shaomai` | `shiyun:food/shaomai` | 糯米烧卖 | 主食、点心 | TR01 | 43,816 |
+| `har_gow` | `shiyun:food/har_gow` | 水晶虾饺 | 点心 | TR01 | 43,820 |
+| `soy_milk` | `shiyun:food/soy_milk` | 豆浆 | 饮品 | TR01 | 22,412 |
+| `tea_egg` | `shiyun:food/egg` | 茶叶蛋 | 蛋品 | TR02 双槽 | 21,888 |
+| `lava_bun` | `shiyun:food/lava_bun` | 奶黄流沙包 | 点心 | TR01 | 43,840 |
+| `buns` | `shiyun:food/buns` | 鲜肉包 | 主食、点心 | TR01 | 43,392 |
+| `huajuan` | `shiyun:food/huajuan` | 葱香花卷 | 主食、点心 | TR01 | 46,580 |
+| `custard` | `shiyun:food/custard` | 水蒸蛋 | 蛋品 | TR01 | 27,188 |
+| `braise` | `shiyun:food/braise` | 红烧肉饭 | 主食、主菜 | TR01 内嵌图集 | 71,966 |
+| `wontons` | `shiyun:food/wontons` | 鲜肉小馄饨 | 主食、粥汤 | TR01 | 45,152 |
+| `congee` | `shiyun:food/congee` | 皮蛋瘦肉粥 | 粥汤 | TR01 | 46,146 |
+| `soy_cruller` | `shiyun:food/soy_cruller` | 豆浆油条 | 主食 | TR01 | 44,452 |
+| `yogurt` | `shiyun:food/yogurt` | 鲜果燕麦酸奶杯 | 点心、饮品 | TR01 | 41,734 |
+| `scallion_pie` | `shiyun:food/scallion_pie` | 葱油饼 | 主食 | TR01 | 45,136 |
+| `jianbing` | `shiyun:food/jianbing` | 煎饼果子 | 主食 | TR01 | 44,624 |
+| `roujiamo` | `shiyun:food/roujiamo` | 肉夹馍 | 主食 | TR01 | 47,520 |
+| `hot_noodles` | `shiyun:food/hot_noodles` | 热干面 | 主食 | TR01 | 49,620 |
+| `hulatang` | `shiyun:food/hulatang` | 胡辣汤 | 粥汤 | TR01 | 44,756 |
+| `rice_roll` | `shiyun:food/rice_roll` | 粢饭团 | 主食 | TR01 | 47,924 |
+| `sandwich` | `shiyun:food/sandwich` | 鸡蛋三明治 | 主食 | TR01 | 42,898 |
+| `corn_yam` | `shiyun:food/corn_yam` | 玉米红薯 | 主食 | TR01 | 47,408 |
+
+旧菜单和待选餐只按[冻结字典](../app/src/main/java/com/suian/shiyungacha/home/LegacyFoods.kt)恢复引用，不从当下的包猜身份。最早的按名称存档只有 20 道，不含红烧肉饭。同一菜单里，重新勾回的库菜与原待选格、近期食记按餐品 ID 对照，手写菜只认本地编号。其他菜单或导入的副本互不影响。
+
+家庭版若缺少整段场景所需的文件，会从揭晓直接端盘入格，仍可跳过、换菜和重抽。独立开席审片仍用原来的 20 道和旧食器。菜单分享见[离线补包](menu-sharing.md)，替换与分类调整见[更新和回退](resource-pack-updates.md)。

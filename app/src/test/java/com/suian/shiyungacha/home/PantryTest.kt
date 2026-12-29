@@ -1,13 +1,17 @@
 package com.suian.shiyungacha
 
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class PantryTest {
+    @get:Rule val temp = TemporaryFolder()
     private val groups = listOf("主食", "点心", "饮品", "未分类").map { MenuCategory(it, it) }
     private val morning = MealMenu("a", Meal.BREAKFAST, "上班", groups)
     private val catalog = listOf(Food("shaomai", "糯米烧卖"), Food("soy_milk", "豆浆"))
-    private val model = catalogDish(catalog.first(), groups)
+    private val library by lazy { PackLibrary(listOf(temp.baseDefinitions(catalog))) }
+    private val model by lazy { morning.stock(library = library).single { it.id == "shaomai" } }
 
     @Test fun unfinishedNameAndPhotoSurviveEditingAnotherDishAndCategoryDeletion() {
         val hand = MenuDish("", "写到一半", groups = setOf("饮品", "点心"), photo = "a.jpg")
@@ -34,8 +38,9 @@ class PantryTest {
         assertEquals("小吃", edited.categories.single { it.id == "点心" }.name)
         val newId = edited.categories.single { it.name == "点心" }.id
         assertNotEquals("点心", newId)
-        assertEquals(setOf("主食", "点心"), catalogDish(catalog.first(), edited.categories).groups)
-        assertEquals(setOf("未分类"), PickerAxis.GROUP.values(catalogDish(Food("noodles", "新菜"), groups)))
+        val selected = edited.copy(dishes = listOf(model)).stock(library = library).single { it.id == model.id }
+        assertEquals(setOf("主食", "点心"), selected.groups)
+        assertEquals(setOf("未分类"), PickerAxis.GROUP.values(MenuDish("noodles", "新菜", foodId = "home:food/noodles")))
         val toggled = PickerAxis.GROUP.toggle(model, newId)
         assertEquals(setOf("主食", "点心", newId), toggled.groups)
         assertTrue(PickerAxis.GROUP.toggle(toggled, UNGROUPED).groups.isEmpty())
@@ -43,7 +48,7 @@ class PantryTest {
 
     @Test fun deleteIsAtomicForEveryPresetAndThisMealAndNeverDropsADish() {
         val tea = MenuDish("tea", "大麦茶", groups = setOf("饮品"))
-        val soy = catalogDish(catalog.last(), groups)
+        val soy = morning.stock(library = library).single { it.id == "soy_milk" }
         val menu = morning.copy(
             dishes = listOf(tea, model, soy.copy(groups = setOf("主食", "饮品"))),
             presets = listOf(
@@ -96,13 +101,13 @@ class PantryTest {
         assertNull(hand.model)
         val unpicked = second.toggleDish(hand)
         assertEquals(2, unpicked.menu.dishes.size)
-        assertEquals(hand, unpicked.menu.stock(catalog, unpicked.looseDishes()).single { it.id == hand.id })
+        assertEquals(hand, unpicked.menu.stock(unpicked.looseDishes(), library).single { it.id == hand.id })
         val restored = unpicked.toggleDish(hand)
         val changed = restored.writeDish(hand.copy(name = "🍴 / 糯米", photo = null)).acceptDish()!!
         assertEquals(hand.id, changed.menu.dishes.last().id)
         assertNull(changed.menu.dishes.last().photo)
         assertEquals("🍴 / 糯米", changed.menu.dishes.last().name)
         assertEquals(model, changed.menu.dishes.first())
-        assertEquals(4, changed.menu.stock(catalog).size)
+        assertEquals(4, changed.menu.stock(library = library).size)
     }
 }

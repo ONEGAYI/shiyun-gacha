@@ -105,14 +105,33 @@ internal class PackStore(
     private val verifyImage: (String, ByteArray) -> Unit = PackImage::verify,
 ) {
     private val index = PackIndex(folder)
-    @Volatile private var cache: PackLibrary? = null
+    @Volatile var published: PackLibrary? = null
+        private set
 
     /** 首页预读后取已发布视图，不等待后台正在校验的一批；库不可读时仍可开席。 */
-    fun snapshot(): PackLibrary? = cache ?: try { open() } catch (_: java.io.IOException) { null }
+    fun snapshot(): PackLibrary? = published ?: try { open() } catch (_: java.io.IOException) { published }
 
     @Synchronized
     fun open(): PackLibrary {
-        cache?.let { return it }
+        val loaded = published ?: loadInstalled()
+        if (bundled == null || index.seeded) {
+            published = loaded
+            return loaded
+        }
+        // 与导入共用限额和校验。首次版本在已有包下方；同 ID 版本只允许用户主动比较后替换。
+        try {
+            bundled.invoke().use { stage(it, loaded, compareUpdates = true) }.use { review ->
+                return if (review.pack.manifest.id in loaded.installed) publish(loaded, markSeeded = true)
+                else commit(review, loaded.packs.size, markSeeded = true)
+            }
+        } catch (_: java.io.IOException) {
+            // 已读出的安装索引仍可用；不写交付标记，设置页可在同一进程重试。
+            published = loaded
+            throw PackError("随附基础包安装失败，仍用原菜品库。请检查存储空间后重新读取")
+        }
+    }
+
+    private fun loadInstalled(): PackLibrary {
         if (!folder.isDirectory && !folder.mkdirs()) throw PackError("无法打开资源包目录，请检查存储空间")
         val files = folder.listFiles() ?: throw PackError("无法读取资源包目录，请重试")
         val loaded = index.read(files.toList()) { PackArchive.read(it, verifyImage) }
@@ -123,14 +142,6 @@ internal class PackStore(
             val staged = file.extension == "part" && (file.name.startsWith("import-") || file.name.startsWith("index-"))
             if (staged || (file.extension == "sypack" && file !in live)) file.delete()
         }
-        if (bundled != null && !index.seeded) {
-            // 与导入共用限额和校验。首次版本在已有包下方；同 ID 版本只允许用户主动比较后替换。
-            bundled.invoke().use { stage(it, loaded, compareUpdates = true) }.use { review ->
-                return if (review.pack.manifest.id in loaded.installed) publish(loaded, markSeeded = true)
-                else commit(review, loaded.packs.size, markSeeded = true)
-            }
-        }
-        cache = loaded
         return loaded
     }
 
@@ -214,7 +225,7 @@ internal class PackStore(
 
     private fun publish(next: PackLibrary, markSeeded: Boolean = index.seeded): PackLibrary {
         index.save(next, markSeeded)
-        cache = next
+        published = next
         return next
     }
 }

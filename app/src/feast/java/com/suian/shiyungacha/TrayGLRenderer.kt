@@ -79,11 +79,11 @@ internal class TrayGLRenderer(private val context: Context, private val library:
     fun prepare(key: String) {
         if (loaded(key)) return
         val face = DishCard.face(key)
-        val foodId = face?.foodId ?: LegacyFoods.foodId(key)
+        val foodId = face?.foodId
         val tray = try {
             if (foodId != null) library?.tray(foodId) else null
         } catch (_: IOException) {
-            null // 验后私有文件不可读时，按原签号退回签面或旧模型。
+            null // 验后私有文件不可读时，按原签号退回签面。
         }
         val model = if (tray != null) {
             val mesh = tray.mesh
@@ -103,6 +103,8 @@ internal class TrayGLRenderer(private val context: Context, private val library:
                 photo?.recycle()
             }
         } else {
+            // 只有独立开席审片用固定模型键。家庭格即使缺包也带原菜名和餐品引用。
+            check(library == null)
             val bytes = context.assets.open("feast/mesh/$key.tray").use { it.readBytes() }
             upload(TrayGLMesh.read(bytes), bytes)
         }
