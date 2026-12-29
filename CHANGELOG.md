@@ -10,13 +10,13 @@
 
 ### 新增
 
-**给三餐各存几套菜单**（家庭版，[cc9d21e]、[a31fa4a]）
+**给三餐各存几套菜单**（家庭版，[e5d7116]、[8ebb5df]）
 
 - 按类别、口味、做法和食材筛选，也可以手写自家的菜名，用手机里的照片做签面。
 - 把「一份主食、一杯饮品」存成「赶车」，下次在首页就能选。临时多加一份，不用改常用搭配。
 - 同一餐能不能抽到重复的菜，有四种规则可选。打开「最近吃过的少来点」后，默认把这套菜单里近 3 天（含今天）定过的菜的抽取权重减半，同一道菜只降一次。
 
-**从开席到食记**（家庭版，[24d763a]、[d455640]）
+**从开席到食记**（家庭版，[5b0cad8]、[9934c9a]）
 
 - 早餐《早雀打滑》、午餐《一匙载舟》、晚餐《折夜成席》端出的都是这次抽中的菜。跳过动画也能看到同一桌。
 - 「换一道」只换选中的那一格。整餐重抽后，还可以恢复上一桌。
@@ -43,19 +43,19 @@
 
 ### 修复
 
-- 读取食记失败时，首页和月历会保留原来的数据，可以点「重新读取」再试（[eb5af55]）。
+- 读取食记失败时，首页和月历会保留原来的数据，可以点「重新读取」再试（[d6ae778]）。
 
 <!-- 变更链接 -->
 
 [0.9.0]: https://github.com/ONEGAYI/shiyun-gacha/commits/v0.9.0
 [#14]: https://github.com/ONEGAYI/shiyun-gacha/pull/14
-[cc9d21e]: https://github.com/ONEGAYI/shiyun-gacha/commit/cc9d21e969a7b1e5aef11c6ce93e8c7f425a1741
-[a31fa4a]: https://github.com/ONEGAYI/shiyun-gacha/commit/a31fa4a63a8b12e1f49f5247bd59a144a3dd190d
-[24d763a]: https://github.com/ONEGAYI/shiyun-gacha/commit/24d763ab57092091c8408a7ba642eb4841a72bfd
-[d455640]: https://github.com/ONEGAYI/shiyun-gacha/commit/d45564068090189ef6de335e0f8a38abc2ef9236
+[e5d7116]: https://github.com/ONEGAYI/shiyun-gacha/commit/e5d711687711d058dc8096fa747da37cb2a1e4c3
+[8ebb5df]: https://github.com/ONEGAYI/shiyun-gacha/commit/8ebb5df9400fa3cb58808d48d1510de87d5dab94
+[5b0cad8]: https://github.com/ONEGAYI/shiyun-gacha/commit/5b0cad809f1f8143298e7aaf6bed5bcbeea771ab
+[9934c9a]: https://github.com/ONEGAYI/shiyun-gacha/commit/9934c9ae5395c7ea0c18293cc53954d717415ad3
 [#11]: https://github.com/ONEGAYI/shiyun-gacha/issues/11
 [#5]: https://github.com/ONEGAYI/shiyun-gacha/issues/5
 [#12]: https://github.com/ONEGAYI/shiyun-gacha/issues/12
 [#6]: https://github.com/ONEGAYI/shiyun-gacha/issues/6
 [#7]: https://github.com/ONEGAYI/shiyun-gacha/issues/7
-[eb5af55]: https://github.com/ONEGAYI/shiyun-gacha/commit/eb5af55197b238a89a649c379f20939381c60079
+[d6ae778]: https://github.com/ONEGAYI/shiyun-gacha/commit/d6ae778b686a97867b1da147c656786d755472c3
