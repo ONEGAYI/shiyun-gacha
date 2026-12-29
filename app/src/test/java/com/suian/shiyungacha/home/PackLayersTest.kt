@@ -62,10 +62,11 @@ class PackLayersTest {
     }
 
     @Test fun duplicateNamesDoNotMergeAndAReplacementForAPreinstalledIdDoesNotAddARow() {
-        val defs = store().add(pack("both", dish to plain, "assets/shiyun/food/egg/food.json" to plain))
         val fixed = Food("tea_egg", "茶叶蛋")
+        val base = temp.baseDefinitions(listOf(fixed))
+        val defs = store().add(pack("both", dish to plain, "assets/shiyun/food/egg/food.json" to plain)).inserting(base, 1)
         val menu = FamilyLobby().begin().menu
-        val stock = menu.stock(listOf(fixed), library = defs)
+        val stock = menu.stock(library = defs)
         assertEquals(listOf(egg, "shiyun:food/egg"), stock.map { it.foodId })
         assertEquals(listOf("茶叶蛋", "茶叶蛋"), stock.map { it.name })
         assertEquals(listOf("both · farm:food/egg", "both · shiyun:food/egg"),
@@ -74,7 +75,7 @@ class PackLayersTest {
         assertTrue(menu.dishes.isEmpty())
         val original = MenuDish("old", "自家茶叶蛋", model = "tea_egg", groups = setOf("主食"))
         val saved = menu.copy(dishes = listOf(original))
-        assertEquals(original, saved.stock(listOf(fixed), library = defs).single { it.foodId == original.foodId })
+        assertEquals(original, saved.stock(library = defs).single { it.foodId == original.foodId })
     }
 
     @Test fun dragFollowsContentOnlyOnceWhenAListScrollsUnderTheFinger() {

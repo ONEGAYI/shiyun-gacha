@@ -23,6 +23,9 @@ internal data class TableOrder(
     val token: String = UUID.randomUUID().toString(),
 ) {
     init { require(seats.isNotEmpty()) }
-    val dishIds: Set<String> = seats.mapTo(mutableSetOf()) { it.dishId }
+    // 已经有引用的旧格在重新勾选后可能换了本地编号。无引用的格只认原编号，绝不查菜名。
+    private val foodIds = seats.mapNotNullTo(hashSetOf()) { it.foodId }
+    private val localIds = seats.mapNotNullTo(hashSetOf()) { if (it.foodId == null) it.dishId else null }
+    operator fun contains(dish: MenuDish) = dish.id in localIds || dish.foodId in foodIds
     val plan get() = Combination(preset, seats.mapNotNull { it.groupId }.groupingBy { it }.eachCount())
 }

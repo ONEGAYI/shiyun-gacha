@@ -98,9 +98,9 @@ internal fun PackContents(library: PackLibrary, pack: ResourcePack) {
     }
     val added = files.count {
         it.path.endsWith("/food.json") && foodIdAt(it.path) != null &&
-            it.winner === pack && it.replaces.isEmpty() && !it.coversBuiltIn
+            it.winner === pack && it.replaces.isEmpty()
     }
-    val overrides = files.count { it.replaces.isNotEmpty() || it.coversBuiltIn }
+    val overrides = files.count { it.replaces.isNotEmpty() }
     PantryRule()
     Text(if (active) "新增 $added 道菜 · 覆盖 $overrides 个文件" else "已停用 · 未参与覆盖",
         Modifier.padding(vertical = 9.dp), style = ink(16, Pantry.jade))
@@ -154,9 +154,7 @@ internal fun PackContents(library: PackLibrary, pack: ResourcePack) {
                     file.waiting != null -> "等待 · " + file.waiting +
                         (winner?.let { "；当前来自 " + it.label } ?: "")
                     file.winner !== pack && winner != null -> "被 " + winner.label + " 覆盖"
-                    file.replaces.isNotEmpty() || file.coversBuiltIn -> "覆盖 " +
-                        (file.replaces.map { it.manifest.label } + listOfNotNull("预置菜品".takeIf { file.coversBuiltIn }))
-                            .joinToString("、")
+                    file.replaces.isNotEmpty() -> "覆盖 " + file.replaces.joinToString("、") { it.manifest.label }
                     food != null && file.path.endsWith("/food.json") -> "新增餐品"
                     file.path in pack.labelFiles -> "提供筛选"
                     else -> "提供素材"

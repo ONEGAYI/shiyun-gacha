@@ -36,8 +36,8 @@ def frames = tasks.register('prepareDinnerFrames', Exec) {
 
 // 与空景分开：换手写签或其他食器时，电影底片不能留下红烧肉饭。
 def dishes = layout.buildDirectory.dir('generated/dinner-bowl/assets')
-android.sourceSets.probe.assets.srcDir(dishes)
-def bowl = tasks.register('prepareDinnerBowl') {
+// 食器由 buildBasePack 收取，不把单独的网格、题字和静帧再装进 APK。
+tasks.register('prepareDinnerBowl') {
     group = 'art'
     inputs.files(rootProject.files('tools/fold/tray.py', 'tools/fold/braise.py', 'tools/fold/clay.py',
         'tools/fold/score.py', 'tools/gust/lens.py', 'tools/sparrow/kitchen.py', 'tools/breakfast/tray_mesh.py',
@@ -74,4 +74,4 @@ def dinner = tasks.register('prepareDinner') {
 tasks.matching {
     it.name in ['mergeProbeAssets', 'generateProbeLintVitalReportModel', 'lintVitalAnalyzeProbe',
                 'generateProbeLintReportModel', 'lintAnalyzeProbe']
-}.configureEach { dependsOn dinner, bowl }
+}.configureEach { dependsOn dinner }

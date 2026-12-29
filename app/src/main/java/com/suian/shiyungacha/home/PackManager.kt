@@ -32,7 +32,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun PackManager(
     state: PackTransferState, home: HomeControl, close: () -> Unit, pick: () -> Unit,
-    reload: () -> Unit, apply: () -> Unit, previous: (String) -> Unit, adjust: (MealMenu) -> Unit,
+    reload: () -> Unit, bundled: (() -> Unit)?, apply: () -> Unit, previous: (String) -> Unit, adjust: (MealMenu) -> Unit,
 ) {
     val library = state.library
     val order = state.order
@@ -92,6 +92,7 @@ internal fun PackManager(
                         { state.arrange(order.place(id, 0)) })
                 }
             }
+            if (!state.dirty && bundled != null) PantryLink("导入随附基础包", Pantry.jade, action = bundled)
         }
     }
 }

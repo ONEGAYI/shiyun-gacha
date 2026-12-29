@@ -131,7 +131,7 @@ class PackFacetsTest {
             assertTrue(menu.dishes.isEmpty())
             val mine = item.copy(name = "自家肠粉", flavors = emptySet(), methods = setOf("水煮"))
             assertEquals(mine, menu.copy(dishes = listOf(mine)).stock(emptyList(), library = library).single { it.foodId == roll })
-            assertEquals(mine, menu.stock(emptyList(), listOf(mine), library).single { it.foodId == roll })
+            assertEquals(mine, menu.stock(listOf(mine), library).single { it.foodId == roll })
         }
     }
 

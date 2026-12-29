@@ -168,14 +168,13 @@ class PackMealTest {
     @Test fun firstPickSurvivesMenuDraftPendingRedrawAndConfirmationAtEveryMeal() {
         val store = store()
         store.preview(sample().inputStream()).use { store.install(it) }
-        val library = store().open()
+        val library = store().open().inserting(temp.baseDefinitions(), 1)
         assertNull(library.preview(id))
-        val models = FamilyMeals.pickerCatalog
         val ledger = MealLedger(temp.newFolder().resolve("dining.json"))
         val handwritten = MenuDish("pen", "面", photo = "local.jpg")
         for (meal in Meal.entries) {
             val menu = FamilyLobby(meal = meal).begin().menu
-            val stock = menu.stock(models, listOf(handwritten), library)
+            val stock = menu.stock(listOf(handwritten), library)
             assertTrue(menu.dishes.isEmpty())
             assertEquals(23, stock.size)
             assertEquals(handwritten, stock.single { it.isHandwritten })
@@ -187,7 +186,7 @@ class PackMealTest {
             assertNotEquals(id, selected.id)
             val picked = EditBasket(menu, Combination()).toggleDish(selected)
             val draft = picked.toggleDish(selected)
-            val original = draft.menu.stock(models, draft.looseDishes(), library).single { it.foodId == id }
+            val original = draft.menu.stock(draft.looseDishes(), library).single { it.foodId == id }
             assertEquals(selected, original)
             val saved = FamilyLobby(meal = meal).save(draft.toggleDish(original).menu)
             val reopened = MenuCodec.decode(MenuCodec.encode(saved)).active!!

@@ -14,7 +14,7 @@ internal data class PackRequirement(val id: String, val minimum: String, val cur
 
 internal data class PackTrace(
     val path: String, val winner: ResourcePack?, val replaces: List<ResourcePack>,
-    val waiting: String?, val coversBuiltIn: Boolean,
+    val waiting: String?,
 )
 
 /** 编辑器只移动包 ID；null 表示仅安装。丢弃草稿不涉及任何文件操作。 */
@@ -34,7 +34,6 @@ internal class PackLibrary(
     val disabled: List<ResourcePack> = emptyList(),
     // 只留私有副本的引用。回退时才读，不参与当前解析或依赖判断。
     val previous: Map<String, File> = emptyMap(),
-    private val preinstalled: List<Food> = emptyList(),
 ) {
     val order = PackOrder(packs.map { it.manifest.id }, disabled.map { it.manifest.id })
     val installed = (packs + disabled).associateBy { it.manifest.id }
@@ -44,7 +43,7 @@ internal class PackLibrary(
 
     fun arranged(order: PackOrder): PackLibrary = PackLibrary(
         order.enabled.map(installed::getValue), order.disabled.map(installed::getValue),
-        previous.filterKeys { it in order.enabled || it in order.disabled }, preinstalled
+        previous.filterKeys { it in order.enabled || it in order.disabled }
     )
 
     fun inserting(pack: ResourcePack, position: Int?): PackLibrary {
@@ -52,10 +51,10 @@ internal class PackLibrary(
         val old = installed[id]
         if (old != null) {
             fun replace(list: List<ResourcePack>) = list.map { if (it.manifest.id == id) pack else it }
-            return PackLibrary(replace(packs), replace(disabled), previous + (id to old.file), preinstalled)
+            return PackLibrary(replace(packs), replace(disabled), previous + (id to old.file))
         }
-        return if (position == null) PackLibrary(packs, listOf(pack) + disabled, previous, preinstalled)
-        else PackLibrary(packs.toMutableList().apply { add(position, pack) }, disabled, previous, preinstalled)
+        return if (position == null) PackLibrary(packs, listOf(pack) + disabled, previous)
+        else PackLibrary(packs.toMutableList().apply { add(position, pack) }, disabled, previous)
     }
 
     private val files = buildMap<String, MutableList<ResourcePack>> {
@@ -69,12 +68,11 @@ internal class PackLibrary(
             if (id !in this) put(id, food)
         }
     }
-    private val builtIn = preinstalled.mapNotNull { LegacyFoods.foodId(it.key) }.toSet()
     val labels = PackLabels(this)
 
     fun candidates(path: String): List<ResourcePack> = files[path].orEmpty()
 
-    fun defines(id: String) = id in foods || id in builtIn
+    fun defines(id: String) = id in foods
     fun source(foodId: String?) = foodId?.let { candidates(foodDirectory(it) + "food.json").firstOrNull() }
 
     fun requirements(pack: ResourcePack) = pack.manifest.dependencies.map { (id, min) ->
@@ -135,13 +133,7 @@ internal class PackLibrary(
 
     fun pickerSource(dish: MenuDish, sameName: Boolean): String? {
         val id = dish.foodId ?: return null
-        val manifest = source(id)?.manifest
-        val source = when {
-            manifest != null -> manifest.name
-            !defines(id) -> "缺少餐品"
-            sameName || id in pathsByFood -> "预置菜品"
-            else -> return null
-        }
+        val source = source(id)?.manifest?.name ?: "缺少餐品"
         return if (sameName) "$source · $id" else source
     }
 
@@ -149,8 +141,6 @@ internal class PackLibrary(
         val winner = provider(path)
         val replaced = if (winner !== pack) emptyList()
             else candidates(path).filter { it !== pack && waitingFor(it, path) == null }
-        return PackTrace(path, winner, replaced, waitingFor(pack, path),
-            winner === pack && path.endsWith("/food.json") && foodIdAt(path) in builtIn)
+        return PackTrace(path, winner, replaced, waitingFor(pack, path))
     }
-
 }

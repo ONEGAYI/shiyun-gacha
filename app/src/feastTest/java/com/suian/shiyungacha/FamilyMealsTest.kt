@@ -1,12 +1,18 @@
 package com.suian.shiyungacha
 
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class FamilyMealsTest {
+    @get:Rule val temp = TemporaryFolder()
     @Test fun braisedRiceIsOnlyOnTheShelfAndNeverInjectedByUpgrade() {
         val menu = MealMenu("home", Meal.DINNER, "夜宵", categoriesFor(Meal.DINNER))
-        val rice = menu.stock(FamilyMeals.pickerCatalog).single { it.model == "braise" }
+        val library = PackLibrary(listOf(temp.baseDefinitions()))
+        val rice = menu.stock(library = library).single { it.foodId == "shiyun:food/braise" }
+        assertEquals("braise", rice.id)
+        assertNull(rice.model)
         assertEquals("红烧肉饭", rice.name)
         assertEquals(setOf("主食", "主菜"), rice.groups)
         assertTrue(rice.methods.single() in PickerAxis.METHOD.options(menu.categories))

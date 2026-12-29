@@ -84,10 +84,13 @@ internal class Recipe(
 
     /** 换菜时其余格锁定；整个墙的匹配短缺不能挡住仍可单换的格。 */
     fun alternatives(order: TableOrder, index: Int, allowRepeat: Boolean): List<String> {
+        if (order.menuId != menu.id) return emptyList()
         val old = order.seats.getOrNull(index) ?: return emptyList()
-        val options = candidates[old.groupId].orEmpty().filterNot { it == old.dishId }
+        val options = candidates[old.groupId].orEmpty().filterNot { id ->
+            if (old.foodId == null) old.dishId == id else old.foodId == dishes.getValue(id).foodId
+        }
         if (rules.repeat == RepeatRule.FREE) return options
-        val fresh = options.filterNot { it in order.dishIds }
+        val fresh = options.filterNot { dishes.getValue(it) in order }
         return if (fresh.isEmpty() && mayFill(allowRepeat)) options else fresh
     }
 

@@ -38,7 +38,7 @@ private const val COLUMN_PREF = "pantry.columns.1"
 
 @Composable
 internal fun PickerBrowse(
-    stock: List<MenuDish>, images: Map<String, ImageBitmap>, picked: Set<String>,
+    stock: List<MenuDish>, picked: Set<String>,
     categories: List<MenuCategory>, requested: Map<String, String>, filter: (Map<String, String>) -> Unit,
     manage: () -> Unit, toggle: (MenuDish) -> Unit,
 ) {
@@ -67,7 +67,7 @@ internal fun PickerBrowse(
     var inspecting by rememberSaveable { mutableStateOf<String?>(null) }
     inspecting?.let { id ->
         stock.find { it.id == id }?.let { dish ->
-            FoodOrigin(dish, images[dish.model], library, columns) { inspecting = null }
+            FoodOrigin(dish, library, columns) { inspecting = null }
         }
     }
     Column(Modifier.fillMaxSize()) {
@@ -161,7 +161,7 @@ internal fun PickerBrowse(
                                 if (dish.isHandwritten) "手写菜名" else "菜品库"
                             }
                             val inspect = if (dish.foodId == null) null else ({ inspecting = dish.id })
-                            PickerItem(dish, caption, images[dish.model], dish.id in picked, grid, inspect) {
+                            PickerItem(dish, caption, dish.id in picked, grid, inspect) {
                                 toggle(dish)
                             }
                         }
@@ -194,7 +194,7 @@ private fun PickerLabel(label: String, count: Int, selected: Boolean, enabled: B
 
 @Composable
 private fun PickerItem(
-    dish: MenuDish, caption: String, preview: ImageBitmap?, checked: Boolean, grid: Boolean,
+    dish: MenuDish, caption: String, checked: Boolean, grid: Boolean,
     inspect: (() -> Unit)?, toggle: () -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
@@ -207,7 +207,7 @@ private fun PickerItem(
     if (grid) {
         Box(control.padding(6.dp)) {
             Column(Modifier.fillMaxWidth().padding(top = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                PickerImage(dish, preview, Modifier.fillMaxWidth().height(74.dp))
+                PickerImage(dish, Modifier.fillMaxWidth().height(74.dp))
                 Text(dish.name, color = Pantry.ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
                     textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (inspect != null) SourceLink(caption, inspect)
@@ -219,7 +219,7 @@ private fun PickerItem(
             PantryRule()
             Row(control.heightIn(min = 84.dp).padding(vertical = 6.dp, horizontal = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                PickerImage(dish, preview, Modifier.fillMaxWidth(.33f).aspectRatio(192f / 152f))
+                PickerImage(dish, Modifier.fillMaxWidth(.33f).aspectRatio(192f / 152f))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(dish.name, color = Pantry.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     if (inspect == null) Text(caption, color = Pantry.hint, fontSize = 13.sp)
@@ -243,14 +243,14 @@ private fun SourceLink(caption: String, inspect: () -> Unit) {
 
 @Composable
 private fun FoodOrigin(
-    dish: MenuDish, preview: ImageBitmap?, library: PackLibrary, columns: PickerColumns, close: () -> Unit,
+    dish: MenuDish, library: PackLibrary, columns: PickerColumns, close: () -> Unit,
 ) {
     val id = dish.foodId ?: return
     val origins = remember(library, id) { library.origins(id) }
     val food = library.foods[id]
     Sheet("餐品图鉴", close, { PantryButton("返回选菜", Modifier.fillMaxWidth(), primary = true, action = close) }) {
-        if (preview != null || origins.keys.any { it.endsWith("/model.tray") || it.endsWith("/preview.webp") }) {
-            PickerImage(dish, preview, Modifier.align(Alignment.CenterHorizontally).size(158.dp))
+        if (origins.keys.any { it.endsWith("/model.tray") || it.endsWith("/preview.webp") }) {
+            PickerImage(dish, Modifier.align(Alignment.CenterHorizontally).size(158.dp))
         }
         Text(dish.name, style = ink(21, Pantry.ink))
         if (food != null) {
@@ -277,8 +277,6 @@ private fun FoodOrigin(
                     Text("上次的标签：$tags", color = Pantry.hint, fontSize = 15.sp)
                 }
             }
-        } else if (library.source(id) == null) {
-            Text("预置菜品", style = ink(16, Pantry.jade))
         }
         for ((path, pack) in origins.toSortedMap()) {
             PantryRule()
@@ -298,15 +296,14 @@ private fun PickerCheck(checked: Boolean) {
 }
 
 @Composable
-internal fun PickerImage(dish: MenuDish, preview: ImageBitmap?, modifier: Modifier) {
+internal fun PickerImage(dish: MenuDish, modifier: Modifier) {
     val context = LocalContext.current.applicationContext
     val photo = dish.photo
     val library = LocalPackLibrary.current
     val directory = dish.foodId?.let(::foodDirectory)
     val model = directory != null && library.provider(directory + "model.tray") != null
     val fromPack = model || directory != null && library.provider(directory + "preview.webp") != null
-    if (preview != null && !fromPack) Image(preview, null, modifier)
-    else key(library, photo, dish.foodId) {
+    key(library, photo, dish.foodId) {
         val image = if (photo == null && !fromPack) null else produceState<ImageBitmap?>(null) {
             value = withContext(if (fromPack) PackImage.previewWorker else Dispatchers.IO) {
                 val bitmap = if (dish.foodId != null) PackImage.preview(library, dish.foodId, 240)

@@ -40,7 +40,8 @@ class DiningTableTest {
         assertFalse(state.canSwap(1))
         assertTrue(table.swap(0))
         assertSame(state, table.state)
-        assertEquals(listOf("buns", wall.last()), state.wall)
+        assertEquals(listOf(DishCard.key(OrderSeat("main", "面点", "buns", "鲜肉包", "buns")), wall.last()), state.wall)
+        assertEquals("buns", DishCard.id(state.wall.first()))
         assertEquals(listOf("鲜肉包", "甜茶"), MealLedger(file).pending(menu.id))
         assertEquals("面点", state.groups[state.groupAt(0)].label)
         assertFalse(table.swap(1, true))
@@ -133,7 +134,8 @@ class DiningTableTest {
         assertFalse(fresh.restore())
         assertTrue(fresh.redraw())
         assertTrue(fresh.restore())
-        assertEquals("buns", fresh.state.wall.first())
+        assertEquals("buns", DishCard.id(fresh.state.wall.first()))
+        assertEquals("shiyun:food/buns", DishCard.face(fresh.state.wall.first())!!.foodId)
     }
 
     @Test fun correctedWallUsesNewNameNotOldModelAndUndoBringsBackExactPendingMeal() {

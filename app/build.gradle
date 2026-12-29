@@ -180,9 +180,9 @@ afterEvaluate {
         } }).withPathSensitivity(PathSensitivity.RELATIVE)
     }
 }
-// 仅家庭版的选菜页需要静帧。直接读已烘焙的网格，调灯或改构图不重跑 Blender。
+// 保留 TR01 静帧检查用的手工任务；家庭版菜单直接拍当前生效的模型。
 def catalog = layout.buildDirectory.dir('generated/feast-catalog/assets')
-def catalogTask = tasks.register('prepareFeastCatalog') {
+tasks.register('prepareFeastCatalog') {
     def script = rootProject.file('tools/breakfast/catalog_stills.py')
     def python = providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python')
     def output = catalog.map { it.dir('feast/catalog') }
@@ -212,15 +212,28 @@ def stampTask = tasks.register('prepareFeastInk', Exec) {
         'tools/breakfast/feast_type.py', signs.get().asFile
 }
 
+// 食记和桌面的按钮仍由框架画。只收公共字模，逐菜题字由资源包提供。
+def controls = layout.buildDirectory.dir('generated/feast-controls/assets')
+def controlsTask = tasks.register('prepareFeastControls', Sync) {
+    group = 'art'
+    dependsOn stampTask
+    from(signs) {
+        include(['home','wall','menu','open','accept','again','mix','book','mark','finish']
+            .collect { "feast/ink/${it}.png".toString() })
+    }
+    into controls
+}
+
 // 只依赖本次构建的食器与字模；运行时和作者一样拿到一份校验过的普通 ZIP。
 def officialAssets = layout.buildDirectory.dir('generated/base-pack/assets')
+def officialFile = layout.buildDirectory.file('packs/base.sypack')
 android.sourceSets.probe.assets.srcDir(officialAssets)
-def packTask = tasks.register('prepareBasePack', Exec) {
+def bakePack = tasks.register('buildBasePack', Exec) {
     group = 'art'
     dependsOn mesh, stampTask, 'prepareDinnerBowl'
     workingDir rootProject.projectDir
     def python = providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python')
-    def archive = officialAssets.get().file('packs/base.sypack').asFile
+    def archive = officialFile.get().asFile
     def report = layout.buildDirectory.file('reports/base-pack/catalog.csv').get().asFile
     inputs.property('python', python)
     inputs.files(rootProject.files('art/pack/catalog.json', 'art/pack/manifest.json',
@@ -233,6 +246,13 @@ def packTask = tasks.register('prepareBasePack', Exec) {
     environment 'PYTHONUTF8', '1'
     commandLine python, '-B', 'tools/pack/base.py', layout.buildDirectory.dir('generated').get().asFile, archive, report
 }
+// 制作目录、未完成的 ZIP 和清点表永远在资产源集外。即使上次中断也只收这一份成品。
+def packTask = tasks.register('prepareBasePack', Sync) {
+    group = 'art'
+    dependsOn bakePack
+    from(officialFile) { into 'packs' }
+    into officialAssets
+}
 tasks.matching {
     it.name in ['mergeProbeAssets', 'generateProbeLintVitalReportModel', 'lintVitalAnalyzeProbe',
                 'generateProbeLintReportModel', 'lintAnalyzeProbe']
@@ -242,25 +262,23 @@ tasks.matching {
 ['probe', 'animatic'].each { name ->
     def assets = android.sourceSets[name].assets
     def pre = "pre${name.capitalize()}Build"
-    if (name == 'probe') assets.srcDir(catalog)
     if (name == 'probe' || triple) {
         assets.srcDir(extra)
         tasks.matching { it.name == pre }.configureEach { dependsOn lens }
     }
     if (name == 'probe' || feast) {
-        assets.srcDirs(surfaces, signs, generated)
-        tasks.matching { it.name == pre }.configureEach { dependsOn table, stampTask }
-        def plates = name == 'probe' ? catalogTask : mesh
-        tasks.matching { it.name == "merge${name.capitalize()}Assets" }.configureEach { dependsOn plates }
+        assets.srcDir(surfaces)
+        tasks.matching { it.name == pre }.configureEach { dependsOn table }
+        if (name == 'probe') {
+            assets.srcDir(controls)
+            tasks.matching { it.name == pre }.configureEach { dependsOn controlsTask }
+        } else {
+            assets.srcDirs(signs, generated)
+            tasks.matching { it.name == pre }.configureEach { dependsOn stampTask }
+            tasks.matching { it.name == 'mergeAnimaticAssets' }.configureEach { dependsOn mesh }
+        }
     }
 }
-
-// Lint 直接读 probe 的资产源目录，不经过 mergeProbeAssets。不要挂到 preProbeBuild：
-// 食器导出需要先编译 Kotlin，且只跑单测时无需烘焙食器。
-tasks.matching {
-    it.name in ['generateProbeLintVitalReportModel', 'lintVitalAnalyzeProbe',
-                'generateProbeLintReportModel', 'lintAnalyzeProbe']
-}.configureEach { dependsOn catalogTask }
 
 apply from: 'lunch.gradle'
 apply from: 'sparrow.gradle'

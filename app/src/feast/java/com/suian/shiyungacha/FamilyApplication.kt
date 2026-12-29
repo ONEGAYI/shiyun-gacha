@@ -15,7 +15,6 @@ internal class FamilyApplication : Application(), DiningRoom {
 
     override fun openRecords() { ledger }
 
-    override val catalog: List<Food> get() = emptyList()
     override val packs by lazy {
         PackStore(File(noBackupFilesDir, "packs"), bundled = { assets.open("packs/base.sypack") })
     }

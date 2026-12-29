@@ -16,7 +16,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.ImeAction
@@ -65,7 +64,7 @@ internal fun MenuEditorList(
 
 @Composable
 internal fun PantryChosen(
-    menu: MealMenu, images: Map<String, ImageBitmap>, close: () -> Unit,
+    menu: MealMenu, close: () -> Unit,
     remove: (MenuDish) -> Unit, edit: (MenuDish) -> Unit,
 ) {
     val categories = PickerAxis.GROUP.options(menu.categories)
@@ -79,7 +78,7 @@ internal fun PantryChosen(
                 Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f).heightIn(min = 56.dp).clickable(role = Role.Button,
                         onClickLabel = "编辑菜品和分类") { edit(dish) }, verticalAlignment = Alignment.CenterVertically) {
-                        PickerImage(dish, images[dish.model], Modifier.size(54.dp, 45.dp))
+                        PickerImage(dish, Modifier.size(54.dp, 45.dp))
                         Column(Modifier.weight(1f).padding(horizontal = 7.dp)) {
                             Text(dish.name, style = ink(17, Pantry.ink))
                             library.pickerSource(dish, occurrences.getValue(dish.name) > 1)?.let {
