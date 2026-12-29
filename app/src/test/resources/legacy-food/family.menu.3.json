@@ -1,0 +1,40 @@
+{
+  "scene": "BREAKFAST", "quality": "AUTO", "rules": {"recent": true},
+  "choices": {"BREAKFAST": "home"}, "archive": [], "tuning": [],
+  "menus": [
+    {
+      "id": "home", "meal": "BREAKFAST", "name": "茶楼",
+      "categories": [{"id":"主食","name":"主食"},{"id":"点心","name":"茶点"},{"id":"未分类","name":"未分类"}],
+      "dishes": [
+        {"id":"shaomai","name":"糯米烧卖","model":"shaomai","categories":["主食"],"flavors":["香甜"],"methods":["蒸制"],"ingredients":["米谷"]},
+        {"id":"pen","name":"糯米烧卖","categories":["点心"]},
+        {"id":"photo","name":"糯米烧卖","categories":["点心"],"photo":"40000000-0000-4000-8000-000000000001.jpg"}
+      ],
+      "plans": [{"name":"三笼","counts":{"主食":1,"点心":2}}], "selected": "三笼"
+    },
+    {
+      "id": "away", "meal": "BREAKFAST", "name": "隔壁",
+      "categories": [{"id":"点心","name":"点心"},{"id":"未分类","name":"未分类"}],
+      "dishes": [{"id":"shaomai","name":"糯米烧卖","model":"shaomai","categories":["点心"]}], "plans": []
+    },
+    {"id":"empty","meal":"LUNCH","name":"空菜单","categories":[{"id":"未分类","name":"未分类"}],"dishes":[],"plans":[]}
+  ],
+  "drafts": [{
+    "menu": {
+      "id": "home", "meal": "BREAKFAST", "name": "茶楼",
+      "categories": [{"id":"主食","name":"主食"},{"id":"点心","name":"茶点"},{"id":"未分类","name":"未分类"}],
+      "dishes": [
+        {"id":"pen","name":"糯米烧卖","categories":["点心"]},
+        {"id":"photo","name":"糯米烧卖","categories":["点心"],"photo":"40000000-0000-4000-8000-000000000001.jpg"}
+      ],
+      "plans": [{"name":"三笼","counts":{"主食":1,"点心":2}}], "selected": "三笼"
+    },
+    "plan": {"name":"三笼","counts":{"主食":1,"点心":2}},
+    "allow": false, "writing": "糯米烧卖", "editing": "pen",
+    "fields": {
+      "pantry.loose.shaomai": "{\"name\":\"糯米烧卖\",\"model\":\"shaomai\",\"groups\":[\"主食\"],\"flavors\":[\"香甜\"],\"methods\":[\"蒸制\"],\"ingredients\":[\"米谷\"]}",
+      "pantry.input": "{\"name\":\"\",\"groups\":[\"主食\",\"点心\"],\"flavors\":[],\"methods\":[],\"ingredients\":[]}",
+      "pantry.unfinished": "{\"name\":\"春\",\"photo\":\"40000000-0000-4000-8000-000000000002.jpg\",\"groups\":[],\"flavors\":[],\"methods\":[],\"ingredients\":[]}"
+    }
+  }]
+}

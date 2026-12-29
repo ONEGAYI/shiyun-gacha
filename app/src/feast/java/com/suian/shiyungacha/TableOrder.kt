@@ -10,6 +10,7 @@ internal data class OrderSeat(
     val name: String,
     val model: String? = null,
     val photo: String? = null,
+    val foodId: String? = LegacyFoods.foodId(model),
 )
 
 /** 菜单以后可以删空。原桌无需查菜单即可按原位呈现，只有再次抽取才查询当前菜单。 */

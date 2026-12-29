@@ -141,7 +141,7 @@ internal fun PickerBrowse(
                                     (filters[axis] ?: axis.values(dish).first()).takeUnless { it == UNTAGGED })
                             }
                             val caption = info.joinToString(" · ").ifEmpty {
-                                if (dish.model == null) "手写菜名" else "菜品库"
+                                if (dish.isHandwritten) "手写菜名" else "菜品库"
                             }
                             PickerItem(dish, caption, images[dish.model], dish.id in picked, grid) { toggle(dish) }
                         }
@@ -228,7 +228,7 @@ internal fun PickerImage(dish: MenuDish, preview: ImageBitmap?, modifier: Modifi
         }.value
         if (image != null) Image(image, null, modifier.clip(RoundedCornerShape(9.dp)), contentScale = ContentScale.Crop)
         else Box(modifier, contentAlignment = Alignment.Center) {
-            Text(if (dish.model == null) "手写" else "菜品", Modifier.rotate(-4f)
+            Text(if (dish.isHandwritten) "手写" else "菜品", Modifier.rotate(-4f)
                 .background(Color(0xffe8c995), RoundedCornerShape(6.dp))
                 .border(1.5.dp, Pantry.jade, RoundedCornerShape(6.dp)).padding(6.dp)
                 .clearAndSetSemantics {}, style = ink(14, Pantry.jade))

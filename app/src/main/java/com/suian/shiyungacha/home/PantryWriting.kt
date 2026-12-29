@@ -80,7 +80,7 @@ internal fun PantryWriting(
             }
         }
     }, scroll) {
-        if (dish.model == null) {
+        if (dish.isHandwritten) {
             PantryField("菜名", draft.writing, "比如，巷口的豆腐脑", {
                 error = ""
                 added = ""

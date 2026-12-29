@@ -69,13 +69,16 @@ internal class MealStore(private val file: File) {
         .put("seats", seats.json { s ->
             JSONObject().put("group", s.groupId).put("category", s.category)
                 .put("dish", s.dishId).put("name", s.name).put("model", s.model).put("photo", s.photo)
+                .put("foodId", s.foodId)
         })
 
     private fun JSONObject.order() = TableOrder(
         getString("menu"), getString("pool"), Meal.valueOf(getString("meal")), getString("preset"),
         getJSONArray("seats").rows { seat ->
+            val model = seat.optional("model")
             OrderSeat(seat.optional("group"), seat.getString("category"), seat.getString("dish"),
-                seat.getString("name"), seat.optional("model"), seat.optional("photo"))
+                seat.getString("name"), model, seat.optional("photo"),
+                seat.optional("foodId") ?: LegacyFoods.foodId(model))
         },
         getString("token"),
     )
