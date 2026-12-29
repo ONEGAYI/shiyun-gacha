@@ -39,6 +39,26 @@ internal data class MealPath(
         return back().copy(lobby = next).tune(adjusted)
     }
 
+    /** 新建页还没改过就没有草稿，不把它显示的默认名算作占用。 */
+    fun previewImport(menu: MealMenu): MealMenu {
+        val taken = (lobby.menus.asSequence() + lobby.drafts.values.asSequence().map { it.menu })
+            .filter { it.meal == menu.meal }.map { it.name }.toSet()
+        if (menu.name !in taken) return menu
+        var index = 2
+        while (true) {
+            val suffix = "（${index++}）"
+            val base = menu.name.take(MENU_FILE_NAME_LIMIT - suffix.length).dropLastWhile { it.isHighSurrogate() }
+            if (base + suffix !in taken) return menu.copy(name = base + suffix)
+        }
+    }
+
+    /** 文件已经换了独立身份。预览过期或重复回调时，不能走 save 的覆盖分支。 */
+    fun importCopy(menu: MealMenu): MealPath? {
+        if (supplying || panel != null || menu.id in lobby.drafts ||
+            lobby.menus.any { it.id == menu.id } || previewImport(menu).name != menu.name) return null
+        return MealPath(lobby.save(menu))
+    }
+
     fun measure(wall: Combination? = null): MealPath {
         val target = requireNotNull(menu)
         val key = if (basket != null) FamilyLobby.editorKey(target.id) else target.id

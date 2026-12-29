@@ -27,9 +27,9 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun MenuEditorList(
     menu: MealMenu, menus: List<MealMenu>, selectedId: String?, saved: Boolean, adding: Boolean,
-    actions: PickerActions, close: () -> Unit, rename: () -> Unit, categories: () -> Unit,
+    actions: PickerActions, transfer: MenuTransfer, close: () -> Unit, rename: () -> Unit, categories: () -> Unit,
 ) {
-    Sheet("${menu.meal.title}菜单", close, {
+    Sheet("菜单管理", close, {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             PantryLink("取消编辑") { close(); actions.cancel() }
             if (!adding && saved) PantryLink("删除这套菜单") { close(); actions.delete() }
@@ -41,6 +41,13 @@ internal fun MenuEditorList(
             PantryLink("管理分类", action = categories)
         }
         if (!adding) {
+            Text(menu.exportSummary, color = if (menu.dishes.any { it.photo != null }) Pantry.seal else Pantry.hint,
+                fontSize = 14.sp, lineHeight = 20.sp)
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PantryButton("导出菜单", Modifier.weight(1f)) { close(); transfer.export(menu) }
+                PantryButton("导入菜单", Modifier.weight(1f)) { close(); transfer.importMenu() }
+            }
             menus.filterNot { it.id == menu.id }.forEach { other ->
                 PantryRule()
                 Row(Modifier.fillMaxWidth().heightIn(min = 54.dp)

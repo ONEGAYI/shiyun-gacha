@@ -42,6 +42,20 @@ internal data class PortionEdit(
     }
 }
 
+private fun MealMenu.supports(plan: Combination) =
+    plan.counts.keys.all { id -> categories.any { it.id == id } }
+
+/** 旧版首页可能把已在草稿移除的搭配名或分类引用同步回来。仅修草稿，不改已保存的菜单。 */
+internal fun EditBasket.restorePresets(): EditBasket {
+    val valid = menu.presets.filter(menu::supports)
+    val selected = menu.selected?.takeIf { name -> valid.any { it.name == name } }
+    if (valid.size == menu.presets.size && selected == menu.selected) return this
+    val repaired = menu.copy(presets = valid, selected = selected)
+    return if (plan == menu.defaultCombination && !menu.supports(plan))
+        copy(menu = repaired, plan = repaired.defaultCombination, allowRepeat = false)
+    else copy(menu = repaired)
+}
+
 /** 三个镜头位永远对应三餐。菜单和草稿按稳定 ID 索引，不用可移位的页码。 */
 internal data class FamilyLobby(
     val menus: List<MealMenu> = emptyList(),
@@ -79,12 +93,18 @@ internal data class FamilyLobby(
         val previous = menus.first { it.id == next.id }
         val updated = copy(menus = menus.map { if (it.id == next.id) next else it })
         val draft = drafts[next.id] ?: return updated
-        val changes = next.presets.filterNot { it in previous.presets }
+        // 已在草稿里删掉的分类，不能再被首页的同名搭配引用。
+        val changes = next.presets.filter { it !in previous.presets && draft.menu.supports(it) }
         val removed = previous.presets.map { it.name } - next.presets.map { it.name }.toSet()
         val keep = draft.menu.presets.filterNot { saved ->
             saved.name in removed || changes.any { it.name == saved.name }
         }
-        val merged = draft.menu.copy(presets = keep + changes, selected = next.selected)
+        val presets = keep + changes
+        val selected = when {
+            next.selected == null || presets.any { it.name == next.selected } -> next.selected
+            else -> draft.menu.selected?.takeIf { name -> presets.any { it.name == name } }
+        }
+        val merged = draft.menu.copy(presets = presets, selected = selected)
         val follows = draft.plan == previous.defaultCombination
         val sync = draft.copy(menu = merged, plan = if (follows) merged.defaultCombination else draft.plan,
             allowRepeat = !follows && draft.allowRepeat)
