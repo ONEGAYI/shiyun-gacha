@@ -45,6 +45,39 @@ class TrayGLFramesTest {
         assertEquals(shot(238), shown.last())
     }
 
+    @Test fun unfoldingDinnerDoesNotPutTheNextBowlOnThePreviousLid() {
+        val sheet = PaperSheet(FloatArray(130) { 1f }.also { data ->
+            for (face in 0..8) data[120+face] = face.toFloat()
+        })
+        val mask = java.nio.ByteBuffer.allocateDirect(FoldFrame.WIDTH * FoldFrame.HEIGHT)
+        fun dinner(i: Int) = meal.copy(film = FoldFrame(i, pose, sheet, mask.takeIf { i in 182..202 }))
+        val shown = mutableListOf<TrayGLFrame>()
+        val gate = CurtainGate { shown.add(it) }
+        val first = checkNotNull(gate.submit(dinner(182)))
+        assertTrue(gate.watching && shown.isEmpty())
+        first.run()
+
+        val lid = gate.beforeDraw()
+        val gap = dinner(187)
+        gate.submit(gap)
+        assertEquals(182, shown.last().film?.index)
+        lid.run()
+        assertEquals(gap, shown.last())
+
+        // 跳过与纸翼完全放下时的提交都不能被先前的异步回调覆盖。
+        val pending = gate.beforeDraw()
+        gate.submit(dinner(188))
+        gate.submit(meal)
+        pending.run()
+        assertEquals(meal, shown.last())
+        val last = checkNotNull(gate.submit(dinner(202)))
+        val opened = dinner(203)
+        gate.submit(opened)
+        last.run()
+        assertFalse(gate.watching)
+        assertEquals(opened, shown.last())
+    }
+
     @Test fun onlyOneWakeupPerBurstAndTheNewestSnapshotSurvivesReattach() {
         val frames = TrayGLFrames()
         assertTrue(frames.offer(meal))
