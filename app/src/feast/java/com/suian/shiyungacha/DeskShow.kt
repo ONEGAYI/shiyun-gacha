@@ -1,8 +1,17 @@
 package com.suian.shiyungacha
 
+import java.io.FileNotFoundException
+
 /** 仅开新桌时加载家庭演出。恢复待选餐和独立审片不读取这些资产。 */
 internal fun familyScene(family: Boolean, meal: Meal, reveal: Boolean): FamilyScene? =
     if (family && reveal) FamilyScene.entries.single { it.meal == meal } else null
+
+/** 缺空景、镜头表或指定音轨时撤下整套前奏，漆桌从揭晓零点开始；格式错误仍报错。 */
+internal fun <T> FamilyScene.prepareOrSimple(missing: (FileNotFoundException) -> Unit, load: (FamilyScene) -> T): T? =
+    try { load(this) } catch (error: FileNotFoundException) {
+        missing(error)
+        null
+    }
 
 internal enum class FamilyScene(
     val meal: Meal, val folder: String, val version: String, val revealMs: Int, val fps: Int

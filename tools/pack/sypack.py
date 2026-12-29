@@ -279,16 +279,25 @@ def check_layouts(source: Path, against: Path | None):
     return pack, warnings
 
 
-def build(root: Path, output: Path):
+def build(root: Path, output: Path, *, food_order=None):
     require(root.is_dir(), "请指定资源包源目录")
     require(output.suffix == ".sypack" and not output.resolve().is_relative_to(root.resolve()),
             "请把 .sypack 输出到源目录之外")
     validate(root)
+    content = list(files(root))
+    if food_order is not None:
+        paths = ["assets/" + key.replace(":", "/") + "/food.json" for key in food_order]
+        actual = {name for name, _, _ in content if name.endswith("/food.json")}
+        require(all(re.fullmatch(rf"{SEG}:food/{SEG}", key) for key in food_order)
+                and len(paths) == len(actual) and set(paths) == actual,
+                "--food-order 须逐行列出全部餐品 ID，每道菜只写一次")
+        position = {name: n for n, name in enumerate(["manifest.json"] + paths)}
+        content.sort(key=lambda entry: position.get(entry[0], len(position)))
     with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as tmp:
         temp = Path(tmp.name)
     try:
         with zipfile.ZipFile(temp, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            for name, _, read in files(root):
+            for name, _, read in content:
                 archive.writestr(name, read())
         manifest = validate(temp)
         temp.replace(output)

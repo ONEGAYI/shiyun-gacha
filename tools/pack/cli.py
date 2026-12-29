@@ -38,6 +38,7 @@ def main():
     build = commands.add_parser("build", help="检查并打包")
     build.add_argument("source", type=Path)
     build.add_argument("-o", "--output", type=Path, required=True)
+    build.add_argument("--food-order", type=Path, help="可选：按文件中每行一个餐品 ID 排列目录")
     args = parser.parse_args()
     try:
         if args.command == "init":
@@ -46,7 +47,8 @@ def main():
             from glb import import_glb
             manifest = import_glb(args.glb, args.source, args.food_id, args.mobile, args.layout)
         elif args.command == "build":
-            manifest = sypack.build(args.source, args.output)
+            order = args.food_order.read_text(encoding="utf-8").splitlines() if args.food_order else None
+            manifest = sypack.build(args.source, args.output, food_order=order)
         elif args.command == "validate":
             manifest, warnings = sypack.check_layouts(args.source, args.against)
             for warning in warnings:

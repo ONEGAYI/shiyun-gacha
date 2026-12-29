@@ -1,0 +1,61 @@
+{
+  "facets": {
+    "flavor": {
+      "name": "口味",
+      "tags": {
+        "savory": "咸鲜",
+        "sweet": "香甜",
+        "light": "清淡",
+        "spicy": "辛辣",
+        "rich": "浓香"
+      }
+    },
+    "method": {
+      "name": "做法",
+      "tags": {
+        "steamed": "蒸制",
+        "boiled": "水煮",
+        "pan_fried": "煎烙",
+        "baked": "烘烤",
+        "mixed": "拌制",
+        "fried": "油炸",
+        "braised": "烧制"
+      }
+    },
+    "ingredient": {
+      "name": "食材",
+      "tags": {
+        "wheat": "面粉",
+        "grains": "米谷",
+        "egg_milk": "蛋奶",
+        "meat": "肉类",
+        "seafood": "水产",
+        "beans": "豆类",
+        "produce": "蔬果"
+      }
+    }
+  },
+  "foods": [
+    {"model": "shaomai", "id": "shaomai", "name": "糯米烧卖", "categories": ["主食", "点心"], "tags": ["savory", "rich", "steamed", "grains", "wheat"]},
+    {"model": "har_gow", "id": "har_gow", "name": "水晶虾饺", "categories": ["点心"], "tags": ["light", "savory", "steamed", "seafood"]},
+    {"model": "soy_milk", "id": "soy_milk", "name": "豆浆", "categories": ["饮品"], "tags": ["light", "boiled", "beans"]},
+    {"model": "tea_egg", "id": "egg", "name": "茶叶蛋", "categories": ["蛋品"], "tags": ["savory", "boiled", "egg_milk"]},
+    {"model": "lava_bun", "id": "lava_bun", "name": "奶黄流沙包", "categories": ["点心"], "tags": ["sweet", "steamed", "wheat", "egg_milk"]},
+    {"model": "buns", "id": "buns", "name": "鲜肉包", "categories": ["主食", "点心"], "tags": ["savory", "steamed", "meat", "wheat"]},
+    {"model": "huajuan", "id": "huajuan", "name": "葱香花卷", "categories": ["主食", "点心"], "tags": ["savory", "steamed", "wheat"]},
+    {"model": "custard", "id": "custard", "name": "水蒸蛋", "categories": ["蛋品"], "tags": ["light", "savory", "steamed", "egg_milk", "meat"]},
+    {"model": "braise", "id": "braise", "name": "红烧肉饭", "categories": ["主食", "主菜"], "tags": ["savory", "rich", "braised", "grains", "meat"]},
+    {"model": "wontons", "id": "wontons", "name": "鲜肉小馄饨", "categories": ["主食", "粥汤"], "tags": ["savory", "boiled", "wheat", "meat"]},
+    {"model": "congee", "id": "congee", "name": "皮蛋瘦肉粥", "categories": ["粥汤"], "tags": ["savory", "boiled", "grains", "meat", "egg_milk"]},
+    {"model": "soy_cruller", "id": "soy_cruller", "name": "豆浆油条", "categories": ["主食"], "tags": ["rich", "fried", "wheat", "beans"]},
+    {"model": "yogurt", "id": "yogurt", "name": "鲜果燕麦酸奶杯", "categories": ["点心", "饮品"], "tags": ["sweet", "mixed", "egg_milk", "produce", "grains"]},
+    {"model": "scallion_pie", "id": "scallion_pie", "name": "葱油饼", "categories": ["主食"], "tags": ["rich", "savory", "pan_fried", "wheat"]},
+    {"model": "jianbing", "id": "jianbing", "name": "煎饼果子", "categories": ["主食"], "tags": ["rich", "pan_fried", "wheat", "egg_milk"]},
+    {"model": "roujiamo", "id": "roujiamo", "name": "肉夹馍", "categories": ["主食"], "tags": ["rich", "savory", "baked", "meat", "wheat"]},
+    {"model": "hot_noodles", "id": "hot_noodles", "name": "热干面", "categories": ["主食"], "tags": ["rich", "mixed", "wheat"]},
+    {"model": "hulatang", "id": "hulatang", "name": "胡辣汤", "categories": ["粥汤"], "tags": ["spicy", "boiled", "wheat", "produce"]},
+    {"model": "rice_roll", "id": "rice_roll", "name": "粢饭团", "categories": ["主食"], "tags": ["savory", "steamed", "grains"]},
+    {"model": "sandwich", "id": "sandwich", "name": "鸡蛋三明治", "categories": ["主食"], "tags": ["light", "baked", "egg_milk", "wheat", "produce"]},
+    {"model": "corn_yam", "id": "corn_yam", "name": "玉米红薯", "categories": ["主食"], "tags": ["sweet", "light", "steamed", "grains", "produce"]}
+  ]
+}

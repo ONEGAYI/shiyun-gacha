@@ -41,6 +41,9 @@ internal class PackComparison(base: PackLibrary, val old: ResourcePack, candidat
  */
 private class PackIndex(private val folder: File) {
     private val index = File(folder, "index.json")
+    // 随应用首次交付只做一次，不能把“用户已卸载”误当成“尚未安装”。
+    var seeded = false
+        private set
 
     fun read(files: List<File>, load: (File) -> ResourcePack): PackLibrary {
         val archives = files.filter { it.extension == "sypack" }.associateBy { it.name }
@@ -51,6 +54,7 @@ private class PackIndex(private val folder: File) {
         try {
             val data = JSONObject(index.readText())
             require(data.getInt("version") == 1)
+            seeded = data.optBoolean("seeded")
             fun packs(key: String): List<ResourcePack> {
                 val names = data.getJSONArray(key)
                 return List(names.length()) { load(archives.getValue(names.getString(it))) }
@@ -74,9 +78,10 @@ private class PackIndex(private val folder: File) {
         }
     }
 
-    fun save(next: PackLibrary) {
+    fun save(next: PackLibrary, markSeeded: Boolean = seeded) {
         val data = JSONObject()
             .put("version", 1)
+            .put("seeded", markSeeded)
             .put("enabled", JSONArray(next.packs.map { it.file.name }))
             .put("disabled", JSONArray(next.disabled.map { it.file.name }))
             .put("previous", JSONObject(next.previous.mapValues { it.value.name }))
@@ -87,6 +92,7 @@ private class PackIndex(private val folder: File) {
                 out.fd.sync()
             }
             Files.move(temp.toPath(), index.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            seeded = markSeeded
         } finally {
             temp.delete()
         }
@@ -95,6 +101,7 @@ private class PackIndex(private val folder: File) {
 
 internal class PackStore(
     private val folder: File,
+    val bundled: (() -> InputStream)? = null,
     private val verifyImage: (String, ByteArray) -> Unit = PackImage::verify,
 ) {
     private val index = PackIndex(folder)
@@ -116,13 +123,22 @@ internal class PackStore(
             val staged = file.extension == "part" && (file.name.startsWith("import-") || file.name.startsWith("index-"))
             if (staged || (file.extension == "sypack" && file !in live)) file.delete()
         }
+        if (bundled != null && !index.seeded) {
+            // 与导入共用限额和校验。首次版本在已有包下方；同 ID 版本只允许用户主动比较后替换。
+            bundled.invoke().use { stage(it, loaded, compareUpdates = true) }.use { review ->
+                return if (review.pack.manifest.id in loaded.installed) publish(loaded, markSeeded = true)
+                else commit(review, loaded.packs.size, markSeeded = true)
+            }
+        }
         cache = loaded
         return loaded
     }
 
     /** 只有能展示新旧对照的入口才可请求替换预览。旧的首次安装入口仍拒绝同 ID。 */
-    fun preview(input: InputStream, compareUpdates: Boolean = false): PackReview {
-        val current = open()
+    fun preview(input: InputStream, compareUpdates: Boolean = false): PackReview =
+        stage(input, open(), compareUpdates)
+
+    private fun stage(input: InputStream, current: PackLibrary, compareUpdates: Boolean): PackReview {
         val temp = File.createTempFile("import-", ".part", folder)
         try {
             temp.outputStream().use { out ->
@@ -163,11 +179,16 @@ internal class PackStore(
         require(pack.file.parentFile == folder && (review.rollback || pack.file.extension == "part"))
         validate(pack)
         if (review.rollback) return publish(review.base.inserting(pack, position))
+        return commit(review, position)
+    }
+
+    private fun commit(review: PackReview, position: Int?, markSeeded: Boolean = index.seeded): PackLibrary {
+        val pack = review.pack
         val target = File(folder, "pack-" + UUID.randomUUID() + ".sypack")
         val next = review.base.inserting(pack.copy(file = target), position)
         Files.move(pack.file.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
         try {
-            return publish(next)
+            return publish(next, markSeeded)
         } catch (failure: Throwable) {
             target.delete()
             throw failure
@@ -191,8 +212,8 @@ internal class PackStore(
             throw PackError(pack.manifest.name + " 的文件已变化，请重新导入")
     }
 
-    private fun publish(next: PackLibrary): PackLibrary {
-        index.save(next)
+    private fun publish(next: PackLibrary, markSeeded: Boolean = index.seeded): PackLibrary {
+        index.save(next, markSeeded)
         cache = next
         return next
     }

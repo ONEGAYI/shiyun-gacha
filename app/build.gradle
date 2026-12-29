@@ -44,7 +44,7 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = '17' }
-    androidResources { noCompress += ['glb','filamat','rg8','rgba','bin','ogg'] }
+    androidResources { noCompress += ['glb','filamat','rg8','rgba','bin','ogg','sypack'] }
     sourceSets.main.assets.srcDir(layout.buildDirectory.dir('stage-materials'))
     // 只借用放映代码，不借用会替换 MainActivity 的审片清单。
     sourceSets.probe.java.srcDirs('src/animatic/java', 'src/feast/java')
@@ -211,6 +211,32 @@ def stampTask = tasks.register('prepareFeastInk', Exec) {
     commandLine providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python'), '-B',
         'tools/breakfast/feast_type.py', signs.get().asFile
 }
+
+// 只依赖本次构建的食器与字模；运行时和作者一样拿到一份校验过的普通 ZIP。
+def officialAssets = layout.buildDirectory.dir('generated/base-pack/assets')
+android.sourceSets.probe.assets.srcDir(officialAssets)
+def packTask = tasks.register('prepareBasePack', Exec) {
+    group = 'art'
+    dependsOn mesh, stampTask, 'prepareDinnerBowl'
+    workingDir rootProject.projectDir
+    def python = providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python')
+    def archive = officialAssets.get().file('packs/base.sypack').asFile
+    def report = layout.buildDirectory.file('reports/base-pack/catalog.csv').get().asFile
+    inputs.property('python', python)
+    inputs.files(rootProject.files('art/pack/catalog.json', 'art/pack/manifest.json',
+        'tools/pack/base.py', 'tools/pack/cli.py', 'tools/pack/sypack.py', 'tools/pack/tray_model.py',
+        'tools/breakfast/catalog_stills.py')).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(trays).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(signs).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(layout.buildDirectory.dir('generated/dinner-bowl/assets')).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.files(archive, report)
+    environment 'PYTHONUTF8', '1'
+    commandLine python, '-B', 'tools/pack/base.py', layout.buildDirectory.dir('generated').get().asFile, archive, report
+}
+tasks.matching {
+    it.name in ['mergeProbeAssets', 'generateProbeLintVitalReportModel', 'lintVitalAnalyzeProbe',
+                'generateProbeLintReportModel', 'lintAnalyzeProbe']
+}.configureEach { dependsOn packTask }
 
 // 变体开关只控制独立审片包。普通分镜和三菜审片都无需准备食器。
 ['probe', 'animatic'].each { name ->
