@@ -23,15 +23,15 @@ internal data class PackFood(
 
 internal object PackSchema {
     const val SEG = "[a-z0-9_-]{1,60}"
-    private val packageId = Regex("@$SEG/$SEG")
-    private val tag = Regex("$SEG:tag/$SEG")
+    val packageId = Regex("@$SEG/$SEG")
+    val tag = Regex("$SEG:tag/$SEG")
     private val texture = Regex("""assets/$SEG/food/$SEG/textures/$SEG\.png""")
-    private val facet = Regex("$SEG:facet/$SEG")
-    private val food = Regex("$SEG:food/$SEG")
+    val facet = Regex("$SEG:facet/$SEG")
+    val food = Regex("$SEG:food/$SEG")
     private val version = Regex("""[0-9]{1,10}(\.[0-9]{1,10}){2}""")
     private val engine = listOf(1, 0, 0)
 
-    private fun label(value: Any?, field: String): String {
+    fun label(value: Any?, field: String): String {
         if (value !is String || value.length > 256 || !value.hasVisibleName() ||
             value != value.singleLineName().trim() || '\uFFFE' in value || '\uFFFF' in value ||
             !Charsets.UTF_8.newEncoder().canEncode(value))
@@ -59,7 +59,7 @@ internal object PackSchema {
         for (key in keys()) if (key !in keys) throw PackError("请移除未知字段 $key")
     }
 
-    private fun parts(text: String): List<Int> {
+    fun parts(text: String): List<Int> {
         if (!version.matches(text)) throw PackError("请使用三段版本号，如 1.0.0")
         return text.split('.').map { it.toIntOrNull() ?: throw PackError("版本号过大") }
     }

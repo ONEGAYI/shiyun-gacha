@@ -33,13 +33,15 @@
 
 - 想看图片签，在 `food.json` 旁放静态 `preview.webp`，正方形居中构图最易看清。没有图时用菜名签。只有素材、不写定义不会新增菜。
 - 想建议分类，可以改成 `{"name":"葱油拌面","categories":["主食"]}`。以当前菜单已有的同名分类为准；不自动新建分类、修改份数或勾选菜。
-- 可选字段还有 `aliases`、`tags`（字符串数组，标签用 `scope:tag/key`）和 `description`（字符串）。清单还可写 `description`、`license`、`homepage`、`minEngineVersion` 和 `dependencies`（包 ID 到最低版本的映射）。不会访问作者网址或自动下载依赖。
+- 可选字段还有 `aliases`、`tags`（字符串数组，标签用 `scope:tag/key`）和 `description`（字符串）。清单还可写 `description`、`license`、`homepage`、`minEngineVersion` 和 `dependencies`（包 ID 到最低版本的映射）。需要提供补包地址时，`homepage` 填 HTTP 或 HTTPS 网页。应用不会自动访问网址或下载依赖。
 
 ## 手机断网也能装
 
 把生成的 `noodles.sypack` 传到手机，放在本机「下载」等目录。打开「设置 → 资源包 → 导入」，用系统文件选择器选它，预览新增项与作者。取消不安装。确认后进入当前餐段的菜单，选「葱油拌面」并保存才可抽。可以移走下载文件，断网重开再选其他餐段。手写同名菜和个人照片仍是独立单品。
 
-当前入口导入新包。遇到相同包 ID 时会保留原内容。菜单 ZIP v1 无法表达新增餐品引用，不会把它们作为手写菜导出。
+当前入口导入新包。遇到相同包 ID 时会保留原内容。
+
+把菜选进菜单后，还可以[分享菜单 ZIP](../../docs/menu-sharing.md)。手机导出 v2，接收端兼容 v1。缺少资源包时，家人也能先用菜名签抽取。
 
 ## 校验报错时
 
