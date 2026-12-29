@@ -16,9 +16,9 @@ internal fun <T> FamilyScene.prepareOrSimple(missing: (FileNotFoundException) ->
 internal enum class FamilyScene(
     val meal: Meal, val folder: String, val version: String, val revealMs: Int, val fps: Int
 ) {
-    SPARROW(Meal.BREAKFAST, "sparrow", "V26.7", 10000, 30),
-    NOON(Meal.LUNCH, "noon", "V22.3", 7260, 60),
-    FOLD(Meal.DINNER, "fold", "V30.4", 10000, 30);
+    SPARROW(Meal.BREAKFAST, "sparrow", "1.0", 10000, 30),
+    NOON(Meal.LUNCH, "noon", "1.0", 7260, 60),
+    FOLD(Meal.DINNER, "fold", "1.0", 10000, 30);
 
     val frames = (revealMs * fps + 999) / 1000
     fun index(elapsed: Float) = ((elapsed + revealMs) * fps / 1000f).toInt().coerceIn(0, frames - 1)

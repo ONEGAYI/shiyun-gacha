@@ -111,7 +111,7 @@ internal class FeastDesk(
     private fun traceScene(event:String) {
         val active=stage ?: return
         val raw=if(page==Page.OPEN) now()-started else 0L
-        Log.i("Feast19","scene $event version=${active.scene.version} track=${active.track ?: "mute"} "+
+        Log.i("Feast19","scene $event meal=${active.scene.folder} version=${active.scene.version} track=${active.track ?: "mute"} "+
             "uptimeMs=${SystemClock.uptimeMillis()} elapsedMs=${show.current(raw)} positionMs=${trackPosition()} rawMs=$raw")
     }
     private fun closeStage(reason:String) {
