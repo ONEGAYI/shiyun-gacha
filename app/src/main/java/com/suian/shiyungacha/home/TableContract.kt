@@ -16,13 +16,21 @@ internal data class MenuDish(
     val photo: String? = null,
     // id 与菜单共同标识单品；foodId 只引用库餐品，不取代本地 ID 或菜名快照。
     val foodId: String? = LegacyFoods.foodId(model),
-    // 有建议快照时，packName 为空表示使用个人菜名。建议基准和实际分类分开。
+    // packCategories 已写入时，packName 为空表示使用个人菜名。
     val packName: String? = null,
     val packCategories: Set<String>? = null,
     // 最近可用的分享线索，缺包也不影响单品的身份、分类和抽取。
     val reference: MenuReference? = null,
 ) {
     val isHandwritten get() = foodId == null && model == null
+
+    // v2 的空列表表示「已知没有建议」。缺包时先改名，用推荐集合不会包含的「未分类」
+    // 标明只知道改名意图，等首次补包再建立基准；不把这次补齐报成分类变更。
+    val categoryBaseline get() = packCategories?.takeUnless { it == NAME_ONLY }
+
+    companion object {
+        val NAME_ONLY = setOf(UNGROUPED)
+    }
 }
 
 /** 空 counts 表示从整套菜单任选一份；分类搭配只保存份数大于零的分类 ID。 */
