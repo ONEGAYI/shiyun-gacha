@@ -1,5 +1,10 @@
 package com.suian.shiyungacha
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.Closeable
@@ -108,8 +113,30 @@ internal class PackStore(
     @Volatile var published: PackLibrary? = null
         private set
 
-    /** 首页预读后取已发布视图，不等待后台正在校验的一批；库不可读时仍可开席。 */
-    fun snapshot(): PackLibrary? = published ?: try { open() } catch (_: java.io.IOException) { published }
+    private val loading = Mutex()
+    @Volatile var openFailure: Exception? = null
+        private set
+    val readyForMeal get() = published != null || openFailure != null
+
+    /** 首页和首餐共用一次冷读。已有视图不等后台校验；失败只由设置页主动重试。 */
+    suspend fun snapshot(retry: Boolean = false): PackLibrary? {
+        if (!retry && readyForMeal) return published
+        return loading.withLock {
+            if (!readyForMeal || (retry && openFailure != null)) {
+                openFailure = null
+                withContext(Dispatchers.IO) {
+                    try {
+                        open()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        openFailure = e
+                    }
+                }
+            }
+            published
+        }
+    }
 
     @Synchronized
     fun open(): PackLibrary {
@@ -146,25 +173,35 @@ internal class PackStore(
     }
 
     /** 只有能展示新旧对照的入口才可请求替换预览。旧的首次安装入口仍拒绝同 ID。 */
-    fun preview(input: InputStream, compareUpdates: Boolean = false): PackReview =
-        stage(input, open(), compareUpdates)
+    fun preview(input: InputStream, compareUpdates: Boolean = false, checkActive: () -> Unit = {}): PackReview {
+        checkActive()
+        return stage(input, open(), compareUpdates, checkActive)
+    }
 
-    private fun stage(input: InputStream, current: PackLibrary, compareUpdates: Boolean): PackReview {
+    private fun stage(
+        input: InputStream, current: PackLibrary, compareUpdates: Boolean, checkActive: () -> Unit = {},
+    ): PackReview {
+        checkActive()
         val temp = File.createTempFile("import-", ".part", folder)
         try {
             temp.outputStream().use { out ->
                 val buffer = ByteArray(64 * 1024)
                 var size = 0L
                 while (true) {
+                    checkActive()
                     val n = input.read(buffer)
+                    checkActive()
                     if (n < 0) break
+                    if (n == 0) throw PackError("无法读取资源包，请重新选择")
                     size += n
                     if (size > PackArchive.MAX_BYTES) throw PackError("资源包不能超过 128 MiB，请拆分后导入")
                     out.write(buffer, 0, n)
                 }
                 out.fd.sync()
             }
-            val pack = PackArchive.read(temp, verifyImage)
+            checkActive()
+            val pack = PackArchive.read(temp, verifyImage, checkActive)
+            checkActive()
             if (!compareUpdates && pack.manifest.id in current.installed)
                 throw PackError("已安装 " + pack.manifest.id + "，请在资源包设置中比较后替换")
             return PackReview(pack, current)
@@ -175,10 +212,12 @@ internal class PackStore(
     }
 
     @Synchronized
-    fun previewPrevious(base: PackLibrary, id: String): PackReview {
+    fun previewPrevious(base: PackLibrary, id: String, checkActive: () -> Unit = {}): PackReview {
+        checkActive()
         checkCurrent(base)
         val file = base.previous[id] ?: throw PackError("找不到上一版，请重新选择资源包")
-        val pack = PackArchive.read(file, verifyImage)
+        val pack = PackArchive.read(file, verifyImage, checkActive)
+        checkActive()
         if (pack.manifest.id != id) throw PackError("上一版的包 ID 不符，请重新选择资源包")
         return PackReview(pack, base)
     }

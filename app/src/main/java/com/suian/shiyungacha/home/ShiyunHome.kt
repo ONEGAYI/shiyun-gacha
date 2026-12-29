@@ -209,6 +209,10 @@ private fun FamilyMarket(
         }
         if (route.panel == null && home.sheet == null) NoticeBar(note)
     }
+    home.entrance.waiting?.let { action ->
+        LaunchedEffect(action) { home.entrance.continueWhenReady(action) }
+        PackProgress("打开菜品库", "返回") { home.entrance.cancel(action) }
+    }
 }
 
 @Composable
