@@ -1,8 +1,12 @@
-# 在手机上测一次早餐演出
+# 测量旧版早市演出
+
+本页记录旧版的提交与纹理回调。家庭版早餐按空景帧号计数，见[早雀实测记录](../gust/MOBILE.md#看实测记录)。
 
 装好样片后，**不用连电脑**。切到早餐，点「今天吃什么」，等到菜名揭晓，再从设置打开「实测记录」。最新的一轮排在最上面。午餐和晚餐是轻量揭晓，不计入这份报告。
 
 ## 在同一台手机上比较画质
+
+旧版[画质预算](../../app/src/main/java/com/suian/shiyungacha/Clock.kt)限制内部渲染宽度和目标帧率，不保证屏幕按该帧率呈现。自动档在开演前决定：严重热限制或本次会话最近一轮完整 60 帧档的提交间隔 P95 超过 28 ms 时选省电，否则选均衡。省电档不会刷新这项记录。
 
 1. 记下机型、系统版本、样片版本和屏幕刷新率设置。比较时固定亮度、省电模式和充电状态，先关闭录屏。首次启动后的第一轮单独看。
 2. 选一个固定画质，完整看一轮，再点「再抽一次」连看两轮。比较三轮的首画等待、更新间隔和提交间隔，记下明显停顿发生在什么画面。换档前让手机恢复到相近的热状态，再重复。自动档以报告中的实际画质和目标帧率为准。
@@ -31,7 +35,7 @@
 
 ~~~powershell
 adb devices -l
-$root = 'D:/CODE/temp/shiyun-gacha/cadence/round-01'
+$root = 'build/cadence/round-01'
 python -B tools/phone/measure.py 12 "$root/baseline" base --count 2 --witness
 python -B tools/phone/measure.py 12 "$root/clock" pace --count 2 --witness
 python -B tools/phone/measure.py 12 "$root/surface" direct --count 3

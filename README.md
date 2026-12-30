@@ -88,64 +88,18 @@
 
 ## 历史原型与源码重建
 
-旧样片和取景证据已清理。以下是从源码重建旧版的方法。先按[历史原件归档说明](docs/archive-originals.md)还原所需输入。当前家庭版从源码构建、安装和离线抽取都不需要原件包。
+独立审片包使用示例餐单或固定菜品，不读家庭菜单。复建前先[还原所需原件](docs/archive-originals.md)，家庭版构建不需要这一步。
 
 ### 独立审片 · 出笼跟镜 V19.2
 
-第一盘跟随[早市摄影机](app/src/main/java/com/suian/shiyungacha/TableAct.kt)，[从竹篦上端起](app/src/feast/java/com/suian/shiyungacha/BasketLens.kt)后才交给入格轨迹。完整开席和整餐重抽共用这一拍。构建方式与 V19.1 相同，以下审片命令产出 V19.2。
+在独立树根目录运行 `.\gradlew.bat --offline -Ptriptych -Pfeast :app:assembleAnimatic`，取 `app/build/outputs/apk/animatic/app-animatic.apk`（包名后缀 `.animatic.feast`）。[早餐食器](tools/breakfast/README.md)沿用 V19.1 的实时网格，首盘由[笼内跟镜](app/src/feast/java/com/suian/shiyungacha/BasketLens.kt)交给[上菜轨迹](app/src/feast/java/com/suian/shiyungacha/TableService.kt)。
 
-### 端上桌 · 手机交互原型 V19.1
+要复现换菜和重抽，确认没有待选餐，关闭独立审片包，将纯文本 `46488946` 写入该包私有的 `cache/feast.seed`。下次启动会读取并删除种子。选「日常」、加一份主食、开席，换掉左上鲜肉包（应换成糯米烧卖），再整餐重抽。见[相同输入契约](app/src/feastTest/java/com/suian/shiyungacha/FeastSessionTest.kt)。
 
-选「日常」，加一份主食，点「今天吃什么」。挑盖、撞镜和滑落演一次，接着看四份早点连盘上桌。点「换一道」会先撤走旧盘，再把新菜送到同一个位置；「整餐重抽」从揭盖开始。中断后可接着选，确认后可在「食记」查看。右上角「食单」可浏览 20 份早餐。
+只检查交互与几何时，将 `:app:assembleAnimatic` 换为 `:app:testAnimaticUnitTest --tests "*Feast*" --tests "*PlaceSettings*" --tests "*TableService*" --tests "*ServingTest" --tests "*Tray*"`。
 
-这是独立的安卓原型，使用固定的三套示例搭配，支持临时调整分类份数、默认跨类去重和缺额询问。可离线使用，不读取个人菜单。请用上面的家庭版编辑自己的餐单；这里保留固定示例，便于复现旧镜头。
-
-**重建**：准备下方 Android 工具链和 [Blender 与早餐素材的依赖](tools/breakfast/README.md)，在独立树根运行：
-
-~~~powershell
-.\gradlew.bat --offline -Ptriptych -Pfeast :app:assembleAnimatic
-~~~
-
-只验证交互和几何时，换成以下命令：
-
-~~~powershell
-.\gradlew.bat --offline -Ptriptych -Pfeast :app:testAnimaticUnitTest --tests "*Feast*" --tests "*PlaceSettings*" --tests "*TableService*" --tests "*ServingTest" --tests "*Tray*"
-~~~
-
-安装包在 `app/build/outputs/apk/animatic/app-animatic.apk`，包名以 `.animatic.feast` 结尾。更新这个包会沿用 V19 原型的未确认餐和食记。不加 `-Pfeast` 时仍是原审片入口。
-
-[上菜轨迹](app/src/feast/java/com/suian/shiyungacha/TableService.kt)把盘底作为支点；[食器层](app/src/feast/java/com/suian/shiyungacha/TraySurface.kt)在手机上实时投影三维模型。
-
-要复现同一餐，在没有待选餐时，先关闭独立审片包，把数字 `46488946` 写进该包私有的 `cache/feast.seed`（纯文本）。下次启动会读取并删除这份种子。按上面的顺序搭配，左上鲜肉包换成糯米烧卖，再整餐重抽。[相同输入契约](app/src/feastTest/java/com/suian/shiyungacha/FeastSessionTest.kt)覆盖首餐、替换与重抽；没有种子时照常随机。
-
-### 早市晴光 · 三菜共用《云上来客》（V18.3）
-
-茶叶蛋、鲜肉包、水蒸蛋沿用 V18.2 早市晴光场景，全程共用《云上来客》的配乐与音效。筷子推的是青花碟，蒸蛋和肉末在揭盖前已经装好。
-
-需要在手机上看分镜时，在下方的 Windows 构建环境运行 `.\gradlew.bat -Ptriptych :app:assembleAnimatic`，取 `app/build/outputs/apk/animatic/app-animatic.apk`。审片包名为「食运 · 天外一筷」，轻点画面暂停后选菜名重看同一场景。它不读写抽取数据。模拟器取景用的 APK 验收后清理，只有明确要真机测试时才留包。见[场景、摆盘与合片](tools/triptych/README.md)。
-
-更早的版本可参照[晨光版的测量说明](tools/phone/README.md#为第一筷给你区分提交窗口与实际呈现)对照窗口帧号和系统呈现时间。若另有 V16.1 的原片，可[直接重混声音](tools/triptych/README.md#从原片重做声音)，不需要安卓包。
-
-### V15 动态分镜《偷看一眼》
-
-在独立的「食运 · 分镜 15」里看一颗流星怎样把湖心岛变成早餐桌。打开即播放，点画面暂停，拖进度条或按「上一帧」「下一帧」细看；「湖心」「偷看」直达两处关键动作。片尾点「重播」。这是固定茶叶蛋的放映器，能离线运行，可与家庭版并装，不读写家庭奖池。V15 留版对应 `2ea3814`。
-
-在 V15 留版标签对应源码中[还原原件](docs/archive-originals.md)后，用下方相同的构建环境运行 `.\gradlew.bat :app:assembleAnimatic`，安装 `app/build/outputs/apk/animatic/app-animatic.apk`。摄影、声音、取帧和验收入口见[动态分镜拍点表](tools/animatic/README.md)。
-
-## 历史测量 · 天外一筷的画质档位
-
-下表针对旧版早市摄影机的提交和纹理回调，不适用于家庭版 0.9.0 的三餐场景，也不代表物理屏幕的连续显示。见[手机测试指南](tools/phone/README.md)。
-
-| 画质 | 竖屏内部渲染宽度上限 | 目标节拍 | 变化 |
-| --- | ---: | ---: | --- |
-| 省电 | 540 px | 30 帧/秒 | 上空体积云最多 12 步，大弥散光斑最多 8 点采样 |
-| 均衡 | 720 px | 60 帧/秒 | 上空体积云最多 18 步，大弥散光斑最多 14 点采样 |
-| 精致 | 900 px | 60 帧/秒 | 上空体积云最多 24 步，大弥散光斑最多 22 点采样 |
-| 自动 | 开演前选择 | 随所选档 | 从均衡起步，系统严重热限制或本次会话最近一次完整 60 帧档的提交间隔 P95 超过 28 ms 时用省电 |
-
-自动档有意在同一会话里保守降档。若因为 60 帧档超预算而降档，省电档的数据不会自行解锁；可手动选均衡完整播一轮刷新判断，或重新启动应用。热限制则在每次开演时重新检查。
-
-内部画面按屏幕长宽比等比计算，不放大到超过窗口宽度。实测记录里是生效档位，目标帧率不是实际屏幕帧率。本包不申请网络权限，不上传记录。没有真实手机测量前，不把模拟器结果作为机型预设。
+- **V18.3**：去掉 `-Pfeast` 复建[早市三菜与合片](tools/triptych/README.md)。[画质与呈现测量](tools/phone/README.md)只适用于旧版；有 V16.1 原片时可[单独重混](tools/triptych/README.md#从原片重做声音)。
+- **V15**：在留版 `2ea3814` 还原原件，不传上述两个项目参数，按[动态分镜拍点表](tools/animatic/README.md)复拍《偷看一眼》。
 
 ## 在电脑上一键构建
 

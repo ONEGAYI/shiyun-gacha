@@ -4,10 +4,10 @@
 
 ~~~powershell
 python -B tools/release/apk_size.py build/distribution/family-unsigned.apk
-python -B tools/release/apk_size.py "D:/对照/候选.apk" --baseline "D:/对照/shiyun-v0.9.0.apk" --json build/reports/compare.json
+python -B tools/release/apk_size.py build/current.apk --baseline build/previous.apk --json build/reports/compare.json
 ~~~
 
-**最终结论看同口径的已签名 APK**：正式家庭版、同一组 ABI，比较整个文件的字节数。目标为 60–80 MiB，只设上限。v0.9.0 正式包为 164,312,802 B（156.70 MiB），要达到 80 MiB 至少需减少 80,426,722 B。脚本读取传入文件，不内置历史测量值。差额是候选减基线，负数表示缩小。
+**最终结论看同口径的已签名 APK**：正式家庭版、同一组 ABI，比较整个文件的字节数。目标为 60–80 MiB，只设上限。用 `--baseline` 指定对照包，脚本不内置历史测量值。差额是候选减基线，负数表示缩小。
 
 [本地和云端发行](releasing.md)在 [stage](../tools/release/distribution.py) 暂存后自动计量本次 **未签名** 的 `family-unsigned.apk`，更新 `build/reports/apk-size.md` 和 `build/reports/apk-size.json`。报告不进入暂存目录，也不上传。若报告写入告警，直接用第一条命令重测现有文件，不要沿用旧报告。
 
@@ -21,7 +21,7 @@ python -B tools/release/apk_size.py "D:/对照/候选.apk" --baseline "D:/对照
 ## 可选检查
 
 ~~~powershell
-python -B tools/release/apk_size.py "D:/对照/候选.apk" --check --json build/reports/candidate.json
+python -B tools/release/apk_size.py build/current.apk --check --json build/reports/candidate.json
 ~~~
 
 默认只诊断。显式加 `--check` 后，**候选超过 83,886,080 B 或命中禁带路径** 时，仍输出报告并返回 `1`；基线不参与判定。正常返回 `0`，参数或文件错误返回 `2`。发行暂存不启用此门禁。

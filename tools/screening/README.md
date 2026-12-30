@@ -53,7 +53,7 @@ python -B tools/screening/room_server.py --background --open
 
 ## 文件位置与备份
 
-- 项目产物目录由 `--art` 指定，默认为 `D:/CODE/Project/_Artifacts/shiyun-gacha/`。版本目录中的原片需单独备份。原片移出扫描范围后就不再显示，扫描规则见 [history.py](history.py)。
+- 项目产物目录由 `--art` 指定，默认位置见[启动参数](room_server.py)。版本目录中的原片需单独备份。原片移出扫描范围后就不再显示，扫描规则见 [history.py](history.py)。
 - 项目产物目录下的 `screening-room/` 保存片库。一起备份这里的 `index.json`、`media/` 与 `trash/`。不要在服务运行中手工挪动这三个位置。
 - 缩略图和服务日志在 `--temp` 指定目录下的 `screening-room/`，不是样片备份。其他启动选项见 `python -B tools/screening/room_server.py --help`。
 
