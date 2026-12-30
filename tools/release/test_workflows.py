@@ -34,6 +34,23 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn(part,commands)
         self.assertEqual("CPU",ci["jobs"]["build"]["env"]["SHIYUN_RENDER_DEVICE"])
 
+    def test_repository_docs_are_checked_on_every_build_path(self):
+        job = workflow("ci.yml")["jobs"]["build"]
+        self.assertNotIn("if", job)
+        self.assertNotIn("continue-on-error", job)
+        pipeline = job["steps"]
+        setup = next(i for i, s in enumerate(pipeline) if s.get("uses", "").startswith("actions/setup-python@"))
+        android = next(i for i, s in enumerate(pipeline) if s.get("uses", "").startswith("actions/setup-java@"))
+        # 两条命令都要在纯文档、代码及完整构建上执行，失败必须中断。
+        for command in ("python -B -m unittest -v tools.ci.test_doc_links tools.ci.test_doc_contracts",
+                        "python -B tools/ci/doc_links.py"):
+            with self.subTest(command=command):
+                self.assertTrue(any(
+                    step.get("run", "").strip() == command and
+                    "if" not in step and "continue-on-error" not in step
+                    for step in pipeline[setup + 1:android]
+                ), command)
+
     def test_docs_validate_the_pack_guide_without_android_or_baking(self):
         ci = workflow("ci.yml")
         pipeline = ci["jobs"]["build"]["steps"]

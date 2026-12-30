@@ -55,6 +55,10 @@ jobs:
           cache-dependency-path: tools/art/requirements.txt
       - name: 先检查版本、变更记录与发版来源
         run: python tools/release/distribution.py check --tag "$RELEASE_TAG"
+      - name: 验证文档检查器、原件清单和餐品对照
+        run: python -B -m unittest -v tools.ci.test_doc_links tools.ci.test_doc_contracts
+      - name: 检查仓库文档的本地链接和章节锚点
+        run: python -B tools/ci/doc_links.py
       - name: 核对变更记录和开发者套件中的文档、链接与示例
         id: guides
         if: steps.scope.outputs.docs_only == 'true'
