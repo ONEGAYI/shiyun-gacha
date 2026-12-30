@@ -137,8 +137,6 @@ def stage(version, code, tag, *, output=None, repo=None):
             print(f"- **官方资源包**：`{catalog}`，单独更新或恢复时才需要。点「设置 → 资源包 → 导入」，无需解压。", file=stream)
             print(f"- **制作自己的包**：解压 `{kit}`，从 README.md 开始。"
                   f"[在线开发指南](https://github.com/{repo}/blob/{tag}/docs/pack-developer.md)", file=stream)
-            print("\n> 正式版与 .probe 试演版可以并存。可通过菜单 ZIP 转入所选菜品与搭配，"
-                  "食记和待选餐不会自动迁移。", file=stream)
     write_size_report(output)
     print(f"{APP_ID} {version} ({code}) · {catalog} · {kit}")
 

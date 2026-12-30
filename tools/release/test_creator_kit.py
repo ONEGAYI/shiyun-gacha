@@ -83,6 +83,7 @@ class CreatorKitTest(unittest.TestCase):
 
     def test_two_file_example_without_site_packages(self):
         guide = (self.kit / "README.md").read_text(encoding="utf-8")
+        self.assertNotRegex(guide, r"\.probe\b|试演版|本机测试版")
         for args in [
             "init build/noodles",
             "validate build/noodles",
