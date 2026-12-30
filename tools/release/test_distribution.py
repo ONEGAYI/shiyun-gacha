@@ -154,6 +154,10 @@ class DistributionTests(unittest.TestCase):
             self.assertEqual(base.read_bytes(), (folder / "shiyun-base-1.2.0.sypack").read_bytes())
             text = (folder / "notes.md").read_text(encoding="utf-8")
             self.assertTrue(text.startswith("家庭版\n"))
+            self.assertIn("shiyun-v1.2.3.apk", text)
+            self.assertIn("shiyun-base-1.2.0.sypack", text)
+            self.assertIn("shiyun-pack-kit-v1.2.3.zip", text)
+            self.assertNotRegex(text, r"\.probe\b|试演版|本机测试版")
             self.assertIn(f"https://github.com/{repo}/blob/v1.2.3/docs/pack-developer.md", text)
 
     def test_stage_warns_when_report_directory_unavailable_without_changing_delivery(self):

@@ -87,7 +87,7 @@ git push origin refs/tags/v1.2.3
 python -B tools/release/local.py v1.2.3 --publish --keystore "E:/keys/shiyun-release.p12"
 ~~~
 
-使用 Windows 加密凭据时，在**同一条命令**末尾加 `--credential "E:/keys/shiyun-release.credential.xml"`，不要把两种方式各跑一次。命令明确指定哪个文件才会使用它，不自动搜索个人目录。上传使用本次独立暂存的三份附件和完整说明，退出后释放临时目录。普通 [build.cmd](../build.cmd) 仍生成 .probe 试演版。
+使用 Windows 加密凭据时，在**同一条命令**末尾加 `--credential "E:/keys/shiyun-release.credential.xml"`，不要把两种方式各跑一次。命令明确指定哪个文件才会使用它，不自动搜索个人目录。上传使用本次独立暂存的三份附件和完整说明，退出后释放临时目录。
 
 ### 备用：在云端手动执行
 
