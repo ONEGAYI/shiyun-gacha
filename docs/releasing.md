@@ -4,7 +4,7 @@
 
 | 入口 | 做什么 | 公开发布 |
 | --- | --- | --- |
-| PR 到 main 或推送 main | 日常 CI：编译家庭版，检查逻辑、资源包格式、发行工具和各变体的任务依赖。只改指定说明文档时只查版本、链接和示例 | 否 |
+| PR 到 main 或推送 main | 日常 CI：编译家庭版，检查逻辑、资源包格式、发行工具和各变体的任务依赖。只改指定说明文档时查版本、日志、链接、清单和制作示例 | 否 |
 | 本机 `local.py v1.2.3` | 用本地标签完整构建，检查并暂存未签名 APK 和发布材料 | 否 |
 | 本机 `local.py v1.2.3 --publish --keystore …` | 核对远端，构建、签名、验签，再上传并回读 | 是 |
 | Actions → **CI** → Run workflow | 用托管机 CPU 完整构建，不签名 | 否 |
@@ -13,6 +13,16 @@
 ## 日常检查与完整验收
 
 [日常 CI](adr/0014-code-check.md) 不安装制片用系统包、不下载 Blender、不烘焙三餐。只缓存 Gradle 和 pip 依赖。仅当[差异判断](../tools/ci/scope.py)确认所有改动都是允许的说明文档时，才跳过 Android；历史缺失、混合改动仍跑代码检查。
+
+所有 CI 路径先做以下文档检查。本地在仓库根目录用 Python 3.13 运行，无需下载依赖：
+
+~~~sh
+python -B -m unittest -v tools.ci.test_doc_links tools.ci.test_doc_contracts
+python -B tools/ci/doc_links.py
+~~~
+
+- [链接检查](../tools/ci/doc_links.py)按 Git 索引核对路径大小写，读取工作树正文。新增目标先加入索引。检查单行链接、图片、块首引用定义和 Markdown 章节；跳过 `fixtures/`、`testdata/`、`docs/archive/` 下的文档，不访问外网或本机片库。复杂嵌套、跨行行内代码和任意 HTML 需人工确认。
+- [清单检查](../tools/ci/test_doc_contracts.py)核对[原件还原表](archive-originals.md)、还原脚本与忽略项；用[官方目录](../art/pack/catalog.json)核对[迁移清单](base-pack.md#21-道迁移清单)的原件键、餐品 ID、菜名和推荐分类。面数与画质仍看实际构建报告。
 
 在本机复现日常 Android 检查（Windows 用 `gradlew.bat`）：
 
@@ -31,7 +41,7 @@
 
 ## 准备一个版本
 
-1. 平时将用户可感知的变化写在 [CHANGELOG.md](../CHANGELOG.md) 顶部的 `## Unreleased - 开发中`。发版时在它下面新建版本段，把条目转入该段，留下空的开发中标题。格式与 Vsidian 一致：标题不带 v 和方括号，日期写实际发版日；先写一两句概述，再用「新增、改进、修复」分类。大主题下分条写，普通小改进直接列一行。只写有内容的分类。下面仅演示格式，不代表已发布版本：
+1. 平时将用户可感知的变化写在 [CHANGELOG.md](../CHANGELOG.md) 顶部的 `## Unreleased - 开发中`。发版时在它下面新建版本段，把条目转入该段，留下空的开发中标题。标题不带 v 和方括号，日期写实际发版日；先写一两句概述，再用「新增、改进、修复」分类。大主题下分条写，普通小改进直接列一行。只写有内容的分类。下面仅演示格式，不代表已发布版本：
 
    ~~~markdown
    ## Unreleased - 开发中
