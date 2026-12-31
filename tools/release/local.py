@@ -23,7 +23,7 @@ def run(argv=None):
     p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     p.add_argument("tag", help="已经进入 main 的标签，如 v1.2.3")
     p.add_argument("--offline", action="store_true", help="只让 Gradle 使用本机缓存")
-    p.add_argument("--publish", action="store_true", help="正式签名并创建含三个附件的 GitHub Release")
+    p.add_argument("--publish", action="store_true", help="正式签名并发布 APK、三份官方资源包和制作套件")
     p.add_argument("--keystore", type=Path, help="仓库外的正式 PKCS12 文件")
     p.add_argument("--credential", type=Path, help="可选，当前 Windows 账户加密保存的 PSCredential XML")
     args = p.parse_args(argv)

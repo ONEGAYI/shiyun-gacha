@@ -40,6 +40,6 @@ python -B tools/pack/templates.py build/tea
 
 ## 复用与格式
 
-青花碟及示例茶纹来自项目[青花与茶纹生成器](../art/players/export.py)，青釉碗来自[早餐食器原件](../breakfast/kitchen.py)，蛋形、摆盘及可编辑导出见[模板脚本](templates.py)。两件官方碗盘模板允许修改并随食运资源包分发，范围见[模板许可](example/LICENSE)。
+青花碟及示例茶纹来自项目[青花与茶纹生成器](template_shapes.py)，青釉碗来自[早餐食器原件](../breakfast/kitchen.py)，蛋形、摆盘及可编辑导出见[模板脚本](templates.py)。两件官方碗盘模板允许修改并随食运资源包分发，范围见[模板许可](example/LICENSE)。
 
 工具维护者：源格式是 [glTF 2.0](https://github.com/KhronosGroup/glTF/blob/main/specification/2.0/Specification.adoc) 的静态子集。手机 TR02 沿用 TR01 的小端 14 浮点顶点和 32 位索引；文件头第四项改记槽数，索引后顺序存每槽的索引数、槽名长度、布局长度、UV 标志及两段 UTF-8 文字，见[写入与校验](tray_model.py)和[手机读取](../../app/src/main/java/com/suian/shiyungacha/TrayGLMesh.kt)。旧 TR01 有无内嵌图都可读，槽表为空，不把蛋纹套到整张旧图集上。

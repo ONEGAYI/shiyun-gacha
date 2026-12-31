@@ -1,5 +1,6 @@
 """单测用 unittest discover；实图验收用 python -B test_catalog_stills.py <feast/catalog>。"""
 from io import BytesIO
+import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -9,8 +10,7 @@ import numpy as np
 from PIL import Image
 
 from catalog_stills import render, thumbnail
-from recipes import MENU
-from tray_mesh import pack
+from tray_core import pack
 
 
 def square(radius, height, rgb):
@@ -69,7 +69,9 @@ class Stills(unittest.TestCase):
 
 class Assets(unittest.TestCase):
     def check_folder(self, folder):
-        expected = {r.slug for r in MENU} | {"tea_egg", "soy_milk"}
+        lock = Path(__file__).resolve().parents[2] / "art/official.lock.json"
+        rows = json.loads(lock.read_text(encoding="utf-8"))["catalog"]["foods"]
+        expected = {row["model"] for row in rows} - {"braise"}
         self.assertEqual({p.stem for p in folder.glob("*.png")}, expected)
         for key in sorted(expected):
             path = folder / (key+".png")

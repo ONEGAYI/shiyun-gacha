@@ -13,6 +13,8 @@ GROUPS = {
     "dex": "DEX",
     "native": "原生库",
     "base_pack": "食运家常基础包",
+    "drinks_soups_pack": "饮品与汤主题包",
+    "western_pack": "西餐主题包",
     **SCENES,
     "stage": "舞台与材质",
     "screening": "旧审片与散装食器",
@@ -35,6 +37,10 @@ def classify(path):
         return "native", match[1]
     if path == "assets/packs/base.sypack":
         return "base_pack", None
+    if path == "assets/packs/drinks-soups.sypack":
+        return "drinks_soups_pack", None
+    if path == "assets/packs/western.sypack":
+        return "western_pack", None
     if path.startswith(("assets/stage/", "assets/materials/")):
         # 早餐摊位的 hero 在 market/ 之外；grain 是三个摊位共用的噪声纹理。
         home = (path.startswith("assets/stage/market/") or path in HOME_MATERIALS or

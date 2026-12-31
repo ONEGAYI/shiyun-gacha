@@ -66,7 +66,8 @@ def part = { String name, List sourceFiles, Map commands, Closure recipe ->
 def scene = new File(sources, 'scene/scene.blend')
 def flight = new File(sources, 'scene/flight.json')
 def geometry = part('bakeScene', [scene, flight, new File(tools, 'render_device.py'), scripts('assets'),
-                   scripts('players'), scripts('lane'), scripts('optics')],
+                   scripts('players'), new File(repo, 'tools/pack/template_shapes.py'),
+                   new File(repo, 'tools/pack/shape_glb.py'), scripts('lane'), scripts('optics')],
      [python:python, blender:blender, renderDevice:tool('SHIYUN_RENDER_DEVICE', '')]) { run, stage, work ->
     def shoot = { String path, List extra = [] ->
         run(blender, '-b', '--factory-startup', '-noaudio', '--disable-autoexec', scene,

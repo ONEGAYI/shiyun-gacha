@@ -9,7 +9,10 @@ VIEWS = (((360, 285), radians(39)), ((168, 132), radians(26)))
 
 def _tray(data):
     # 读取报告、判断退档时不需要加载 Numba。
-    from catalog_stills import Tray
+    if __package__:
+        from .catalog_stills import Tray
+    else:
+        from catalog_stills import Tray
     return Tray(data)
 
 

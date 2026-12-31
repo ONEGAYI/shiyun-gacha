@@ -45,5 +45,5 @@ New-Item -ItemType Directory -Force build | Out-Null
 | 分栏 ID | 标签键与原菜单值 |
 | --- | --- |
 | `shiyun:facet/flavor` | savory 咸鲜、sweet 香甜、light 清淡、spicy 辛辣、rich 浓香、sweet_sour 酸甜、hot_sour 酸辣 |
-| `shiyun:facet/method` | steamed 蒸制、boiled 水煮、pan_fried 煎烙、baked 烘烤、mixed 拌制、fried 油炸、braised 烧制、brewed 冲调、stir_fried 炒制、stewed 炖煮 |
-| `shiyun:facet/ingredient` | wheat 面粉、grains 米谷、egg_milk 蛋奶、meat 肉类、seafood 水产、beans 豆类、produce 蔬果 |
+| `shiyun:facet/method` | steamed 蒸制、boiled 水煮、pan_fried 煎烙、baked 烘烤、mixed 拌制、fried 油炸、braised 烧制、brewed 冲调、stir_fried 炒制、stewed 炖煮、cold 冷制 |
+| `shiyun:facet/ingredient` | wheat 面粉、grains 米谷、egg_milk 蛋奶、meat 肉类、seafood 水产、beans 豆类、produce 蔬果、sugar 糖 |

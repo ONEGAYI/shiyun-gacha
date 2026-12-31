@@ -19,6 +19,12 @@ def steps(job):
     return "\n".join(s.get("run","") for s in job["steps"])
 
 
+def bash_path():
+    if os.name == "nt":  # 避免调到 Windows 自带的 WSL 启动器
+        return Path(shutil.which("git")).parent.parent / "usr/bin/bash.exe"
+    return Path("/bin/bash")
+
+
 class WorkflowTests(unittest.TestCase):
     def test_checks_are_shared_and_read_only(self):
         ci = workflow("ci.yml")
@@ -74,14 +80,17 @@ class WorkflowTests(unittest.TestCase):
         pipeline = workflow("ci.yml")["jobs"]["build"]["steps"]
         daily = steps({"steps": [s for s in pipeline if s.get("if") != "env.FULL_BUILD == 'true'"]})
         full = steps({"steps": [s for s in pipeline if s.get("if") == "env.FULL_BUILD == 'true'"]})
-        self.assertIn("test_compact.py", daily)
-        self.assertIn("test_*_real.py", daily)
-        self.assertNotIn("tools/fold/test_rice_real.py", daily)
-        self.assertLess(full.index(":app:prepareBasePack"), full.index("tools/fold/test_rice_real.py"))
-        self.assertIn("-- app/build/generated/dinner-bowl/assets/feast/mesh", full)
-        for name in ("test_mobile_trays.py", "test_tray_quality.py"):
+        # SDK 外部配方和组包测试需要 Numba；日常用测试字体，只有完整构建使用制片楷体。
+        self.assertIn("numpy Pillow numba", daily)
+        self.assertIn("SHIYUN_CALLIGRAPHY=", daily)
+        self.assertIn('test -r "$SHIYUN_CALLIGRAPHY"', full)
+        for name in ("test_compact.py", "test_kitchen.py", "test_tray_core.py"):
+            self.assertIn(name, daily)
+        for name in ("test_catalog_stills.py", "test_mobile_trays.py", "test_tray_quality.py"):
             self.assertIn(name, full)
             self.assertNotIn(name, daily)
+        for moved in ("test_*_real.py", "tools/fold/test_rice_real.py", "app/build/generated/dinner-bowl"):
+            self.assertNotIn(moved, daily + full)
 
     def test_only_full_builds_can_make_production_assets(self):
         ci = workflow("ci.yml")
@@ -96,8 +105,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertLess(baking.index(":app:prepareBasePack"), baking.index(":app:testProbeUnitTest"))
         self.assertNotIn("shiyunCodeOnly", baking)
         real = next(s for s in full if ":app:testProbeUnitTest" in s.get("run", ""))
-        for key in ("SHIYUN_BASE_PACK", "SHIYUN_EGG_PATTERN", "SHIYUN_BAKED"):
+        for key in ("SHIYUN_BASE_PACK", "SHIYUN_EGG_PATTERN"):
             self.assertIn(key, real["env"])
+        self.assertNotIn("SHIYUN_BAKED", real["env"])
         fast = next(s for s in pipeline if "-PshiyunCodeOnly" in s.get("run", ""))
         self.assertEqual("env.FULL_BUILD != 'true' && steps.scope.outputs.docs_only != 'true'", fast["if"])
         self.assertIn("-PshiyunDistribution=true -PshiyunCodeOnly :app:testProbeUnitTest", fast["run"])
@@ -117,6 +127,84 @@ class WorkflowTests(unittest.TestCase):
                 graph = next(s for s in pipeline if "tools/test_family_build.py" in s.get("run", ""))
                 self.assertEqual("steps.scope.outputs.docs_only != 'true'", graph["if"])
                 self.assertLess(pipeline.index(warmup), pipeline.index(graph))
+
+    def test_full_builds_require_an_explicit_source_before_preparing_the_locked_packs(self):
+        ci = workflow("ci.yml")
+        release = workflow("release.yml")
+        for trigger in (ci["on"]["workflow_dispatch"], ci["on"]["workflow_call"],
+                        release["on"]["workflow_dispatch"]):
+            self.assertIn("inputs", trigger)
+            source = trigger["inputs"]["official_url"]
+            self.assertEqual("string", source["type"])
+            self.assertEqual("true", source["required"])
+            self.assertNotIn("default", source)
+        self.assertEqual("${{ inputs.official_url }}", release["jobs"]["check"]["with"]["official_url"])
+        job = ci["jobs"]["build"]
+        self.assertEqual("${{ github.workspace }}/official", job["env"]["SHIYUN_OFFICIAL"])
+        pipeline = job["steps"]
+        fetch, = [s for s in pipeline if "OFFICIAL_URL" in s.get("env", {})]
+        self.assertEqual("env.FULL_BUILD == 'true'", fetch["if"])
+        self.assertEqual("${{ inputs.official_url }}", fetch["env"]["OFFICIAL_URL"])
+        self.assertNotIn("continue-on-error", fetch)
+        self.assertNotIn("${{", fetch["run"])
+        prepare, = [s for s in pipeline if ":app:prepareBasePack" in s.get("run", "")]
+        self.assertLess(pipeline.index(fetch), pipeline.index(prepare))
+        # Python 路径是 Gradle 增量输入；GITHUB_ENV 从下一步起才生效。
+        python, = [s for s in pipeline if "SHIYUN_PYTHON=" in s.get("run", "")]
+        self.assertIn("GITHUB_ENV", python["run"])
+        self.assertLess(pipeline.index(python), pipeline.index(prepare))
+        self.assertNotIn("official.py pin", steps(job))
+
+    def test_official_download_requires_seven_nonempty_files_from_the_requested_https_directory(self):
+        job = workflow("ci.yml")["jobs"]["build"]
+        scripts = [s["run"] for s in job["steps"] if "OFFICIAL_URL" in s.get("env", {})]
+        self.assertEqual(1, len(scripts))
+        # 只替换网络边界，运行工作流中实际的参数检查、目录创建和逐件下载。
+        mock = """
+        curl() {
+          local dest= url=
+          while (( $# )); do
+            case "$1" in
+              -o) dest=$2; shift ;;
+              https://*) url=$1 ;;
+            esac
+            shift
+          done
+          [[ "$url" != */fail/* ]] || return 22
+          [[ "$url" != */empty/plates.json ]] || { : > "$dest"; return; }
+          printf '%s' "$url" > "$dest"
+        }
+        """
+        bash = bash_path()
+        files = ["base.sypack", "drinks-soups.sypack", "western.sypack", "catalog.json",
+                 "catalog.csv", "plates.json", "bowl.json"]
+        host = "https://test.invalid"
+        for url in ("", "http://test.invalid", "file:///tmp", "https://name:key@test.invalid",
+                    host + "/?token=invalid", host + "/fail", host + "/empty",
+                    host + "/a/v1.2.3/", host + "/b/v1.2.3"):
+            with self.subTest(url=url), TemporaryDirectory() as cwd:
+                env = {k: os.environ[k] for k in ("SYSTEMROOT", "TMP", "TEMP") if k in os.environ}
+                env.update(PATH=str(bash.parent), OFFICIAL_URL=url, SHIYUN_OFFICIAL="test release")
+                result = subprocess.run([bash, "--noprofile", "--norc", "-c", mock + scripts[0]],
+                                        env=env, cwd=cwd, capture_output=True)
+                if not url.rstrip("/").endswith("v1.2.3"):
+                    self.assertNotEqual(0, result.returncode)
+                    continue
+                self.assertEqual(0, result.returncode, result.stderr)
+                dest = Path(cwd) / env["SHIYUN_OFFICIAL"]
+                self.assertEqual({name: url.rstrip("/") + "/" + name for name in files},
+                                 {item.name: item.read_text() for item in dest.iterdir()})
+
+    def test_full_ci_supplies_all_three_packs_to_python_and_android_tests(self):
+        pipeline = workflow("ci.yml")["jobs"]["build"]["steps"]
+        full = [s for s in pipeline if s.get("if") == "env.FULL_BUILD == 'true'"]
+        for marker in ("unittest discover -s tools/pack", ":app:testProbeUnitTest"):
+            real = next(s for s in full if marker in s.get("run", ""))
+            for key, slug in [("SHIYUN_BASE_PACK", "base"), ("SHIYUN_DRINKS_SOUPS_PACK", "drinks-soups"),
+                              ("SHIYUN_WESTERN_PACK", "western")]:
+                with self.subTest(marker=marker, key=key):
+                    self.assertEqual("${{ github.workspace }}/app/build/packs/" + slug + ".sypack",
+                                     real["env"].get(key))
 
     def test_cache_is_only_for_daily_dependencies(self):
         ci = workflow("ci.yml")
@@ -141,7 +229,8 @@ class WorkflowTests(unittest.TestCase):
 
     def test_release_is_manual_and_checks_before_baking_and_publishing(self):
         release = workflow("release.yml")
-        self.assertEqual({"workflow_dispatch": ""}, release["on"])
+        self.assertEqual({"workflow_dispatch"}, set(release["on"]))
+        self.assertEqual({"official_url"}, set(release["on"]["workflow_dispatch"]["inputs"]))
         self.assertEqual("android-release",release["concurrency"]["group"])
         self.assertEqual("false",release["concurrency"]["cancel-in-progress"])
         self.assertEqual({"contents": "read"}, release["permissions"])
@@ -176,9 +265,7 @@ class WorkflowTests(unittest.TestCase):
           esac
         }
         """
-        bash = Path("/bin/bash")
-        if os.name == "nt":  # 避免调到 Windows 自带的 WSL 启动器
-            bash = Path(shutil.which("git")).parent.parent / "usr/bin/bash.exe"
+        bash = bash_path()
         head, tag_sha, moved = "a" * 40, "b" * 40, "c" * 40
         with TemporaryDirectory() as cwd:
             def run(ref="refs/tags/v1.2.3", target=f"commit:{head}", peeled="", releases="", status=0,
@@ -247,3 +334,54 @@ class WorkflowTests(unittest.TestCase):
                 for step in job.get("steps",[]):
                     if "uses" in step and not step["uses"].startswith("./"):
                         self.assertRegex(step["uses"],r"^actions/[\w-]+@[0-9a-f]{40}$")
+
+    def test_cloud_handoff_and_publication_require_exactly_one_of_each_official_pack(self):
+        # 只跑复制和上传两段 Bash；gh 仅回显实参，不读取令牌、不签名、不联网。
+        jobs = workflow("release.yml")["jobs"]
+        copy = next(s["run"] for s in jobs["sign"]["steps"] if "candidate/notes.md" in s.get("run", ""))
+        publish = jobs["publish"]["steps"][-1]
+        self.assertEqual("signed", publish["working-directory"])
+        bash = bash_path()
+        env = {key: os.environ[key] for key in ("SYSTEMROOT", "TMP", "TEMP") if key in os.environ}
+        env.update(PATH=str(bash.parent), GITHUB_REPOSITORY="test/repo", TAG="v1.2.3")
+
+        def run(cwd, script):
+            return subprocess.run([bash, "--noprofile", "--norc", "-c", "gh() { printf '%s\\n' \"$@\"; }\n" + script],
+                                  cwd=cwd, env=env, capture_output=True, encoding="utf-8")
+
+        root = Path(self.enterContext(TemporaryDirectory()))
+        candidate, signed = root / "candidate", root / "signed"
+        candidate.mkdir()
+        signed.mkdir()
+        apk = "shiyun-v1.2.3.apk"
+        base, drinks, western = "shiyun-base-1.3.0.sypack", "shiyun-drinks-soups-1.0.1.sypack", "shiyun-western-1.0.0.sypack"
+        kit = "shiyun-pack-kit-v1.2.3.zip"
+        files = [base, drinks, western, kit, "notes.md"]
+        for name in [*files, "family-unsigned.apk", "diagnostics.txt"]:
+            (candidate / name).write_bytes(name.encode())
+        (signed / apk).write_bytes(b"verified")
+        result = run(root, copy)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertCountEqual([apk, *files], [f.name for f in signed.iterdir()])
+        for name in files:
+            self.assertEqual(name.encode(), (signed / name).read_bytes())
+        result = run(signed, publish["run"])
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(["release", "create", "v1.2.3", "--repo", "test/repo", "--verify-tag", "--title",
+                          "食运降临 v1.2.3", "--notes-file", "notes.md", apk, base, drinks, western, kit],
+                         result.stdout.splitlines())
+        for remove, add in [(drinks, None), (western, "shiyun-western-1.0-rc.sypack"),
+                            (None, "shiyun-drinks-soups-1.0.0.sypack"), (None, "shiyun-extra-1.0.0.sypack"),
+                            (western, western)]:
+            with self.subTest(remove=remove, add=add):
+                if remove:
+                    (signed / remove).unlink()
+                if add:
+                    (signed / add).write_bytes(b"" if add == remove else b"extra")
+                result = run(signed, publish["run"])
+                self.assertNotEqual(0, result.returncode)
+                self.assertNotIn("release", result.stdout)
+                if add:
+                    (signed / add).unlink()
+                if remove:
+                    (signed / remove).write_bytes(remove.encode())

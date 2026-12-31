@@ -8,6 +8,9 @@ Desktop.ini
 .env.*
 !.env.example
 
+# 来自餐品仓的离线交付；只有 art/official.lock.json 随应用源码入库。
+/official/
+
 # Android 本地配置与构建输出
 .gradle/
 .kotlin/

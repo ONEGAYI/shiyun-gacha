@@ -13,6 +13,7 @@ import local_sign
 
 class LocalTests(unittest.TestCase):
     tag = "v1.2.3"
+    packs = ("shiyun-base-1.3.0.sypack", "shiyun-drinks-soups-1.0.0.sypack", "shiyun-western-1.0.0.sypack")
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -41,8 +42,7 @@ class LocalTests(unittest.TestCase):
         self.events.append("build")
         self.assertFalse(output.exists())
         output.mkdir(parents=True)
-        for name in ("family-unsigned.apk", "shiyun-base-1.0.0.sypack", "notes.md",
-                     f"shiyun-pack-kit-{tag}.zip"):
+        for name in ("family-unsigned.apk", *self.packs, "notes.md", f"shiyun-pack-kit-{tag}.zip"):
             (output/name).write_bytes(b"fixture")
 
     def sign_local(self, unsigned, signed, keystore, credential):
@@ -55,7 +55,7 @@ class LocalTests(unittest.TestCase):
         self.events.append("publish")
         self.assertEqual(commit, "a" * 40)
         self.assertEqual(sorted(p.name for p in output.iterdir()), sorted([
-            "shiyun-v1.2.3.apk", "notes.md", "shiyun-base-1.0.0.sypack", "shiyun-pack-kit-v1.2.3.zip"]))
+            "shiyun-v1.2.3.apk", "notes.md", *self.packs, "shiyun-pack-kit-v1.2.3.zip"]))
         self.assertEqual((output/"shiyun-v1.2.3.apk").read_bytes(), b"verified")
         return "https://example.invalid/release"
 
@@ -68,6 +68,8 @@ class LocalTests(unittest.TestCase):
         self.assertNotEqual(staging, output)
         self.assertFalse(staging.exists())
         self.assertTrue((output/"family-unsigned.apk").is_file())
+        for name in self.packs:
+            self.assertTrue((output / name).is_file())
         with self.assertRaises(FileExistsError):
             local.run([self.tag])
 

@@ -10,10 +10,10 @@
 
 默认用 OptiX。没有显卡时，先在 PowerShell 执行 `$env:SHIYUN_RENDER_DEVICE='CPU'`，或在 Bash 执行 `export SHIYUN_RENDER_DEVICE=CPU`。切换设备会重新制作静态分版；CPU 用 OpenImageDenoise 降噪，像素可能有差异。
 
-Gradle 依赖已缓存时：
+Gradle 依赖已缓存时，以下两项就能重建家庭版晚餐场景和分轨：
 
 ~~~powershell
-.\gradlew.bat --offline :app:prepareDinner :app:prepareFoldAudio :app:prepareDinnerBowl
+.\gradlew.bat --offline :app:prepareDinner :app:prepareFoldAudio
 ~~~
 
 [prepareDinner](../../app/dinner.gradle) 只把下表列出的 30 个文件同步到 `app/build/generated/dinner-live/assets/fold/`。中间版在 `app/build/dinner-parts/`，不合入 APK。
@@ -30,7 +30,9 @@ Gradle 依赖已缓存时：
 | `waves.bin` | 六层江灯的横移和开卷、铺席时的六边形刀口。 |
 | `gold.bin` | 月牙、蜡底的透视四角，破碎到回嵌时的裂线、蜡瓣和飞箔轮廓。画内坐标精度 1/32。 |
 
-`prepareFoldAudio` 把音乐、音效和混音分别写入 `fold/music.ogg`、`effects.ogg` 和 `mix.ogg`。三者都保留原长 10 秒。`prepareDinnerBowl` 从[原模](braise.py)生成[手机食器](tray.py)、选菜小图和题字。红烧肉饭只在菜品库中供选择，保存菜单前不会入池。
+`prepareFoldAudio` 把音乐、音效和混音分别写入 `fold/music.ogg`、`effects.ogg` 和 `mix.ogg`。三者都保留原长 10 秒。
+
+红烧肉饭由 `shiyun-food` 制作，随「食运家常」进入菜品库，保存菜单前不会入池。家庭版按[随附包流程](../../docs/base-pack.md#准备随附包)取用。独立审片另需同批发布目录的 `legacy/dinner-bowl/`，运行 `.\gradlew.bat --offline :app:prepareDinnerBowl` 还原旧食器、选菜小图和题字。
 
 ## 按同一拍取纸翼和首盘
 

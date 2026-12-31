@@ -91,7 +91,7 @@ class Tray:
         magic, count, size, png = struct.unpack_from("<4siii", data)
         end = 16 + count*56 + size*4
         if magic != b"TR01" or len(data) != end+png:
-            raise ValueError("食器格式须与 tray_mesh.pack 一致")
+            raise ValueError("食器格式须与 tray_core.pack 一致")
         self.vertices = np.frombuffer(data, "<f4", count*14, 16).reshape(-1, 14)
         self.faces = np.frombuffer(data, "<u4", size, 16+count*56).reshape(-1, 3)
         if self.faces.max() >= count:

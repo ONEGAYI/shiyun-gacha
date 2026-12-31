@@ -6,16 +6,16 @@ from pathlib import Path
 import shutil
 import struct
 import sys
-import tempfile
 
 import numpy as np
+from PIL import Image
+
+import template_shapes
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS / "breakfast"))
-sys.path.insert(0, str(TOOLS / "art/players"))
-import export as players
 from kitchen import Kitchen
-from tray_mesh import _normals
+from tray_core import _normals
 
 
 class Template:
@@ -79,20 +79,30 @@ class Template:
             f.write(self.data)
 
 
-def plates(out, tmp):
-    # 青花与茶纹沿用《早市晴光》生成器。独立椭圆蛋形，不依赖旧镜头或 acting.bin。
-    players.OUT = tmp
-    players.plate()
-    lat = np.linspace(-np.pi/2, np.pi/2, 49)
-    players.egg(np.column_stack((.196*np.sin(lat), .15*np.cos(lat)*(1.-.11*np.sin(lat)))))
-    p, uv, f, glaze = players.mesh(tmp / "plate.glb")
+def textured_mesh(image, *parts):
+    xyz, uv, indices = template_shapes.indexed(image, *parts)
+    assert np.isfinite(xyz).all() and np.ptp(xyz, axis=0).min() > .05
+    assert len(xyz) == len(uv) and np.array_equal(np.unique(indices), np.arange(len(xyz)))
+    assert uv.min() >= 0 and uv.max() <= 1
+    # 原模板的底色取自 JPEG。保留同样的压缩与解码，但无需写入临时 GLB。
+    with BytesIO() as data:
+        image.save(data, format="JPEG", quality=95, subsampling=0)
+        with Image.open(data) as texture:
+            assert texture.format == "JPEG" and texture.mode == "RGB"
+            return xyz, uv, indices.reshape(-1, 3), texture.copy()
+
+
+def plates(out):
+    p, uv, f, glaze = textured_mesh(*template_shapes.plate())
     scale = .2 / .944  # 青花盘直径 20 cm；GLB 以米为单位
     plate = (p.astype(float) + (0., .064, 0.)) * scale
     blank = Template()
     blank.part("plate", plate, f, .24, (uv, glaze))
     blank.save(out / "plate.glb")
 
-    e, st, faces, tea = players.mesh(tmp / "egg.glb")
+    lat = np.linspace(-np.pi/2, np.pi/2, 49)
+    profile = np.column_stack((.196*np.sin(lat), .15*np.cos(lat)*(1.-.11*np.sin(lat))))
+    e, st, faces, tea = textured_mesh(*template_shapes.egg(profile))
     a, b = -.51, -1.39
     turn = np.array([[np.cos(a), 0., np.sin(a)], [0., 1., 0.], [-np.sin(a), 0., np.cos(a)]])
     tilt = np.array([[np.cos(b), -np.sin(b), 0.], [np.sin(b), np.cos(b), 0.], [0., 0., 1.]])
@@ -129,8 +139,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     if any(out.iterdir()):
         parser.error(f"{out} 非空，请另选目录以保护已有作品")
-    with tempfile.TemporaryDirectory() as tmp:
-        plates(out, Path(tmp))
+    plates(out)
     bowl(out)
     shutil.copytree(TOOLS / "pack/example", out / "tea-pack")
     print(f"模板与示例：{out}")

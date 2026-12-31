@@ -15,9 +15,9 @@ internal enum class PickerAxis(override val id: String, val label: String, varar
         "spicy" to "辛辣", "rich" to "浓香", "sweet_sour" to "酸甜", "hot_sour" to "酸辣"),
     METHOD("shiyun:facet/method", "做法", "steamed" to "蒸制", "boiled" to "水煮", "pan_fried" to "煎烙",
         "baked" to "烘烤", "mixed" to "拌制", "fried" to "油炸", "braised" to "烧制", "brewed" to "冲调",
-        "stir_fried" to "炒制", "stewed" to "炖煮"),
+        "stir_fried" to "炒制", "stewed" to "炖煮", "cold" to "冷制"),
     INGREDIENT("shiyun:facet/ingredient", "食材", "wheat" to "面粉", "grains" to "米谷", "egg_milk" to "蛋奶",
-        "meat" to "肉类", "seafood" to "水产", "beans" to "豆类", "produce" to "蔬果");
+        "meat" to "肉类", "seafood" to "水产", "beans" to "豆类", "produce" to "蔬果", "sugar" to "糖");
 
     // 菜单旧字段保存固定中文值。只用完整轴和标签 ID 对接，不拿显示名反查。
     val legacy = tags.associate { (key, value) -> "shiyun:tag/$key" to value }

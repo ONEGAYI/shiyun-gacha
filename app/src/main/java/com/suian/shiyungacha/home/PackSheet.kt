@@ -94,6 +94,10 @@ private fun Hint(text: String) {
     Text(text, Modifier.padding(bottom = 6.dp), color = Pantry.hint, fontSize = 15.sp, lineHeight = 21.sp)
 }
 
+// 预览按餐品计数。同一道菜的定义、贴图和题字只占一个位置，分栏不占位置。
+internal fun packPreviewPaths(paths: List<String>): Set<String> =
+    paths.asSequence().filter { foodIdAt(it) != null }.distinctBy(::foodIdAt).take(3).toSet()
+
 /** 预览和已安装详情共用同一份来源判定，包括被覆盖的文件和暂缺的引用。 */
 @Composable
 internal fun PackContents(library: PackLibrary, pack: ResourcePack) {
@@ -124,12 +128,13 @@ internal fun PackContents(library: PackLibrary, pack: ResourcePack) {
     }
 
     var limit by rememberSaveable(pack.manifest.id) { mutableIntStateOf(24) }
-    files.take(limit).forEachIndexed { index, file ->
+    val previews = remember(files) { packPreviewPaths(files.map { it.path }) }
+    files.take(limit).forEach { file ->
         val food = foodIdAt(file.path)?.let { pack.foods[it] }
         PantryRule()
         Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             val id = foodIdAt(file.path)
-            if (active && index < 3 && id != null && files.take(index).none { foodIdAt(it.path) == id }) {
+            if (active && id != null && file.path in previews) {
                 key(library, id) {
                     val image by produceState<ImageBitmap?>(null) {
                         value = withContext(PackImage.previewWorker) {

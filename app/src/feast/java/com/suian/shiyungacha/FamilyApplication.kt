@@ -16,7 +16,7 @@ internal class FamilyApplication : Application(), DiningRoom {
     override fun openRecords() { ledger }
 
     override val packs by lazy {
-        PackStore(File(noBackupFilesDir, "packs"), bundled = { assets.open("packs/base.sypack") })
+        PackStore.family(File(noBackupFilesDir, "packs"), openAsset = assets::open)
     }
 
     override fun migrate(old: MenuBook, menus: List<MealMenu>, legacyCount: Int): List<MealMenu> =

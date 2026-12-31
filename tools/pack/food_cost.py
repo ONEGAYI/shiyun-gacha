@@ -1,58 +1,70 @@
-"""食运家常成品包的体积预算，仅用于官方构建。"""
+"""成品包压缩体积与手机绘制预算。"""
+import re
 from zipfile import ZipFile
 
+from sypack import SEG, require
 
-FOOD_ROOT = "assets/shiyun/food/"
 DEFAULT_KIB = 850
-SPECIAL_KIB = {"egg": 900, "braise": 1600}
 AVERAGE_KIB = 680
 DEFAULT_FACES = 50_000
-SPECIAL_FACES = {"braise": 72_000}
 
 
-def check_faces(triangles: dict[str, int]) -> None:
+def check_faces(triangles: dict[str, int], *, special_faces: dict[str, int] | None = None) -> None:
     """压缩率不能抵消实际绘制开销。"""
+    limits = special_faces or {}
     errors = []
     for key, count in triangles.items():
-        limit = SPECIAL_FACES.get(key, DEFAULT_FACES)
+        limit = limits.get(key, DEFAULT_FACES)
         if count > limit:
             errors.append(f"{key}：{count} 面，最多 {limit} 面")
     if errors:
         raise ValueError("食器三角面超标，请先减少背面和重复配料的细分：" + "；".join(errors))
 
 
-def measure(archive: ZipFile, rows: list[dict]) -> dict[str, int]:
+def measure(archive: ZipFile, rows: list[dict], *, namespace: str | None = None) -> dict[str, int]:
     """按清单 ID 归集各菜目录下的压缩字节，不解压文件。"""
     if not rows:
-        raise ValueError("基础包餐品清单为空")
+        raise ValueError("餐品清单为空")
     costs = {}
     for row in rows:
         key = row["id"]
         if key in costs:
-            raise ValueError(f"基础包餐品 ID 重复：{key}")
+            raise ValueError(f"餐品 ID 重复：{key}")
         costs[key] = 0
 
+    if namespace is None:
+        # 兼容只传 ZIP 和行的旧调用。跨命名空间的同名菜不能混算。
+        scopes = {}
+        for item in archive.infolist():
+            if match := re.match(rf"assets/({SEG})/food/({SEG})/", item.filename):
+                scopes.setdefault(match[1], set()).add(match[2])
+        matches = [scope for scope, ids in scopes.items() if ids >= costs.keys()]
+        require(len(matches) == 1, f"餐品目录缺失或有歧义，请指定命名空间：{', '.join(costs)}")
+        namespace, = matches
+    require(isinstance(namespace, str) and re.fullmatch(SEG, namespace), "餐品命名空间无效")
+    root = f"assets/{namespace}/food/"
     for item in archive.infolist():
-        if not item.filename.startswith(FOOD_ROOT):
+        if not item.filename.startswith(root):
             continue
-        key, sep, _ = item.filename[len(FOOD_ROOT):].partition("/")
+        key, sep, _ = item.filename[len(root):].partition("/")
         if not sep:
             continue
         if key not in costs:
-            raise ValueError(f"基础包清单未列出餐品目录：{FOOD_ROOT}{key}/")
+            raise ValueError(f"清单未列出餐品目录：{root}{key}/")
         if not item.is_dir():
             costs[key] += item.compress_size
 
     for key, size in costs.items():
         if not size:
-            raise ValueError(f"基础包餐品目录缺失或为空：{FOOD_ROOT}{key}/")
+            raise ValueError(f"餐品目录缺失或为空：{root}{key}/")
     return costs
 
 
-def check(costs: dict[str, int], package_bytes: int) -> None:
+def check(costs: dict[str, int], package_bytes: int, *, special_kib: dict[str, int] | None = None) -> None:
     """整包用磁盘上的实际字节数，含共享资源、ZIP 文件头和中央目录。"""
     count = len(costs)
-    budgets = [(key, size, SPECIAL_KIB.get(key, DEFAULT_KIB)) for key, size in costs.items()]
+    limits = special_kib or {}
+    budgets = [(key, size, limits.get(key, DEFAULT_KIB)) for key, size in costs.items()]
     budgets.append((f"整包（{count} 道 × {AVERAGE_KIB} KiB）", package_bytes, count * AVERAGE_KIB))
     violations = []
     for key, size, limit in budgets:
@@ -61,5 +73,5 @@ def check(costs: dict[str, int], package_bytes: int) -> None:
             violations.append(f"{key}：{size} B，上限 {limit} KiB，超出 {excess} B")
     if violations:
         details = "\n".join(violations)
-        raise ValueError(f"食运家常超出体积预算：\n{details}\n"
+        raise ValueError(f"资源包超出体积预算：\n{details}\n"
                          "建议按清单中的压缩字节数从大到小排查，精简模型网格和贴图，并检查重复资源。")

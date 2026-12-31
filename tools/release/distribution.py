@@ -1,5 +1,7 @@
 """在没有签名凭据的环境里核对版本和家庭包，准备独立附件。"""
 import argparse
+import hashlib
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -7,18 +9,20 @@ import re
 import shutil
 import subprocess
 import sys
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 if __package__:
-    from . import apk_size
+    from . import apk_size, creator_kit
 else:
     import apk_size
+    import creator_kit
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "app/build"
 OUT = ROOT / "build/distribution"
 VERSION = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
 APP_ID = "com.suian.shiyungacha"
+OFFICIAL_PACKS = {"base": "食运家常", "drinks-soups": "饮品与汤", "western": "西餐"}
 
 
 def read_version(source):
@@ -74,20 +78,66 @@ def check_badging(badging, version, code):
         raise ValueError("不是当前版本的正式家庭 APK，不能发布")
 
 
-def check_embedded(apk, pack):
-    with ZipFile(pack) as base:
-        metadata = json.loads(base.read("manifest.json"))
-    if metadata.get("id") != "@shiyun/base" or not re.fullmatch(VERSION, metadata["version"]):
-        raise ValueError("官方包身份或版本不符")
+def check_embedded(apk, pack, slug="base", *, locked=None):
+    data = pack.read_bytes()
+    with ZipFile(BytesIO(data)) as archive:
+        metadata = json.loads(archive.read("manifest.json"))
+    version = metadata.get("version")
+    if (slug not in OFFICIAL_PACKS or metadata.get("id") != f"@shiyun/{slug}"
+            or not isinstance(version, str) or not re.fullmatch(VERSION, version)):
+        raise ValueError(f"{pack.name}：官方包身份或版本不符")
+    if metadata.get("dependencies"):
+        raise ValueError(f"{pack.name}：官方包必须能单独安装")
+    if locked is not None:
+        record = locked.get(slug)
+        # 清单按 JSON 类型比对，不能把 true 当作格式版本 1。
+        if (not isinstance(record, dict)
+                or json.dumps(record.get("manifest"), sort_keys=True) != json.dumps(metadata, sort_keys=True)
+                or record.get("sha256") != hashlib.sha256(data).hexdigest()):
+            raise ValueError(f"{pack.name}：清单或成品与 art/official.lock.json 不符")
     with ZipFile(apk) as app:
-        key = "assets/packs/base.sypack"
-        if app.namelist().count(key) != 1 or app.read(key) != pack.read_bytes():
-            raise ValueError("独立基础包必须与 APK 中的基础包完全相同")
-    return metadata["version"]
+        key = f"assets/packs/{slug}.sypack"
+        if app.namelist().count(key) != 1 or app.read(key) != data:
+            raise ValueError(f"{pack.name} 必须与 APK 中唯一一份 {key} 完全相同")
+    return version
+
+
+def official_attachments(apk):
+    lock = json.loads((ROOT / "art/official.lock.json").read_text(encoding="utf-8"))
+    if (not isinstance(lock, dict) or type(lock.get("format")) is not int or lock["format"] != 1
+            or not isinstance(lock.get("packs"), dict) or lock["packs"].keys() != OFFICIAL_PACKS.keys()):
+        raise ValueError("art/official.lock.json 必须锁定本次随附的三份官方包")
+    packs = {slug: BUILD / f"packs/{slug}.sypack" for slug in OFFICIAL_PACKS}
+    with ZipFile(apk) as app:
+        bundled = {key for key in app.namelist() if key.startswith("assets/packs/") and key.endswith(".sypack")}
+    unexpected = bundled - {f"assets/packs/{pack.name}" for pack in packs.values()}
+    if unexpected:
+        raise ValueError(f"APK 含未列入发行的资源包：{', '.join(sorted(unexpected))}")
+    attachments = {}
+    for slug, pack in packs.items():
+        run("tools/pack/cli.py", "validate", pack)
+        version = check_embedded(apk, pack, slug, locked=lock["packs"])
+        attachments[pack] = f"shiyun-{slug}-{version}.sypack"
+    return attachments
 
 
 def run(*args):
     subprocess.run([sys.executable, "-B", *args], cwd=ROOT, check=True)
+
+
+def stage_kit(path):
+    """沿用应用标签命名附件；版本和文件清单以独立制作套件为准。"""
+    run("tools/release/creator_kit.py", "--output", path)
+    expected = dict(creator_kit.contents())
+    try:
+        with ZipFile(path) as kit:
+            if sorted(kit.namelist()) != sorted(expected):
+                raise ValueError("开发者套件文件清单不符")
+            for name, data in expected.items():
+                if kit.read(name) != data:
+                    raise ValueError(f"开发者套件内容不符：{name}")
+    except BadZipFile as error:
+        raise ValueError("开发者套件 ZIP 损坏") from error
 
 
 def write_size_report(output):
@@ -110,19 +160,17 @@ def stage(version, code, tag, *, output=None, repo=None):
     if output is None:
         output = OUT
     apk = BUILD / "outputs/apk/probe/app-probe-unsigned.apk"
-    base = BUILD / "packs/base.sypack"
     sdk = Path(os.environ["ANDROID_HOME"]) / "build-tools/36.0.0"
     ext = ".exe" if os.name == "nt" else ""
     subprocess.run([sdk / f"zipalign{ext}", "-c", "-P", "16", "4", apk], check=True)
     check_badging(subprocess.check_output([sdk / f"aapt{ext}", "dump", "badging", apk],
                                          encoding="utf-8", errors="replace"), version, code)
-    run("tools/pack/cli.py", "validate", base)
-    pack_version = check_embedded(apk, base)
+    attachments = official_attachments(apk)
     output.mkdir(parents=True, exist_ok=False)
-    catalog = f"shiyun-base-{pack_version}.sypack"
     kit = f"shiyun-pack-kit-v{version}.zip"
-    run("tools/release/creator_kit.py", "--output", output / kit)
-    shutil.copyfile(base, output / catalog)
+    stage_kit(output / kit)
+    for pack, name in attachments.items():
+        shutil.copyfile(pack, output / name)
     shutil.copyfile(apk, output / "family-unsigned.apk")
     if tag:
         notes = output / "notes.md"
@@ -133,12 +181,15 @@ def stage(version, code, tag, *, output=None, repo=None):
             raise ValueError("仓库名无效")
         with notes.open("a", encoding="utf-8", newline="\n") as stream:
             print("\n\n### 下载与安装\n", file=stream)
-            print(f"- **手机安装**：`shiyun-{tag}.apk`，自带食运家常。新菜单由你选菜，断网也能抽。", file=stream)
-            print(f"- **官方资源包**：`{catalog}`，单独更新或恢复时才需要。点「设置 → 资源包 → 导入」，无需解压。", file=stream)
-            print(f"- **制作自己的包**：解压 `{kit}`，从 README.md 开始。"
+            print(f"- **手机安装**：只需 `shiyun-{tag}.apk`，自带食运家常、饮品与汤和西餐。断网重开也能用已存菜单抽取。", file=stream)
+            print("- **单独更新或恢复**：按需取下面的包，也可以请家人转发原文件。"
+                  "点「设置 → 资源包 → 从手机导入资源包」，无需解压。", file=stream)
+            for pack, name in attachments.items():
+                print(f"  - {OFFICIAL_PACKS[pack.stem]}：`{name}`", file=stream)
+            print(f"- **制作自己的包**：解压 `{kit}`（套件版本 {creator_kit.SDK_VERSION}），从 README.md 开始。"
                   f"[在线开发指南](https://github.com/{repo}/blob/{tag}/docs/pack-developer.md)", file=stream)
     write_size_report(output)
-    print(f"{APP_ID} {version} ({code}) · {catalog} · {kit}")
+    print(f"{APP_ID} {version} ({code}) · {' · '.join(attachments.values())} · {kit}")
 
 
 def main():

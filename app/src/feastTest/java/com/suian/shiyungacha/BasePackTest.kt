@@ -114,11 +114,34 @@ class BasePackTest {
         }
     }
 
+    @Test fun threePackPreviewsSkipFacetsAndRepeatedFilesOfOneDish() {
+        val folders = listOf("burger", "french_fries", "ramen", "fried_chicken").map { "assets/shiyun/food/$it/" }
+        val facets = listOf("flavor", "method", "ingredient").map { "assets/shiyun/facet/$it.json" }
+        val rows = facets + folders.flatMap { listOf(it + "food.json", it + "model.tray", it + "preview.webp") }
+        assertEquals(folders.take(3).map { it + "food.json" }.toSet(), packPreviewPaths(rows))
+        val overlay = folders.first() + "textures/plate.png"
+        assertEquals(setOf(overlay), packPreviewPaths(facets + overlay))
+    }
+
+    private fun officialFiles(): Map<String, File> {
+        val path = System.getenv("SHIYUN_BASE_PACK")
+        assumeNotNull(path)
+        val baseFile = File(path!!)
+        fun sibling(env: String, name: String) =
+            System.getenv(env)?.let { File(it) } ?: File(baseFile.parentFile, name)
+        return linkedMapOf(
+            "packs/base.sypack" to baseFile,
+            "packs/drinks-soups.sypack" to sibling("SHIYUN_DRINKS_SOUPS_PACK", "drinks-soups.sypack"),
+            "packs/western.sypack" to sibling("SHIYUN_WESTERN_PACK", "western.sypack"),
+        )
+    }
+
+    private fun officialStore(files: Map<String, File> = officialFiles()) =
+        PackStore.family(folder, openAsset = { path -> files.getValue(path).inputStream() }) { _, _ -> }
+
     @Category(BakedAssets::class)
     @Test fun newFoodsAreSearchableAndDrawnFromTheSavedMenuWithoutTheSourcePack() {
-        val source = System.getenv("SHIYUN_BASE_PACK")
-        assumeNotNull(source)
-        val library = PackStore(folder, bundled = { File(source!!).inputStream() }) { _, _ -> }.open()
+        val library = officialStore().open()
         val home = FamilyLobby(meal = Meal.BREAKFAST)
         val menu = home.begin().menu
         val picker = PickerColumns(menu.stock(library = library), menu.categories, library.labels, foods = library.foods)
@@ -142,9 +165,7 @@ class BasePackTest {
 
     @Category(BakedAssets::class)
     @Test fun lunchCanBeAHomeMealOrJustOneWokFriedStapleAfterReopening() {
-        val source = System.getenv("SHIYUN_BASE_PACK")
-        assumeNotNull(source)
-        val library = PackStore(folder, bundled = { File(source!!).inputStream() }) { _, _ -> }.open()
+        val library = officialStore().open()
         val home = FamilyLobby(meal = Meal.LUNCH)
         val menu = home.begin().menu
         val columns = PickerColumns(menu.stock(library = library), menu.categories, library.labels, foods = library.foods)
@@ -163,28 +184,80 @@ class BasePackTest {
         assertEquals(setOf("干炒牛河", "肉丝炒米粉"), find("炒粉 主食").map { it.name }.toSet())
         assertEquals("干炒牛河", find("牛肉炒河粉").single().name)
         assertEquals("番茄炒蛋", find("西红柿炒鸡蛋").single().name)
+        assertEquals("白切鸡", find("白斩鸡 肉类").single().name)
+        assertEquals("清蒸鲈鱼", find("鲈鱼 蒸制 水产").single().name)
+        assertEquals("红烧鱼", find("红烧鱼 主菜 烧制").single().name)
+        assertEquals("虾仁滑蛋", find("滑蛋虾仁 蛋品 水产").single().name)
+        assertEquals("手撕包菜", find("手撕卷心菜 配菜").single().name)
+        assertEquals("香菇油菜", find("香菇青菜 蔬果").single().name)
         val single = Recipe(menu.copy(dishes = quick), Combination(), TableRules()).draw()!!
         assertTrue(quick.any { it.foodId == single.seats.single().foodId })
+    }
+
+    @Category(BakedAssets::class)
+    @Test fun officialThemesCanBeDisabledAndRestoredIndependently() {
+        val store = officialStore()
+        val full = store.open()
+        val western = "@shiyun/western"
+        val drinks = "@shiyun/drinks-soups"
+        assertEquals(listOf(base, drinks, western), full.order.enabled)
+        fun ids(pack: String) = full.installed.getValue(pack).foods.keys
+        assertEquals(setOf("burger", "french_fries", "ramen", "fried_chicken"),
+            ids(western).map { it.substringAfter('/') }.toSet())
+        assertEquals(setOf("soy_milk", "coffee", "yogurt", "hulatang", "seaweed_egg_soup", "cola", "ice_cream"),
+            ids(drinks).map { it.substringAfter('/') }.toSet())
+        val menu = FamilyLobby(meal = Meal.LUNCH).begin().menu
+        val stock = menu.stock(library = full)
+        val moved = menu.copy(dishes = stock.filter { it.foodId in ids(drinks) })
+        val picker = PickerColumns(stock, menu.categories, full.labels, foods = full.foods)
+        val lunch = listOf("芝士汉堡", "炸薯条", "冰可乐").map {
+            picker.shelf(PickerAxis.GROUP.id, emptyMap(), it).shown.single()
+        }
+        val saved = MenuCodec.encode(FamilyLobby(meal = Meal.LUNCH).save(menu.copy(dishes = lunch)))
+        val plan = Combination(counts = mapOf("主食" to 1, "配菜" to 1, "饮品" to 1))
+        val seats = Recipe(MenuCodec.decode(saved).active!!, plan, TableRules()).draw()!!.seats
+        assertEquals(lunch.map { it.foodId }, seats.map { it.foodId })
+        val off = store.apply(full, full.order.place(drinks, null))
+        assertEquals(moved.dishes.size, moved.availability(off).missingCount)
+        assertTrue(off.defines("shiyun:food/soy_cruller"))
+        assertTrue(off.defines("shiyun:food/wontons"))
+        assertNotNull(off.tray("shiyun:food/ramen"))
+        val cold = PackStore(folder) { _, _ -> }
+        val reopened = cold.open()
+        assertEquals(off.order, reopened.order)
+        val back = cold.apply(reopened, reopened.order.place(drinks, 1))
+        assertEquals(0, moved.availability(back).missingCount)
+        for (seat in seats) assertNotNull(back.tray(seat.foodId!!))
+        val onlyDrinks = cold.apply(back, back.order.place(base, null).place(western, null))
+        assertEquals(ids(drinks), onlyDrinks.foods.keys)
+        assertNotNull(onlyDrinks.tray("shiyun:food/soy_milk"))
+        val shelf = PickerColumns(menu.stock(library = onlyDrinks), menu.categories, onlyDrinks.labels,
+            foods = onlyDrinks.foods)
+        assertEquals(setOf("可乐", "冰淇淋"),
+            shelf.shelf(PickerAxis.GROUP.id, emptyMap(), "饮品 冷制").shown.map { it.name }.toSet())
     }
 
     // 显式提供 Gradle/CLI 产物时做生产读包与逐盘拍摄，不把烘焙挂到常规单测。
     @Category(BakedAssets::class)
     @Test fun catalogAndRedGlazeFromTheAuthorCli() {
-        val source = System.getenv("SHIYUN_BASE_PACK")
+        val files = officialFiles()
         val red = System.getenv("SHIYUN_EGG_PATTERN")
-        assumeNotNull(source, red)
-        val store = PackStore(folder, bundled = { File(source!!).inputStream() }) { _, _ -> }
+        assumeNotNull(red)
+        val store = officialStore(files)
         val original = store.open()
-        assertEquals(base, original.packs.single().manifest.id)
+        assertEquals(base, original.packs.first().manifest.id)
         // 旧引用只负责兼容，不是货架上限。按实际打包顺序独立列举本次所有定义。
         val legacy = LegacyFoods.menuZipV1.associate { LegacyFoods.foodId(it.key)!! to it.title }
         assertEquals(legacy, original.foods.filterKeys { it in legacy }.mapValues { it.value.name })
-        val expected = ZipFile(File(source!!)).use { zip ->
-            val definition = Regex("assets/shiyun/food/([^/]+)/food[.]json")
-            zip.entries().asSequence().mapNotNull { entry ->
-                definition.matchEntire(entry.name)?.let { "shiyun:food/" + it.groupValues[1] }
-            }.toList()
+        val definition = Regex("assets/shiyun/food/([^/]+)/food[.]json")
+        val expected = files.values.flatMap { file ->
+            ZipFile(file).use { zip ->
+                zip.entries().asSequence().mapNotNull { entry ->
+                    definition.matchEntire(entry.name)?.let { "shiyun:food/" + it.groupValues[1] }
+                }.toList()
+            }
         }
+        assertEquals(expected.size, expected.toSet().size)
         assertEquals(expected, original.foods.keys.toList())
         fun decode(bytes: ByteArray): TrayPixels {
             // Android 只编译 SDK 类；运行这项离线实包测试的桌面 JDK 才提供 PNG 解码器。
