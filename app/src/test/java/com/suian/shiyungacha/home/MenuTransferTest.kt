@@ -33,6 +33,24 @@ class MenuTransferTest {
         assertNull(state.page)
     }
 
+    @Test fun duplicateNamesFromOlderFilesAreNumberedBeforeReviewAndKeepTheirPhoto() = runBlocking {
+        val state = MenuTransferState()
+        val duplicate = MenuDish("other", "焖饭", foodId = "home:food/rice")
+        val source = parcel.copy(menu = meal.copy(dishes = listOf(duplicate) + meal.dishes))
+        state.pick(null) {}
+        state.preview({ it }) { source }
+        val review = state.page as TransferPage.Preview
+        assertEquals(1, review.renamedDishes)
+        assertEquals(listOf("焖饭", "焖饭（2）"), review.parcel.menu.dishes.map { it.name })
+        assertEquals("焖饭", source.menu.dishes.last().name)
+        state.install(review) {
+            assertEquals(review.parcel.menu, it)
+            assertEquals("photos/1.jpg", it.dishes.last().photo)
+            true
+        }
+        assertNull(state.page)
+    }
+
     @Test fun exportFreezesOnlyTheSelectedMenuAndConsumesOneDocumentResult() = runBlocking {
         val state = MenuTransferState()
         val draft = EditBasket(meal.copy(name = "周末/家宴"), Combination(counts = mapOf("饭" to 5)),

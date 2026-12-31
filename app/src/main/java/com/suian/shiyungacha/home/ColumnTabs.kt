@@ -30,6 +30,7 @@ internal fun ColumnTabs(
     columns: PickerColumns, selected: String, filtered: Set<String>, select: (String) -> Unit,
     save: (PickerLayout) -> Unit,
 ) {
+    if (columns.visible.isEmpty()) return
     var arranging by rememberSaveable { mutableStateOf(false) }
     if (arranging) ArrangeColumns(columns, { arranging = false }) {
         save(it)
@@ -75,20 +76,20 @@ internal fun ColumnTabs(
 @Composable
 private fun ArrangeColumns(columns: PickerColumns, close: () -> Unit, save: (PickerLayout) -> Unit) {
     var stored by rememberSaveable {
-        // 原来唯一可见的分栏随包暂时离开时，本次编辑从实际显示的「类别」开始。
+        // 原来唯一可见的分栏被停用时，本次编辑从实际显示的分栏开始。
         mutableStateOf(columns.layout.copy(hidden = columns.layout.hidden - columns.visible.keys).encode())
     }
     val draft = remember(stored) { PickerLayout.decode(stored) }
     val order = draft.order.mapNotNull { columns.all[it] }
     val visible = order.count { it.id !in draft.hidden }
     var limit by rememberSaveable { mutableIntStateOf(24) }
-    Sheet("调整分栏", close, {
+    Sheet("显示与排序", close, {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             PantryLink("恢复默认", Pantry.jade) { stored = columns.defaults.encode() }
             PantryButton("完成", Modifier.weight(1f), primary = true) { save(draft) }
         }
     }) {
-        Text("勾选要显示的分栏，至少留一栏。三餐共用。", color = Pantry.hint, fontSize = 15.sp)
+        SettingLabel("选择要显示的分栏", "三餐共用，至少保留一栏。隐藏分栏后，仍能搜到里面的标签。")
         order.take(limit).forEachIndexed { index, tab ->
             val on = tab.id !in draft.hidden
             PantryRule()

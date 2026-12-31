@@ -14,16 +14,35 @@ internal data class MealPath(
     val supplying: Boolean = false,
 ) {
     val menu get() = basket?.menu ?: lobby.active
-    val lostGroups get() = panel?.amount?.counts.orEmpty().keys - menu?.categories.orEmpty().map { it.id }
+    val lostGroups get() = panel?.amount?.let { amount ->
+        amount.counts.keys - amount.parts.keys - menu?.categories.orEmpty().map { it.id }.toSet()
+    }.orEmpty()
 
     fun edit(id: String? = null, create: Boolean = false): MealPath {
         val next = if (id == null) lobby else lobby.choose(id)
         return MealPath(next, next.begin(create, id))
     }
 
+    /** 首次进菜单时尚未创建草稿，不能用编辑页持有的旧菜单盖掉已确认的更新。 */
+    fun withBook(updated: FamilyLobby): MealPath {
+        val next = basket?.let { current ->
+            val id = current.menu.id
+            val saved = updated.menus.find { it.id == id }
+            updated.drafts[id] ?: if (saved != null && current.menu == lobby.menus.find { it.id == id }) {
+                current.copy(menu = saved)
+            } else current.copy(menu = updated.bindLibrary(current.menu))
+        }
+        val tuning = panel?.let { it.copy(amount = updated.tuning[it.key] ?: it.amount) }
+        return copy(lobby = updated, basket = next, panel = tuning)
+    }
+
     fun change(value: EditBasket): MealPath {
-        require(basket?.menu?.id == value.menu.id)
-        return copy(lobby = lobby.edit(value), basket = value)
+        val previous = requireNotNull(basket).menu
+        require(previous.id == value.menu.id)
+        val next = if (previous.facets == value.menu.facets && previous.categories == value.menu.categories)
+            lobby else lobby.includeTags(value.menu)
+        val draft = if (next === lobby) value else value.copy(menu = next.bindLibrary(value.menu))
+        return copy(lobby = next.edit(draft), basket = draft)
     }
 
     fun back() = copy(basket = null, supplying = false)
@@ -39,8 +58,18 @@ internal data class MealPath(
         return back().copy(lobby = next).tune(adjusted)
     }
 
-    /** 新建页还没改过就没有草稿，不把它显示的默认名算作占用。 */
     fun previewImport(menu: MealMenu): MealMenu {
+        val incoming = MenuImport(lobby, menu)
+        incoming.menu.singleChoiceConflict()?.let { (dish, group) ->
+            throw MenuFileError("「${dish.name}」在「${group.name}」里有多个标签，本机设为单选。" +
+                "请到「管理标签」选中该组，在「组设置」改为多选后再导入（所有菜单共用），" +
+                "或请分享者每道菜只保留一个标签再发。")
+        }
+        return availableName(incoming.preview)
+    }
+
+    /** 新建页还没改过就没有草稿，不把它显示的默认名算作占用。 */
+    private fun availableName(menu: MealMenu): MealMenu {
         val taken = (lobby.menus.asSequence() + lobby.drafts.values.asSequence().map { it.menu })
             .filter { it.meal == menu.meal }.map { it.name }.toSet()
         if (menu.name !in taken) return menu
@@ -55,8 +84,11 @@ internal data class MealPath(
     /** 文件已经换了独立身份。预览过期或重复回调时，不能走 save 的覆盖分支。 */
     fun importCopy(menu: MealMenu): MealPath? {
         if (supplying || panel != null || menu.id in lobby.drafts ||
-            lobby.menus.any { it.id == menu.id } || previewImport(menu).name != menu.name) return null
-        return MealPath(lobby.save(menu))
+            lobby.menus.any { it.id == menu.id } || availableName(menu).name != menu.name) return null
+        val incoming = MenuImport(lobby, menu)
+        val copy = incoming.menu
+        if (copy.singleChoiceConflict() != null || copy.presets.any { !copy.supports(it) }) return null
+        return MealPath(incoming.book.save(copy))
     }
 
     fun measure(wall: Combination? = null): MealPath {
@@ -79,7 +111,7 @@ internal data class MealPath(
         val draft = requireNotNull(basket)
         val selection = amount.combination
         val current = when {
-            amount.single -> null
+            amount.single && selection == Combination() -> null
             draft.menu.presets.any { it == selection } -> selection.name
             else -> draft.menu.selected // 临时调整不重写常用
         }
@@ -104,7 +136,7 @@ internal data class MealPath(
         val target = requireNotNull(menu)
         val portion = requireNotNull(panel).amount
         val name = portion.name.singleLineName().trim()
-        if (!name.hasVisibleName() || portion.amount == 0 || lostGroups.isNotEmpty()) return this
+        if (!name.hasVisibleName() || portion.amount == 0 || !target.supports(portion.combination)) return this
         val named = portion.combination.copy(name = name)
         val saved = if (target.presets.any { it.name == name })
             target.presets.map { if (it.name == name) named else it } else target.presets + named

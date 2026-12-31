@@ -52,21 +52,54 @@ internal enum class PickerAxis(override val id: String, val label: String, varar
     }
 }
 
-/** 菜品库只认启用的定义。已选或刚取消的菜保留原编号，缺包时也可继续编辑。 */
+/** 还没有菜单标签快照时，以内置分栏和已启用包构成目录。已有快照时不重新补回已删的标签。 */
+internal fun PackLabels.pickerFacets(categories: List<MenuCategory>): List<DishFacet> {
+    val axes = PickerAxis.entries.associateBy { it.id }
+    val names = axes.mapValues { it.value.label } + facets.associate { it.id to it.name }
+    return names.map { (id, name) ->
+        val axis = axes[id]
+        val tags = if (axis == PickerAxis.GROUP) axis.options(categories) else buildMap {
+            // 旧菜单以固定中文值保存标签。包可以增加选项，不能替已有个人菜改名。
+            putAll(axis?.legacy.orEmpty())
+            for (tag in options[id].orEmpty()) putIfAbsent(tag.id, tag.name)
+        }
+        DishFacet(id, name, tags)
+    }
+}
+
+/** 只有本次新生成的库候选可按包的别名和餐品 ID 搜索，不能凭外观或是否勾选推断。 */
+private class PickerStock(private val rows: List<MenuDish>, val freshIds: Set<String>) : AbstractList<MenuDish>() {
+    override val size get() = rows.size
+    override fun get(index: Int) = rows[index]
+}
+
+internal val List<MenuDish>.freshPickerIds get() = (this as? PickerStock)?.freshIds.orEmpty()
+
+/** 每个单品只占一行。只有同名同外观的行能占用库的快捷位置，改名、借外观的菜仍可并存。 */
 internal fun MealMenu.stock(loose: List<MenuDish> = emptyList(), library: PackLibrary): List<MenuDish> {
     val remaining = (loose + dishes).associateByTo(linkedMapOf()) { it.id }
-    val byFood = remaining.values.filter { it.foodId != null }.associateBy { it.foodId }
+    val slots = remaining.values.filter { it.name == library.foods[it.foodId]?.name }.associateBy { it.foodId }
     val used = remaining.keys.toMutableSet()
+    val fresh = mutableSetOf<String>()
+    val catalog = if (!explicitFacets && facets.isEmpty()) copy(facets = library.labels.pickerFacets(categories)) else this
+    val categoryNames = categories.mapTo(mutableSetOf()) { it.name }
     val candidates = library.foods.values.map { food ->
-        val original = byFood[food.id]
+        val original = slots[food.id]
         if (original != null) return@map remaining.remove(original.id)!!
         var local = LegacyFoods.defaultLocalId(food.id)
         while (!used.add(local)) local = "p:" + local
-        val groups = categories.filter { it.id != UNGROUPED && it.name in food.categories }
-        library.labels.suggest(MenuDish(local, food.name, groups = groups.mapTo(linkedSetOf()) { it.id },
-            foodId = food.id, packName = food.name, packCategories = food.recommended))
+        fresh.add(local)
+        val preset = library.presetValues(food.id)
+        val dish = MenuDish(local, food.name, foodId = food.id, packName = food.name, packCategories = food.recommended,
+            adoption = DishAdoption(food.id, preset))
+        // 先检查整组建议，再预览已有类别：不能因为缺一类就替用户做单选，也不能在浏览时新建类别。
+        val group = PickerAxis.GROUP.id
+        val preview = if (catalog.presetBlock(group, food.recommended) == null)
+            preset + (group to food.recommended.filterTo(linkedSetOf()) { catalog.presetCategory(it) in categoryNames })
+        else preset - group
+        catalog.applyPresetFields(dish, preview, preview.keys).second
     }
-    return remaining.values.reversed() + candidates
+    return PickerStock(remaining.values.reversed() + candidates, fresh)
 }
 
 /** 左栏计数只套用其他轴，切到同轴另一个标签不会被前一次的选择锁死。 */

@@ -54,7 +54,7 @@ class MenuV2Test {
            "tags":[{"id":"lake:tag/local","name":"本帮","facet":"lake:facet/city","facetName":"菜系"}]""")
 
     @Test fun missingSourcesAndTagsSurviveRestartLooseRowsAndPersonalEdits() {
-        val menu = MenuArchive.read(zip(withHints), emptyList()).menu
+        val menu = MenuArchive.read(zip(withHints), emptyList()).menu.uniqueDishNames()
         val lobby = FamilyLobby().save(menu)
         val draft = lobby.begin().toggleDish(menu.dishes.first())
         val next = MenuCodec.decode(MenuCodec.encode(lobby.edit(draft))).begin()
@@ -95,7 +95,7 @@ class MenuV2Test {
         val dish = MenuDish("rice", "家里的饭", foodId = rice, packCategories = emptySet(),
             groups = setOf("主食"), flavors = setOf("清淡")).rememberSource(PackLibrary(listOf(first)))
         val old = MenuDish("soup", "卤饭", foodId = "lake:food/soup")
-        val hand = MenuDish("hand", "家里的饭")
+        val hand = MenuDish("hand", "家里的菜")
         val menu = MealMenu("mine", Meal.DINNER, "家常", categoriesFor(Meal.DINNER), listOf(dish, old, hand))
         val saved = FamilyLobby().save(menu)
         val draft = saved.begin().toggleDish(old).copy(writing = "写到一半")
@@ -112,7 +112,9 @@ class MenuV2Test {
             assertEquals(listOf("@lake/next"), missing.map { it.pack?.id })
             assertEquals(2, missing.single().dishes.size)
             val row = copy.dishes.first()
-            assertEquals(dish.copy(id = row.id, reference = row.reference), row)
+            assertEquals(selected.dishes.first().copy(id = row.id), row)
+            assertEquals(dish.name, row.name)
+            assertEquals(rice, row.adoption?.source)
             assertEquals("本帮", row.reference!!.tags.single().name)
             assertEquals("@lake/next", row.reference!!.appearance.getValue("preview.webp").id)
         }
@@ -219,7 +221,7 @@ class MenuV2Test {
         assertTrue(exported.dishes.first().reference!!.appearance.isEmpty())
     }
 
-    @Test fun previewChecksLetteringAgainstTheNameAfterImportWithoutChangingTheSentMenu() {
+    @Test fun previewDoesNotApplyANewPresetNameOrItsLetteringBeforeConfirmation() {
         val egg = "assets/shiyun/food/egg/"
         val definition = egg + "food.json"
         val sender = PackLibrary(listOf(pack("first", definition, name = "茶叶蛋")))
@@ -234,12 +236,12 @@ class MenuV2Test {
         val before = MenuCodec.menu(MenuCodec.menu(sent))
         val notice = sent.availability(receiver)
         assertEquals(0, notice.missingCount)
-        assertEquals(1, notice.differentCount)
+        assertTrue(notice.ready)
         assertTrue(sent.availability(plain).ready)
         assertEquals(before, sent)
         val followed = sent.followPacks(receiver).dishes.single()
-        assertEquals("五香蛋", followed.name)
-        assertEquals(setOf("lettering.png"), followed.reference!!.appearance.keys)
+        assertEquals("茶叶蛋", followed.name)
+        assertTrue(followed.reference!!.appearance.isEmpty())
 
         val personal = receive(picked.copy(name = "妈妈的卤蛋", packName = null))
         assertTrue(personal.availability(receiver).ready)

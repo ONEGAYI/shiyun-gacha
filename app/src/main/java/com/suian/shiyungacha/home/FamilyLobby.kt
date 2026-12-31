@@ -30,20 +30,26 @@ internal data class PortionEdit(
     val allowRepeat: Boolean = false,
     val name: String = "", // 正在输入的新名称，和当前选中的常用搭配分开
     val preset: String? = null,
+    val whole: TagRule = TagRule(),
+    val parts: Map<String, TagRule> = emptyMap(),
+    val sameFacet: String? = null,
 ) {
-    val combination get() = if (single) Combination() else Combination(preset.orEmpty(), counts.filterValues { it > 0 })
+    val combination get(): Combination {
+        val portions = if (single) emptyMap() else counts.filterValues { it > 0 }
+        return Combination(preset.orEmpty(), portions, whole, parts.filterKeys { it in portions }, sameFacet)
+    }
     val amount get() = if (single) 1 else counts.values.sum()
     fun adjust(id: String, value: Int): PortionEdit = copy(single = false, allowRepeat = false, preset = null,
-        counts = if (value > 0) counts + (id to value) else counts - id)
+        counts = if (value > 0) counts + (id to value) else counts - id,
+        parts = if (value > 0) parts else parts - id)
 
     companion object {
         fun from(plan: Combination, allow: Boolean = false) =
-            PortionEdit(plan.counts.isEmpty(), plan.counts, allow, preset = plan.name.takeIf { it.isNotBlank() })
+            PortionEdit(plan.counts.isEmpty(), plan.counts, allow, preset = plan.name.takeIf { it.isNotBlank() },
+                whole = plan.whole, parts = plan.parts, sameFacet = plan.sameFacet)
     }
 }
 
-private fun MealMenu.supports(plan: Combination) =
-    plan.counts.keys.all { id -> categories.any { it.id == id } }
 
 /** 旧版首页可能把已在草稿移除的搭配名或分类引用同步回来。仅修草稿，不改已保存的菜单。 */
 internal fun EditBasket.restorePresets(): EditBasket {
@@ -66,6 +72,8 @@ internal data class FamilyLobby(
     val archive: Set<String> = emptySet(),
     val quality: Quality = Quality.AUTO,
     val rules: TableRules = TableRules(),
+    val tagLibrary: List<DishFacet> = emptyList(),
+    val seenDefinitions: Set<String> = emptySet(),
 ) {
     val scenes get() = Meal.entries
     val here get() = menus.filter { it.meal == meal && it.id !in archive }
@@ -125,7 +133,12 @@ internal data class FamilyLobby(
         var name = base
         var index = 2
         while (menus.any { it.meal == meal && it.name == name }) name = base + index++
-        return EditBasket(MealMenu(UUID.randomUUID().toString(), meal, name, categoriesFor(meal)), Combination())
+        val catalog = tagLibrary.find { it.id == PickerAxis.GROUP.id }
+        val initial = categoriesFor(meal).filter { category ->
+            category.id !in seenDefinitions || category.id in catalog?.tags.orEmpty()
+        }
+        val created = MealMenu(UUID.randomUUID().toString(), meal, name, initial)
+        return EditBasket(bindLibrary(created), Combination())
     }
 
     fun edit(value: EditBasket) = copy(drafts = (drafts - value.menu.id) + (value.menu.id to value))
@@ -155,9 +168,9 @@ internal data class FamilyLobby(
             val rows = old.pools.mapIndexed { i, pool ->
                 val dishes = pool.dishes.mapIndexed { j, name ->
                     val key = models[name]?.key
-                    MenuDish(key ?: "old-$i-$j", name, key, setOf("未分类"))
+                    MenuDish(key?.takeIf { pool.dishes.indexOf(name) == j } ?: "old-$i-$j", name, key, setOf("未分类"))
                 }
-                MealMenu("legacy-$i", pool.meal, pool.name, categoriesFor(pool.meal), dishes)
+                MealMenu("legacy-$i", pool.meal, pool.name, categoriesFor(pool.meal), dishes).uniqueDishNames()
             }
             val reserved = old.pools.indices.filter { i ->
                 val pool = old.pools[i]

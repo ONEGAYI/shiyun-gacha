@@ -129,7 +129,9 @@ class MenuSharingTest {
         val restart = MenuCodec.decode(MenuCodec.encode(saved!!.lobby))
         val menu = restart.active!!
         assertNotEquals(source.id, menu.id)
-        assertEquals(source, restart.choose(source.id).active)
+        // 旧版两道同名菜只在菜单中消歧；之前已开出的桌仍使用原来的名字。
+        val normalized = source.copy(dishes = listOf(source.dishes.first(), source.dishes.last().copy(name = "小碗饭（2）")))
+        assertEquals(normalized, restart.choose(source.id).active)
         val local = menu.dishes.last().photo!!
         assertArrayEquals(picture, DishPhoto.resolve(folder, local)!!.readBytes())
         val none = store("receiver").open()
@@ -146,6 +148,8 @@ class MenuSharingTest {
         assertNull(none.preview(food))
         assertNull(DishCard.face(side)!!.foodId)
         assertEquals(local, DishCard.photo(side))
+        assertEquals("小碗饭（2）", DishCard.title(side))
+        assertEquals(listOf("小碗饭", "小碗饭"), old.map(DishCard::title))
         val offline = DiningTable.resume(ledger(), menu, restart.rules, Quality.AUTO, library = none)!!
         assertEquals(wall, offline.state.wall)
         val receiver = store("receiver")

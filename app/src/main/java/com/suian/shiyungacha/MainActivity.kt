@@ -78,16 +78,16 @@ private fun Report(close: () -> Unit) {
     }
     val clock = remember { DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault()) }
     val report = body
-    Sheet("实测记录", close, {
+    Sheet("演出性能记录", close, {
         if (report != null && report.contains("#")) {
             LacquerButton("复制记录", true) {
                 context.getSystemService(ClipboardManager::class.java)
-                    ?.setPrimaryClip(ClipData.newPlainText("食运降临 · 早餐演出", report))
+                    ?.setPrimaryClip(ClipData.newPlainText("食运降临 · 演出性能记录", report))
                 if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "记录已复制", Toast.LENGTH_SHORT).show()
             }
         } else LacquerButton("知道了", true, close)
     }) {
-        Text("本机最近 10 轮 · 最新在前", fontSize = 16.sp, color = Ochre)
+        Text("本机最近 10 次演出 · 最新在前", fontSize = 16.sp, color = Ochre)
         Spacer(Modifier.height(9.dp))
         SelectionContainer {
             Column {

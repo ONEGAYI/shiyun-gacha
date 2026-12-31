@@ -3,29 +3,45 @@ package com.suian.shiyungacha
 /** 分类建议按名称集合比较；「未分类」由实际归类为空表达。 */
 internal val PackFood.recommended get() = categories.toSet() - UNGROUPED
 
-internal fun MenuDish.followPacks(library: PackLibrary): MenuDish {
-    val food = library.foods[foodId] ?: return this
-    // 有旧模型键时按当年的名字认原名，不能让恰好同名的新包接管已有的个人名。
-    val follow = when {
-        packCategories != null -> packName == name
-        model != null -> LegacyFoods.menuZipV1.any { it.key == model && it.title == name }
-        else -> name == food.name
+/** 快速勾选、逐项套用和后续更新共用同一份已解析的建议，包含独立标签包的关联。 */
+internal fun PackLibrary.presetValues(foodId: String): Map<String, Set<String>> {
+    val food = foods[foodId] ?: return emptyMap()
+    val tags = labels.tagsFor(foodId).groupBy({ it.facet }, { it.id })
+    return buildMap {
+        put("name", setOf(food.name))
+        for (axis in PickerAxis.entries) {
+            put(axis.id, if (axis == PickerAxis.GROUP) food.recommended else emptySet())
+        }
+        for ((facet, ids) in tags) put(facet, ids.toSet())
     }
-    return copy(name = if (follow) food.name else name, packName = food.name.takeIf { follow },
-        packCategories = categoryBaseline ?: food.recommended).rememberSource(library)
 }
 
-internal fun MealMenu.followPacks(library: PackLibrary): MealMenu {
-    val names = categories.associate { it.id to it.name }
-    return copy(dishes = dishes.map { dish ->
-        val next = dish.followPacks(library)
-        val after = library.foods[dish.foodId]?.recommended
-        // 已经按新建议归好类时，记下这次基准；日后手动改类不应唤醒过时的提醒。
-        if (after != null && next.packCategories != after && change(next, after, names) == null)
-            next.copy(packCategories = after)
-        else next
-    })
+/** 仅旧数据需要从原有库名和分类建议建立基准。显式只借外观的菜永远不靠 foodId 推断来源。 */
+private fun MenuDish.adoptLegacy(library: PackLibrary): MenuDish {
+    if (adoption != null) return this
+    val source = foodId ?: return this
+    val food = library.foods[source] ?: return this
+    val title = when {
+        packCategories != null -> packName
+        model != null -> LegacyFoods.menuZipV1.find { it.key == model }?.title
+        else -> food.name
+    }
+    val baseline = library.presetValues(source).toMutableMap()
+    if (title != null) baseline["name"] = setOf(title)
+    val categories = categoryBaseline ?: food.recommended
+    baseline[PickerAxis.GROUP.id] = categories
+    val personal = if (name == title) emptySet() else setOf("name")
+    return copy(packName = title?.takeIf { it == name }, packCategories = categories,
+        adoption = DishAdoption(source, baseline, personal))
 }
+
+/** 题字和签面按实际菜名、外观刷新；新库名只在确认更新时写入。 */
+internal fun MenuDish.followPacks(library: PackLibrary) = adoptLegacy(library).rememberSource(library)
+
+internal fun MealMenu.followPacks(library: PackLibrary) = copy(dishes = dishes.map {
+    val dish = it.followPacks(library)
+    comparePreset(dish, library)?.rememberMatches() ?: dish
+})
 
 /** 只更新目录描述和比较基准，不经过保存菜单的导航、清草稿或定餐逻辑。 */
 internal fun FamilyLobby.followPacks(library: PackLibrary) = copy(
@@ -33,51 +49,18 @@ internal fun FamilyLobby.followPacks(library: PackLibrary) = copy(
     drafts = drafts.mapValues { (_, it) -> it.followPacks(library) },
 )
 
-internal data class CategoryChange(
-    val menu: MealMenu, val dish: MenuDish,
-    val before: Set<String>, val after: Set<String>,
-    val current: Set<String>, val proposed: Set<String>,
-    val plans: List<Combination>,
-)
-
-private fun MealMenu.change(dish: MenuDish, after: Set<String>, names: Map<String, String>): CategoryChange? {
-    val before = dish.categoryBaseline ?: return null
-    if (before == after) return null
-    // 只增减建议发生变化的成员关系，保留自行加入的类别和改过名的类别。
-    val current = dish.groups.mapNotNullTo(linkedSetOf()) { names[it] }.ifEmpty { setOf(UNGROUPED) }
-    val proposed = (current - UNGROUPED - (before - after) + (after - before)).ifEmpty { setOf(UNGROUPED) }
-    if (proposed == current) return null
-    val changed = (current - proposed) + (proposed - current)
-    val plans = presets.filter { plan -> plan.counts.keys.any { names[it] in changed } }
-    return CategoryChange(this, dish, before, after, current, proposed, plans)
-}
-
-/** 直接对照当前赢家和菜单中上次处理过的建议。冷启动、回退和调序无需重放历史事件。 */
-internal fun FamilyLobby.categoryChanges(library: PackLibrary): List<CategoryChange> = buildList {
-    for (menu in menus) {
-        if (menu.id in archive) continue
-        val names = menu.categories.associate { it.id to it.name }
-        for (dish in menu.dishes) {
-            val after = library.foods[dish.foodId]?.recommended ?: continue
-            menu.change(dish, after, names)?.let { add(it) }
+/** 外观变动看生效文件；独立标签包可能只改了关联，必须另按采用的预设比较。 */
+internal fun PackComparison.affectedMenus(base: PackLibrary, book: FamilyLobby): List<MealMenu> {
+    val artwork = effective.filterNot { it.endsWith("/food.json") }.mapNotNullTo(hashSetOf(), ::foodIdAt)
+    val presets = mutableMapOf<String, Boolean>()
+    return book.menus.filter { menu ->
+        menu.id !in book.archive && menu.dishes.any { dish ->
+            val id = dish.foodId
+            val source = dish.adoption?.source
+            id in artwork || id != null && base.defines(id) != next.defines(id) ||
+                source != null && presets.getOrPut(source) { base.presetValues(source) != next.presetValues(source) }
         }
     }
-}
-
-/** 每次只确认一项；不删分类、不改搭配，也不把编辑中的草稿覆盖到菜单上。 */
-internal fun FamilyLobby.resolveCategory(change: CategoryChange, sync: Boolean): FamilyLobby {
-    val original = menus.find { it == change.menu } ?: return this
-    var menu = original
-    val dish = change.dish.copy(packCategories = change.after)
-    val updated = if (!sync) dish else {
-        val wanted = change.proposed - UNGROUPED
-        for (name in wanted) {
-            if (menu.categories.none { it.name == name }) menu = menu.category(null, name) ?: return this
-        }
-        dish.copy(groups = menu.categories.filter { it.name in wanted }.mapTo(linkedSetOf()) { it.id })
-    }
-    val saved = menu.copy(dishes = menu.dishes.map { if (it.id == dish.id) updated else it })
-    return copy(menus = menus.map { if (it.id == saved.id) saved else it })
 }
 
 /** 个人名和待选餐以开出时的菜名为准。纯题字包沿用当前库名，不借用下层旧定义的题字。 */

@@ -88,28 +88,33 @@ class BaseRecoveryTest {
 
     private fun repick(before: MealMenu, library: PackLibrary): MealMenu {
         val lobby = FamilyLobby().save(before)
-        val cleared = lobby.save(lobby.begin().toggleDish(before.dishes.single()).menu)
+        val cleared = lobby.save(lobby.begin().pickDish(before.dishes.single(), library)!!.menu)
         val basket = MenuCodec.decode(MenuCodec.encode(cleared)).begin()
         assertTrue(basket.menu.dishes.isEmpty())
         val row = basket.menu.stock(emptyList(), library = library).single()
-        return cleared.save(basket.toggleDish(row).menu).active!!
+        return cleared.save(basket.pickDish(row, library)!!.menu).active!!
     }
 
-    @Test fun oldAndV2SingleOptionCannotSwapWithItselfAfterSavingEmptyAndPickingAgain() {
+    @Test fun afterSavingEmptyAndPickingAgainTheNewLocalRowCanReplaceTheOldOne() {
         val library = PackStore(folder, bundled = ::soyPack).open()
         val ledger = MealLedger(File(temp.root, "pending"))
         for (imported in listOf(false, true)) {
             val saved = sourceMenu(imported, library)
-            val fresh = DiningTable.serve(ledger, saved, Combination(), rules, Quality.AUTO, library = library)!!
             val revised = repick(saved, library)
+            val replacement = revised.dishes.single()
+            assertNotEquals(saved.dishes.single().id, replacement.id)
+            assertEquals(soy, replacement.foodId)
             for (rule in RepeatRule.entries) {
+                val fresh = DiningTable.serve(ledger, saved, Combination(), rules, Quality.AUTO, library = library)!!
                 val now = DiningTable.resume(ledger, revised, rules.copy(repeat = rule), Quality.AUTO, library)!!
-                assertFalse("v2=$imported $rule", now.state.canSwap(0))
-                assertFalse(now.swap(0, true))
                 assertEquals(fresh.state.wall, now.state.wall)
+                assertTrue("导入=$imported $rule", now.state.canSwap(0))
+                assertTrue(now.swap(0))
+                assertEquals(replacement.id, DishCard.id(now.state.wall.single()))
+                assertFalse(now.state.canSwap(0))
+                assertFalse(now.swap(0, true))
             }
-            assertEquals("soy_milk", revised.dishes.single().id)
-            val other = MenuDish("home", "豆浆", photo = "mine.jpg")
+            val other = MenuDish("home", "自制豆浆", photo = "mine.jpg")
             val both = revised.copy(dishes = revised.dishes + other)
             val now = DiningTable.resume(ledger, both, rules, Quality.AUTO, library)!!
             assertTrue(now.swap(0))
@@ -117,31 +122,32 @@ class BaseRecoveryTest {
         }
     }
 
-    @Test fun aRepickedDishOnAnotherSeatStillBlocksDuplicatesAndOnlyItsMenuCarriesRecentWeight() {
+    @Test fun newRowsDoNotInheritADifferentRowsSeatOrHistoryByNameOrByArt() {
         val library = PackStore(folder, bundled = ::soyPack).open()
         val source = sourceMenu(true, library)
         val old = source.dishes.single()
         val revised = repick(source, library)
         val soyNow = revised.dishes.single()
         val tea = MenuDish("tea", "红茶")
-        val sameName = MenuDish("pen", "豆浆")
-        val menu = revised.copy(dishes = listOf(soyNow, tea, sameName))
+        val other = MenuDish("pen", "自制豆浆")
+        val menu = revised.copy(dishes = listOf(soyNow, tea, other))
         val order = TableOrder(menu.id, menu.name, menu.meal, "", listOf(
             OrderSeat(null, "饮品", tea.id, tea.name),
             OrderSeat(null, "饮品", old.id, old.name, foodId = soy)))
         val recipe = Recipe(menu, Combination(), rules)
-        assertEquals(listOf(sameName.id), recipe.alternatives(order, 0, false))
+        assertEquals(listOf(soyNow.id, other.id), recipe.alternatives(order, 0, false))
         val file = File(temp.root, "recent")
         val ledger = MealLedger(file)
         assertTrue(ledger.replace(null, order))
         val stamp = ledger.confirm(order)!!
         val reopened = MealLedger(file)
-        assertEquals(setOf(soyNow.id, tea.id), reopened.recent(menu, rules))
+        assertEquals(setOf(tea.id), reopened.recent(menu, rules))
         assertTrue(reopened.recent(menu.copy(id = "other"), rules).isEmpty())
-        assertEquals(setOf(tea.id), reopened.recent(menu.copy(dishes = listOf(sameName.copy(id = old.id), tea)), rules))
+        val changedArt = menu.copy(dishes = listOf(other.copy(id = old.id), tea))
+        assertEquals(setOf(old.id, tea.id), reopened.recent(changedArt, rules))
         val lines = reopened.record(stamp)!!.original
         assertTrue(reopened.correct(stamp, listOf(lines[0], lines[1].copy(name = "改成豆花"))))
-        assertEquals(setOf(tea.id), reopened.recent(menu, rules))
+        assertEquals(setOf(tea.id), reopened.recent(changedArt, rules))
     }
 
     @Test fun restoringTheBundledFileUsesTheSameExplicitPreviewAfterRemovalOrUpdate() = runBlocking {

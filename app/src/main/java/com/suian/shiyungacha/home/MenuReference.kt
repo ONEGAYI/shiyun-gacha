@@ -49,11 +49,15 @@ internal data class MenuPackHint(
     }
 }
 
-/** 只描述这一道菜。标签是分享当时的快照，不会向本机注册分栏、标签或餐品。 */
+/** 预设来源和外观不同时才另记一份；换外观后不能沿用上一张签面的资源路径。 */
+internal data class MenuPresetHint(val foodId: String, val source: MenuPackHint?)
+
+/** 只描述这一道菜。这里的标签是资源包快照，不代替菜单里实际选中的标签。 */
 internal data class MenuReference(
     val source: MenuPackHint? = null,
     val appearance: Map<String, MenuPackHint> = emptyMap(),
     val tags: List<PackTagSnapshot> = emptyList(),
+    val preset: MenuPresetHint? = null,
 ) {
     fun json() = JSONObject().apply {
         put("source", source?.json())
@@ -62,6 +66,7 @@ internal data class MenuReference(
             JSONObject().put("id", tag.id).put("name", tag.name)
                 .put("facet", tag.facet).put("facetName", tag.facetName)
         }))
+        preset?.let { put("preset", JSONObject().put("foodId", it.foodId).put("source", it.source?.json())) }
     }
 
     companion object {
@@ -85,7 +90,12 @@ internal data class MenuReference(
                 PackTagSnapshot(id, PackSchema.label(tag.get("name"), "name"),
                     facet, PackSchema.label(tag.get("facetName"), "facetName"))
             }
-            return MenuReference(source, appearance, tags)
+            val preset = o.optJSONObject("preset")?.let {
+                val id = it.getString("foodId")
+                require(PackSchema.food.matches(id))
+                MenuPresetHint(id, it.optJSONObject("source")?.let(MenuPackHint::read))
+            }
+            return MenuReference(source, appearance, tags, preset)
         }
     }
 }
@@ -108,36 +118,63 @@ internal fun PackLibrary.currentReference(id: String, title: String): MenuRefere
     return MenuReference(source(id)?.manifest?.hint(), appearance, labels.tagsFor(id))
 }
 
-/** 选中、应用资源与导出时都按当前生效的组合取一次。缺定义时沿用菜单的最后一份。 */
+/** 只带走仍在用的预设来源，供换外观时调用（含原来与外观共用来源的情况）。 */
+internal fun MenuDish.presetReference(): MenuReference? {
+    val id = adoption?.source ?: return null
+    val hint = reference?.preset?.takeIf { it.foodId == id }
+        ?: MenuPresetHint(id, reference?.source.takeIf { id == foodId })
+    return MenuReference(preset = hint)
+}
+
+/** 选中、应用资源与导出时分别刷新外观和预设。缺定义时各自沿用最后一份。 */
 internal fun MenuDish.rememberSource(library: PackLibrary): MenuDish {
-    val id = foodId ?: return this
-    if (!library.defines(id)) return this
-    return copy(reference = library.currentReference(id, name))
+    val sourceId = adoption?.source
+    val previous = reference?.preset?.takeIf { it.foodId == sourceId }
+    val look = when {
+        foodId == null -> null
+        library.defines(foodId) -> library.currentReference(foodId, name)
+        previous != null && foodId == sourceId && reference.source == null ->
+            reference.copy(source = previous.source)
+        else -> reference
+    }
+    val preset = sourceId?.takeUnless { it == foodId }?.let {
+        MenuPresetHint(it, library.source(it)?.manifest?.hint() ?: previous?.source)
+    }
+    val next = if (preset != null) (look ?: MenuReference()).copy(preset = preset) else look?.copy(preset = null)
+    return if (next == reference) this else copy(reference = next)
 }
 
 internal data class MissingFoods(val pack: MenuPackHint?, val dishes: List<MenuDish>)
 
 internal data class MenuAvailability(
     val missing: List<MissingFoods>, val differentCount: Int, val art: List<MenuPackHint>,
+    val missingPresets: List<MissingFoods> = emptyList(),
 ) {
     val missingCount = missing.sumOf { it.dishes.size }
-    val ready get() = missingCount == 0 && differentCount == 0
+    val missingPresetCount = missingPresets.sumOf { it.dishes.size }
+    val ready get() = missingCount == 0 && missingPresetCount == 0 && differentCount == 0
 }
+
+private fun List<MenuDish>.byPack(hint: (MenuDish) -> MenuPackHint?) =
+    groupBy { hint(it)?.id }.values.map { MissingFoods(hint(it.first()), it) }
 
 /** 预览只查启用快照。不要求推荐来源存在；同 ID 由其他包提供也能直接用。 */
 internal fun MealMenu.availability(library: PackLibrary): MenuAvailability {
     val absent = mutableListOf<MenuDish>()
+    val presets = mutableListOf<MenuDish>()
     val art = linkedMapOf<String, MenuPackHint>()
     var different = 0
     for (dish in dishes) {
+        val preset = dish.adoption?.source
+        if (preset != null && preset != dish.foodId && !library.defines(preset)) presets.add(dish)
         val id = dish.foodId ?: continue
         if (!library.defines(id)) {
             absent.add(dish)
             continue
         }
         val expected = dish.reference?.appearance ?: continue
-        // 题字取决于导入后实际用的菜名。只让临时副本跟随本机资源，保留发来的快照。
-        val actual = checkNotNull(dish.followPacks(library).reference).appearance
+        // 预设更新需要本人确认，预览以发来的实际菜名核对题字。
+        val actual = library.currentReference(id, dish.name).appearance
         val changed = expected.filter { (key, hint) ->
             val from = actual[key]
             from == null || from.id != hint.id || from.version != hint.version ||
@@ -146,8 +183,6 @@ internal fun MealMenu.availability(library: PackLibrary): MenuAvailability {
         if (changed.isNotEmpty() || actual.keys != expected.keys) different++
         for (hint in changed.values) art.putIfAbsent(hint.id, hint)
     }
-    val missing = absent.groupBy { it.reference?.source?.id }.values.map {
-        MissingFoods(it.first().reference?.source, it)
-    }
-    return MenuAvailability(missing, different, art.values.toList())
+    return MenuAvailability(absent.byPack { it.reference?.source }, different, art.values.toList(),
+        presets.byPack { it.reference?.preset?.source })
 }

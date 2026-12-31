@@ -42,6 +42,8 @@ internal object MenuArchive {
         if (!valid) throw MenuFileError(message)
     }
 
+    private val MenuDish.needsReference get() = foodId != null || adoption?.source != null
+
     private class Budget {
         private var total = 0L
 
@@ -54,7 +56,46 @@ internal object MenuArchive {
         }
     }
 
-    private fun validate(menu: MealMenu, legacy: Boolean) {
+    private fun validateLabels(menu: MealMenu, name: (String, Int) -> Unit) {
+        ensure(menu.facets.size <= 128, "每套菜单最多可传 128 个标签组")
+        val groups = mutableSetOf<String>()
+        for (group in menu.facets) {
+            name(group.id, 128)
+            name(group.name, 1024)
+            ensure(group.id != "name" && groups.add(group.id), "菜单里的标签组编号无效或重复")
+        }
+        // 固定分栏和菜单类别也是标签，不能让外来的组抢占它们的 ID。
+        val owners = mutableMapOf<String, DishFacet>()
+        for (group in menu.tagFacets()) for ((id, label) in group.tags) {
+            name(id, 128)
+            name(label, 1024)
+            ensure(owners.put(id, group) == null, "菜单里的标签编号重复")
+        }
+        // 即使用户已删掉某个内置值，旧菜的中文分栏仍会按固定 ID 解读。
+        for (axis in PickerAxis.entries) for (id in axis.legacy.keys) {
+            val owner = owners[id] ?: continue
+            ensure(owner.id == axis.id, "内置标签与所属分栏不符")
+        }
+        ensure(menu.singleChoiceConflict() == null, "单选标签组只能选一个标签")
+        for (dish in menu.dishes) {
+            ensure(dish.tagIds.none { owners[it]?.id == PickerAxis.GROUP.id }, "不能用额外标签代替分类")
+            ensure(owners.keys.containsAll(menu.tagsOf(dish)), "菜品用到了不存在的标签")
+            val adoption = dish.adoption ?: continue
+            ensure(adoption.source != null || adoption.baseline.isEmpty(), "预设来源缺失")
+            adoption.source?.let { ensure(PackSchema.food.matches(it), "菜单中的预设来源无效") }
+            // 历史基准可能来自已停用的包或已删的组；不要求这些旧值还在现有菜单中。
+            adoption.personal.forEach { name(it, 128) }
+            for ((field, values) in adoption.baseline) {
+                name(field, 128)
+                ensure(field != "name" || values.size == 1, "预设中的菜名无效")
+                val limit = if (field == "name" || field == PickerAxis.GROUP.id) 1024 else 128
+                values.forEach { name(it, limit) }
+            }
+        }
+        ensure(menu.forSharing() == menu, "菜单中有未使用或不一致的标签定义")
+    }
+
+    private fun validate(menu: MealMenu, version: Int) {
         val utf8 = Charsets.UTF_8.newEncoder()
         fun name(value: String, limit: Int = 1024) {
             ensure(value.length <= limit, "菜单里有过长的名称")
@@ -64,6 +105,7 @@ internal object MenuArchive {
         }
         name(menu.id, 128)
         name(menu.name, MENU_FILE_NAME_LIMIT)
+        ensure(version == 3 || !menu.hasSharedFields, "旧版菜单不支持标签组、条件搭配或独立预设")
         ensure(menu.categories.size <= MAX_CATEGORIES && menu.presets.size <= 128 && menu.dishes.size <= MAX_DISHES,
             "每套菜单最多可传 512 道菜、128 个分类和 128 套搭配")
         val categories = mutableSetOf<String>()
@@ -74,6 +116,7 @@ internal object MenuArchive {
             ensure(categories.add(category.id) && labels.add(category.name), "菜单里有重复的分类")
             ensure((category.id == UNGROUPED) == (category.name == UNGROUPED), "未分类的设置有误")
         }
+        if (version == 3) validateLabels(menu, ::name)
         val ids = mutableSetOf<String>()
         val selected = mutableSetOf<String>()
         for (dish in menu.dishes) {
@@ -85,11 +128,12 @@ internal object MenuArchive {
                 ensure(tags.size <= 16, "单道菜的标签过多")
                 tags.forEach { name(it, 128) }
             }
-            if (!legacy) {
+            if (version != 1) {
                 val id = dish.foodId
                 if (id != null) {
-                    ensure(PackSchema.food.matches(id) && selected.add(id), "菜单里的餐品 ID 无效或重复")
-                    ensure(dish.photo == null, "照片签面只能用于手写菜")
+                    ensure(PackSchema.food.matches(id) && (version == 3 || selected.add(id)),
+                        "菜单里的餐品 ID 无效或重复")
+                    ensure(dish.photo == null, "一道菜只能选一种签面")
                 }
                 if (dish.model != null) ensure(id != null && id == LegacyFoods.foodId(dish.model),
                     "菜单里的旧模型键与餐品 ID 不符")
@@ -106,7 +150,9 @@ internal object MenuArchive {
         for (plan in menu.presets) {
             name(plan.name)
             ensure(plans.add(plan.name), "菜单里有重名的搭配")
-            ensure(categories.containsAll(plan.counts.keys), "搭配用到了不存在的分类")
+            plan.counts.keys.forEach { name(it, 128) }
+            if (version == 3) ensure(menu.supports(plan), "搭配引用的分类或标签不可用")
+            else ensure(categories.containsAll(plan.counts.keys), "搭配用到了不存在的分类")
             ensure(plan.counts.values.all { it > 0 }, "搭配里的分类份数应大于零")
             ensure(plan.counts.values.sumOf { it.toLong() } <= MAX_PORTIONS,
                 "每套搭配最多可传 512 份")
@@ -114,31 +160,55 @@ internal object MenuArchive {
         ensure(menu.selected == null || menu.selected in plans, "找不到菜单的默认搭配")
     }
 
-    // 旧入口仍只生产 v1，不能悄悄舍弃第三方引用；手机传入生效的资源快照，固定生产 v2。
+    // 旧入口仍只生产 v1，不能悄悄舍弃第三方引用；手机按实际用到的能力选择格式。
     fun write(output: OutputStream, menu: MealMenu, catalog: List<Food>, photo: (String) -> ByteArray) =
         writeArchive(output, menu, null, photo)
 
     fun write(output: OutputStream, menu: MealMenu, library: PackLibrary, photo: (String) -> ByteArray) =
-        writeArchive(output, menu, library, photo)
+        writeArchive(output, menu.forSharing(), library, photo)
+
+    private fun referenceJson(reference: MenuReference, dish: MenuDish, version: Int) =
+        reference.json().apply {
+            put("foodId", dish.foodId)
+            // 同一餐品可以同时借给几道菜，题字与来源提示仍须逐行核对。
+            if (version == 3) put("item", dish.id)
+        }
+
+    private fun menuJson(menu: MealMenu, version: Int): JSONObject {
+        val data = MenuCodec.menu(menu, legacyZip = version == 1)
+        if (version < 3) {
+            val plans = data.getJSONArray("plans")
+            for (i in 0 until plans.length()) plans.getJSONObject(i).remove("order")
+        }
+        return data
+    }
 
     private fun writeArchive(output: OutputStream, menu: MealMenu, library: PackLibrary?, photo: (String) -> ByteArray) {
         val legacy = library == null
-        validate(menu, legacy)
+        val ids = menu.dishes.mapNotNull { it.foodId }
+        val version = when {
+            legacy -> 1
+            menu.hasSharedFields -> 3
+            ids.toSet().size != ids.size || menu.presets.any { it.counts.size > 1 } -> 3
+            else -> 2
+        }
+        validate(menu, version)
         val names = linkedMapOf<String, String>()
         val references = JSONArray()
         val portable = menu.copy(id = "menu", dishes = menu.dishes.mapIndexed { index, dish ->
-            if (library != null && dish.foodId != null) {
-                val reference = dish.rememberSource(library).reference ?: MenuReference()
-                references.put(reference.json().put("foodId", dish.foodId))
-            }
-            dish.copy(
+            val item = dish.copy(
                 id = if (legacy) dish.model ?: "hand-$index" else "item-${index + 1}",
                 reference = null,
                 photo = dish.photo?.let { names.getOrPut(it) { photoKey(names.size + 1) } },
             )
+            if (library != null && dish.needsReference) {
+                val reference = dish.rememberSource(library).reference ?: MenuReference()
+                references.put(referenceJson(reference, item, version))
+            }
+            item
         })
-        val manifest = JSONObject().put("format", FORMAT).put("version", if (legacy) 1 else 2)
-            .put("menu", MenuCodec.menu(portable, legacyZip = legacy))
+        val manifest = JSONObject().put("format", FORMAT).put("version", version)
+            .put("menu", menuJson(portable, version))
         if (!legacy) manifest.put("references", references)
         ZipOutputStream(output).use { zip ->
             val budget = Budget()
@@ -163,7 +233,8 @@ internal object MenuArchive {
 
     private class Manifest(bytes: ByteArray) {
         private val root = ArchiveJson(bytes, MAX_CATEGORIES, MAX_DISHES).read()
-        val legacy = root.opt("version") == 1
+        private val version = root.opt("version") as? Int
+        val legacy = version == 1
 
         // 拒绝本地解码时会被忽略、去重或强转的字段。不要求键的顺序或转义形式一致。
         private fun same(actual: Any?, expected: Any): Boolean = when (expected) {
@@ -176,18 +247,18 @@ internal object MenuArchive {
 
         fun menu(): MealMenu {
             ensure(root.opt("format") == FORMAT, "请从菜单管理选择食运降临导出的菜单 ZIP")
-            ensure(legacy || root.opt("version") == 2, "菜单文件版本暂不支持，请升级食运降临后再试")
+            if (version == null || version !in 1..3) throw MenuFileError("菜单文件版本暂不支持，请升级食运降临后再试")
             ensure(root.length() == if (legacy) 3 else 4)
             val data = root.getJSONObject("menu")
             val menu = MenuCodec.menu(data)
-            ensure(same(data, MenuCodec.menu(menu, legacyZip = legacy)))
-            validate(menu, legacy)
+            ensure(same(data, menuJson(menu, version)))
+            validate(menu, version)
             if (legacy) return menu
             ensure(menu.id == "menu")
             val rows = data.getJSONArray("dishes")
             val references = root.getJSONArray("references")
             val mismatch = "菜单中的餐品引用和已选菜品不一致"
-            ensure(references.length() == menu.dishes.count { it.foodId != null }, mismatch)
+            ensure(references.length() == menu.dishes.count { it.needsReference }, mismatch)
             var index = 0
             return menu.copy(dishes = menu.dishes.mapIndexed { i, dish ->
                 val row = rows.getJSONObject(i)
@@ -201,16 +272,19 @@ internal object MenuArchive {
                 if (row.has("packName")) {
                     ensure(row.has("packCategories") && PackSchema.label(row.get("packName"), "packName") == dish.name)
                 }
-                if (id == null) return@mapIndexed dish
+                if (!dish.needsReference) return@mapIndexed dish
                 val raw = references.getJSONObject(index++)
                 val reference = MenuReference.read(raw)
-                ensure(same(raw, reference.json().put("foodId", id)), mismatch)
+                ensure(same(raw, referenceJson(reference, dish, version)), mismatch)
+                ensure(reference.preset?.foodId == dish.adoption?.source?.takeUnless { it == id }, mismatch)
+                if (id == null) ensure(reference.source == null && reference.appearance.isEmpty() &&
+                    reference.tags.isEmpty(), mismatch)
                 dish.copy(reference = reference)
             })
         }
     }
 
-    // 两版都只写一个无注释的小型 ZIP。先核对末尾目录记录，避免截断、拼接文件，
+    // 各版都只写一个无注释的小型 ZIP。先核对末尾目录记录，避免截断、拼接文件，
     // 也不让超大目录先于条目数量限制进入 ZipFile。
     private fun directory(file: File): MutableMap<String, ZipEntry> {
         val length = file.length()

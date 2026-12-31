@@ -10,8 +10,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
@@ -33,21 +40,26 @@ internal object Pantry {
     val gilt = Color(0xfffff1ce)
 }
 
-private enum class Drawer { MENUS, CHOSEN, WRITE, CATEGORIES, RENAME }
+private enum class Drawer { MENUS, CHOSEN, WRITE, TAGS, UPDATES, RENAME }
 
 internal val LocalPackLibrary = staticCompositionLocalOf { PackLibrary() }
 
 @Composable
 internal fun PantryEditor(
     draft: EditBasket, menus: List<MealMenu>, selectedId: String?,
-    saved: Boolean, adding: Boolean, actions: PickerActions, transfer: MenuTransfer,
+    saved: Boolean, adding: Boolean, actions: PickerActions, transfer: MenuTransfer, home: HomeControl,
 ) = key(draft.menu.id) {
     val menu = draft.menu
     val library = LocalPackLibrary.current
     val stock = remember(menu, draft.fields, library) { menu.stock(draft.looseDishes(), library) }
     val picked = remember(menu.dishes) { menu.dishes.mapTo(mutableSetOf()) { it.id } }
+    val book = home.book
+    val hasUpdates = remember(book, library) { book.hasDishUpdates(library) }
     var filters by remember { mutableStateOf(emptyMap<String, String>()) }
     var drawer by rememberSaveable { mutableStateOf<Drawer?>(null) }
+    var conflict by rememberSaveable { mutableStateOf<String?>(null) }
+    val updates = { drawer = Drawer.UPDATES }
+    val tags = { drawer = Drawer.TAGS }
     val close = { drawer = null }
     val hand = { drawer = Drawer.WRITE }
     val save: (Boolean) -> Unit = { draw ->
@@ -61,19 +73,34 @@ internal fun PantryEditor(
     val typing = drawer == null && WindowInsets.isImeVisible
     // 透明状态栏和三键导航都使用白图标，纸色只铺在安全区内。
     Column(Modifier.fillMaxSize().background(Pantry.jade).safeDrawingPadding().imePadding().background(Pantry.paper)) {
-        if (!typing) PantryRoof(menu, draft.hasInput, actions.back, { drawer = Drawer.MENUS }, hand)
+        if (!typing) PantryRoof(menu, draft.hasInput, actions.back, { drawer = Drawer.MENUS }, hand,
+            hasUpdates, updates)
         Box(Modifier.weight(1f)) {
-            PickerBrowse(stock, picked, menu.categories, filters, { filters = it }, typing,
-                { drawer = Drawer.CATEGORIES }) { dish ->
-                actions.change(draft.toggleDish(dish.rememberSource(library)))
+            PickerBrowse(stock, picked, menu.categories, filters, { filters = it }, typing, tags,
+                facets = menu.tagFacets()) { dish ->
+                val next = draft.pickDish(dish, library)
+                if (next == null) conflict = dish.id else actions.change(next)
             }
         }
         if (!typing) PantryFoot(picked.size, draft.plan.counts.values.sum().coerceAtLeast(1), adding,
             { drawer = Drawer.CHOSEN }, actions.plan, save)
     }
+    conflict?.let { id ->
+        stock.find { it.id == id }?.let { dish ->
+            MenuEditorName("更换菜名", dish.name, { conflict = null },
+                issue = "菜单里已有「${dish.name}」，换个菜名再加入") { name ->
+                val next = draft.pickDish(dish, library, name)
+                if (next != null) {
+                    actions.change(next)
+                    conflict = null
+                }
+                next != null
+            }
+        }
+    }
     when (drawer) {
         Drawer.MENUS -> MenuEditorList(menu, menus, selectedId, saved, adding, actions, transfer, close,
-            rename = { drawer = Drawer.RENAME }, categories = { drawer = Drawer.CATEGORIES })
+            { drawer = Drawer.RENAME }, tags, hasUpdates, updates)
         Drawer.RENAME -> MenuEditorName("菜单名称", menu.name, { drawer = Drawer.MENUS }) { input ->
             val next = menu.renameMenu(input, menus)
             if (next != null) {
@@ -84,29 +111,38 @@ internal fun PantryEditor(
         }
         Drawer.CHOSEN -> PantryChosen(menu, close,
             remove = { actions.change(draft.toggleDish(it)) },
+            duplicate = { actions.change(draft.copyDish(it)); hand() },
             edit = {
                 if (draft.editingId != it.id) actions.change(draft.writeDish(it))
                 hand()
             })
-        Drawer.CATEGORIES -> MenuEditorCategories(draft, close) { next ->
-            actions.change(next)
-        }
-        Drawer.WRITE -> PantryWriting(draft, actions.change,
+        Drawer.TAGS -> TagManager(home, close)
+        Drawer.UPDATES -> DishUpdates(home, library, close)
+        Drawer.WRITE -> PantryWriting(draft, actions.change, home, hasUpdates,
             close = { drawer = if (draft.editingId != null) Drawer.CHOSEN else null },
             accept = { next, more ->
                 actions.change(next)
                 filters = emptyMap()
-                if (!more) drawer = if (draft.editingId != null) Drawer.CHOSEN else null
+                if (!more) drawer = if (draft.editingId != null || draft.dishInput().copied) Drawer.CHOSEN else null
             })
         null -> Unit
     }
 }
 
 @Composable
-private fun PantryRoof(menu: MealMenu, writing: Boolean, back: () -> Unit, menus: () -> Unit, hand: () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth().background(Pantry.jade)) {
+private fun PantryRoof(
+    menu: MealMenu, writing: Boolean, back: () -> Unit, menus: () -> Unit, hand: () -> Unit,
+    hasUpdates: Boolean, updates: () -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth().clipToBounds().background(Pantry.jade)) {
         val small = maxWidth <= 360.dp
-        Image(painterResource(R.drawable.pantry_river), null, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
+        // 月亮移到标题和操作之间，两端压暗，避免亮色画面吞掉文字或铃铛。
+        Image(painterResource(R.drawable.pantry_river), null,
+            Modifier.matchParentSize().offset(x = -(maxWidth * .13f)),
+            contentScale = ContentScale.FillBounds, alpha = .76f)
+        Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
+            .32f to Pantry.jade.copy(.88f), .51f to Pantry.jade.copy(.12f),
+            .66f to Pantry.jade.copy(.65f), .86f to Pantry.jade)))
         Row(Modifier.fillMaxWidth().heightIn(min = if (small) 76.dp else 84.dp).padding(end = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(48.dp).clickable(role = Role.Button, onClick = back)
@@ -116,7 +152,8 @@ private fun PantryRoof(menu: MealMenu, writing: Boolean, back: () -> Unit, menus
             Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "管理菜单", onClick = menus)
                 .padding(vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${menu.meal.title}菜单", style = ink(if (small) 21 else 24, Pantry.gilt))
+                    Text("${menu.meal.title}菜单", Modifier.weight(1f, fill = false),
+                        style = ink(if (small) 20 else 24, Pantry.gilt), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.width(8.dp))
                     Text("食\n运", Modifier.background(Pantry.red, RoundedCornerShape(3.dp))
                         .padding(3.dp, 2.dp).clearAndSetSemantics {}, style = ink(10, Pantry.gilt),
@@ -130,15 +167,44 @@ private fun PantryRoof(menu: MealMenu, writing: Boolean, back: () -> Unit, menus
                     Mark(Symbol.Down, Pantry.gilt, 16.dp)
                 }
             }
+            PantryUpdateBell(hasUpdates, updates)
             Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = hand),
                 contentAlignment = Alignment.Center) {
-                Row(Modifier.background(Pantry.jade, CircleShape).border(1.dp, Pantry.gilt.copy(.65f), CircleShape)
-                    .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Mark(Symbol.Pen, Pantry.gilt, 16.dp)
-                    Text(if (writing) " 续写" else " 手写", style = ink(16, Pantry.gilt))
+                Row(Modifier.background(Pantry.gilt, CircleShape)
+                    .padding(horizontal = if (small) 9.dp else 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (writing) Mark(Symbol.Pen, Pantry.jade, 16.dp)
+                    else Box(Modifier.rotate(45f)) { Mark(Symbol.Close, Pantry.jade, 18.dp) }
+                    Spacer(Modifier.width(3.dp))
+                    Text(if (writing) "继续编辑" else "添加菜品", style = ink(if (small) 15 else 16, Pantry.jade))
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun PantryUpdateBell(pending: Boolean, open: () -> Unit) {
+    Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = open)
+        .semantics {
+            contentDescription = "餐品更新"
+            if (pending) stateDescription = "有待确认的更新"
+        }, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(36.dp).background(Color(0xff103f3a), CircleShape)
+            .border(1.dp, Pantry.gilt.copy(.42f), CircleShape).padding(7.dp)) {
+            scale(size.width / 24f, size.height / 24f, Offset.Zero) {
+                drawPath(Path().apply {
+                    moveTo(4f, 17f); lineTo(20f, 17f)
+                    cubicTo(18f, 14f, 18f, 13f, 18f, 9f)
+                    cubicTo(18f, 1f, 6f, 1f, 6f, 9f)
+                    cubicTo(6f, 13f, 6f, 14f, 4f, 17f); close()
+                    moveTo(10f, 20f); quadraticTo(12f, 23f, 14f, 20f)
+                    moveTo(12f, 2f); lineTo(12f, 3f)
+                }, Pantry.gilt, style = Stroke(1.8f, cap = StrokeCap.Round))
+            }
+        }
+        if (pending) Box(Modifier.offset(11.dp, (-11).dp).size(11.dp).background(Color(0xffff6046), CircleShape)
+            .border(1.dp, Pantry.jade, CircleShape))
     }
 }
 
@@ -151,16 +217,16 @@ private fun PantryFoot(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.heightIn(min = 48.dp).clickable(enabled = selected > 0, role = Role.Button, onClick = chosen)
                 .semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
-                Mark(Symbol.Journal, Pantry.seal, 21.dp)
+                Mark(Symbol.Journal, Pantry.jade, 21.dp)
                 Text(" 已选 ", style = ink(15, Pantry.ink))
-                Text("$selected", style = ink(18, Pantry.seal))
+                Text("$selected", style = ink(18, Pantry.jade))
                 Text(" 道 ", style = ink(15, Pantry.ink))
                 Box(Modifier.rotate(180f)) { Mark(Symbol.Down, Pantry.hint, 17.dp) }
             }
             Row(Modifier.heightIn(min = 48.dp).clickable(enabled = !adding && selected > 0,
                 role = Role.Button, onClick = plan), verticalAlignment = Alignment.CenterVertically) {
                 Text("本次抽 ", color = Pantry.ink, fontSize = 15.sp)
-                Text("$amount", style = ink(18, Pantry.seal))
+                Text("$amount", style = ink(18, Pantry.jade))
                 Text(" 份 ", color = Pantry.ink, fontSize = 15.sp)
                 if (!adding) Box(Modifier.rotate(-90f)) { Mark(Symbol.Down, Pantry.hint, 17.dp) }
             }

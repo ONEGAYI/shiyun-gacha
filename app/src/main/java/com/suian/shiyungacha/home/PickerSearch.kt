@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun PickerSearch(
     query: String, change: (String) -> Unit, done: () -> Unit, modifier: Modifier,
+    placeholder: String? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
@@ -35,7 +36,7 @@ internal fun PickerSearch(
         BasicTextField(query, change, singleLine = true,
             modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                 .onFocusChanged { focused = it.isFocused }
-                .semantics { contentDescription = "搜索菜品" }.padding(start = 10.dp),
+                .semantics { contentDescription = placeholder ?: "搜索菜品" }.padding(start = 10.dp),
             textStyle = TextStyle(color = Pantry.ink, fontSize = 16.sp),
             cursorBrush = SolidColor(Pantry.seal),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -53,9 +54,9 @@ internal fun PickerSearch(
                     }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) BoxWithConstraints {
-                            val hint = when {
+                            val hint = placeholder ?: when {
                                 maxWidth >= 155.dp * LocalDensity.current.fontScale -> "搜菜名、标签或餐品 ID"
-                                maxWidth >= 96.dp * LocalDensity.current.fontScale -> "搜菜名或食材"
+                                maxWidth >= 96.dp * LocalDensity.current.fontScale -> "搜菜名或标签"
                                 else -> "搜索"
                             }
                             Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis,

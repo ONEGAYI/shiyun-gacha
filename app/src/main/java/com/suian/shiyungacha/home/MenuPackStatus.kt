@@ -30,28 +30,39 @@ internal fun MenuPackStatus(menu: MealMenu, state: PackTransferState) {
     PantryRule()
     var limit by remember(status) { mutableIntStateOf(5) }
     if (status.missingCount > 0) {
-        Text("缺少 ${status.missingCount} 道餐品", Modifier.padding(top = 10.dp), style = ink(17, Pantry.seal))
+        Text("${status.missingCount} 道菜缺少外观", Modifier.padding(top = 10.dp), style = ink(17, Pantry.seal))
         Text("可以先导入，用菜名签照常抽。启用资源包后会自动恢复。", Modifier.padding(top = 4.dp),
             color = Pantry.ink, fontSize = 15.sp, lineHeight = 22.sp)
-        status.missing.take(limit).forEach { (pack, dishes) ->
-            Text("${pack?.name ?: "未注明来源"} · ${dishes.size} 道", Modifier.padding(top = 8.dp),
-                style = ink(16, Pantry.ink), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(dishes.joinToString("、", limit = 4, truncated = "…") {
-                if (pack == null) "${it.name}（${it.foodId}）" else it.name
-            }, color = Pantry.hint, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            if (pack != null) PackAddress(pack)
-        }
+        MissingSources(status.missing.take(limit)) { it.foodId }
+    }
+    if (status.missingPresetCount > 0) {
+        Text("${status.missingPresetCount} 道菜缺少预设来源", Modifier.padding(top = 10.dp), style = ink(17, Pantry.seal))
+        Text("菜名和标签照常保留。补齐后才能查看这些预设的更新。", Modifier.padding(top = 4.dp),
+            color = Pantry.ink, fontSize = 15.sp, lineHeight = 22.sp)
+        MissingSources(status.missingPresets.take(limit)) { it.adoption?.source }
     }
     if (status.differentCount > 0) {
         Text("${status.differentCount} 道菜的外观可能不同，仍按本机设置显示。", Modifier.padding(top = 8.dp),
             color = Pantry.hint, fontSize = 15.sp, lineHeight = 22.sp)
         status.art.take(limit).forEach { pack -> PackAddress(pack, showName = true) }
     }
-    if (status.missing.size > limit || status.art.size > limit) {
+    if (status.missing.size > limit || status.missingPresets.size > limit || status.art.size > limit) {
         PantryLink("查看更多来源", Pantry.jade) { limit += 10 }
     }
-    if (status.missingCount > 0 || status.art.isNotEmpty()) {
+    if (status.missingCount > 0 || status.missingPresetCount > 0 || status.art.isNotEmpty()) {
         PantryLink("从本机补包 · 导入或启用", Pantry.jade) { state.show(fromMenu = true) }
+    }
+}
+
+@Composable
+private fun MissingSources(groups: List<MissingFoods>, foodId: (MenuDish) -> String?) {
+    for ((pack, dishes) in groups) {
+        Text("${pack?.name ?: "未注明来源"} · ${dishes.size} 道", Modifier.padding(top = 8.dp),
+            style = ink(16, Pantry.ink), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(dishes.joinToString("、", limit = 4, truncated = "…") {
+            if (pack == null) "${it.name}（${foodId(it)}）" else it.name
+        }, color = Pantry.hint, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        if (pack != null) PackAddress(pack)
     }
 }
 

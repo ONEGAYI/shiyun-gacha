@@ -39,20 +39,21 @@ internal class DiningTable private constructor(
     var stamp: Long? = null
         private set
     val canRestore get() = previous != null && stamp == null
-    private var recipe = Recipe(menu, current.plan, rules)
+    private var drawing = current.forDrawing(menu)
+    private var recipe = Recipe(menu, drawing.plan, rules)
 
     init { present() }
 
     private fun present() {
         state.present(current.seats) { index ->
-            stamp == null && recipe.alternatives(current, index, true).isNotEmpty()
+            stamp == null && recipe.alternatives(drawing, index, true).isNotEmpty()
         }
     }
 
     fun shortage(index: Int? = null): Shortage? {
         if (index == null) return recipe.shortage(false)
-        if (recipe.alternatives(current, index, false).isNotEmpty()) return null
-        return if (recipe.alternatives(current, index, true).isNotEmpty())
+        if (recipe.alternatives(drawing, index, false).isNotEmpty()) return null
+        return if (recipe.alternatives(drawing, index, true).isNotEmpty())
             Shortage("只剩这餐已有的菜，要再来一份吗？", mayRepeat = true)
         else Shortage("没有可换的菜")
     }
@@ -62,14 +63,15 @@ internal class DiningTable private constructor(
         current = next
         previous = undo
         reveal = false
-        recipe = Recipe(menu, current.plan, rules)
+        drawing = current.forDrawing(menu)
+        recipe = Recipe(menu, drawing.plan, rules)
         present()
         return true
     }
 
     fun swap(index: Int, allowRepeat: Boolean = false): Boolean {
         if (stamp != null || !state.canSwap(index)) return false
-        val next = recipe.swap(current, index, allowRepeat, ledger.recent(menu, rules), Random.Default)
+        val next = recipe.swap(drawing, index, allowRepeat, ledger.recent(menu, rules), Random.Default)
             ?: return false
         return publish(next, null)
     }
@@ -86,7 +88,7 @@ internal class DiningTable private constructor(
     }
 
     fun adjust() {
-        if (stamp == null) requestAdjustment(Adjustment(menu.id, current.plan))
+        if (stamp == null) requestAdjustment(Adjustment(menu.id, drawing.plan))
     }
 
     fun confirm(): Boolean {
@@ -113,4 +115,21 @@ internal class DiningTable private constructor(
         state.present(record.display()) { false }
         return true
     }
+}
+
+/** 只为换菜、重抽和调份解析旧分类。确认和撤销仍使用持久化的原桌快照。 */
+private fun TableOrder.forDrawing(menu: MealMenu): TableOrder {
+    if (plan.counts.isEmpty()) return this
+    val keys = menu.categories.mapTo(hashSetOf()) { it.id }
+    if (plan.counts.keys.all { it in keys || it in plan.parts }) return this
+    val changes = mutableMapOf<String, String>()
+    for (seat in seats) {
+        val id = seat.groupId ?: continue
+        if (id in keys || id in plan.parts || id in changes) continue
+        val split = splitCategoryId(id, seat.category)
+        if (split in keys) changes[id] = split
+    }
+    if (changes.isEmpty()) return this
+    return copy(plan = plan.copy(counts = plan.counts.mapKeys { changes[it.key] ?: it.key }),
+        seats = seats.map { it.copy(groupId = changes[it.groupId] ?: it.groupId) })
 }

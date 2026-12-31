@@ -108,19 +108,14 @@ internal class MealLedger(
         }.sortedBy { it.stamp }
     }
 
-    /** 现行菜单可能重新勾回了早先导入的菜。只对照同菜单的快照，返回今天用于抽取的本地编号。 */
+    /** 只沿用同菜单同单品的记录；即使换了签面也不串给另一道菜。 */
     fun recent(menu: MealMenu, rules: TableRules): Set<String> {
-        if (!rules.recent) return emptySet()
-        val byFood = menu.dishes.associate { it.foodId to it.id }
-        val ids = menu.dishes.mapTo(hashSetOf()) { it.id }
-        return recent(menu.id, rules) { seat ->
-            if (seat.foodId == null) seat.dishId.takeIf { it in ids } else byFood[seat.foodId]
-        }
+        val recent = recent(menu.id, rules)
+        if (recent.isEmpty()) return emptySet()
+        return menu.dishes.mapNotNullTo(mutableSetOf()) { dish -> dish.id.takeIf { it in recent } }
     }
 
-    fun recent(menuId: String, rules: TableRules): Set<String> = recent(menuId, rules) { it.dishId }
-
-    private fun recent(menuId: String, rules: TableRules, resolve: (OrderSeat) -> String?): Set<String> {
+    fun recent(menuId: String, rules: TableRules): Set<String> {
         if (!rules.recent || rules.days <= 0) return emptySet()
         val local = zone()
         fun day(stamp: Long) = Instant.ofEpochMilli(stamp).atZone(local).toLocalDate()
@@ -131,7 +126,7 @@ internal class MealLedger(
                 val order = entry.order ?: continue  // 旧版仅存名称，不猜身份。
                 if (entry.removed || order.menuId != menuId || day(stamp) !in window) continue
                 order.seats.distinct().forEachIndexed { i, seat ->
-                    if (seat.name == entry.dishes[i].name) resolve(seat)?.let { add(it) }
+                    if (seat.name == entry.dishes[i].name) add(seat.dishId)
                 }
             }
         }

@@ -110,7 +110,7 @@ internal fun PackContents(library: PackLibrary, pack: ResourcePack) {
     Text(if (active) "新增 $added 道菜 · 覆盖 $overrides 个文件" else "已停用 · 未参与覆盖",
         Modifier.padding(vertical = 9.dp), style = ink(16, Pantry.jade))
     if (pack.labelFiles.isNotEmpty()) {
-        Hint("含筛选标签。在菜单顶栏左右滑动，点「分栏」可排序或隐藏。标签不改变抽取份数。")
+        Hint("含餐品标签。可在菜单的「管理标签」里选择用哪些标签筛选和搭配。")
     }
     for (dep in library.requirements(pack)) {
         val status = when {

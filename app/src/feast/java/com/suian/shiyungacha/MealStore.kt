@@ -65,23 +65,32 @@ internal class MealStore(private val file: File) {
     }
 
     private fun TableOrder.json() = JSONObject()
-        .put("menu", menuId).put("pool", pool).put("meal", meal.name).put("preset", preset).put("token", token)
+        .put("menu", menuId).put("pool", pool).put("meal", meal.name).put("token", token)
+        .put("preset", plan.name).put("plan", MenuCodec.plan(plan))
         .put("seats", seats.json { s ->
             JSONObject().put("group", s.groupId).put("category", s.category)
                 .put("dish", s.dishId).put("name", s.name).put("model", s.model).put("photo", s.photo)
-                .put("foodId", s.foodId)
+                .put("foodId", s.foodId).apply {
+                    if (s.sharedTags.isNotEmpty()) put("sharedTags", JSONArray(s.sharedTags))
+                }
         })
 
-    private fun JSONObject.order() = TableOrder(
-        getString("menu"), getString("pool"), Meal.valueOf(getString("meal")), getString("preset"),
-        getJSONArray("seats").rows { seat ->
+    private fun JSONObject.order(): TableOrder {
+        val menu = getString("menu")
+        val pool = getString("pool")
+        val meal = Meal.valueOf(getString("meal"))
+        val token = getString("token")
+        val seats = getJSONArray("seats").rows { seat ->
             val model = seat.optional("model")
+            val shared = seat.optJSONArray("sharedTags")
             OrderSeat(seat.optional("group"), seat.getString("category"), seat.getString("dish"),
                 seat.getString("name"), model, seat.optional("photo"),
-                seat.optional("foodId") ?: LegacyFoods.foodId(model))
-        },
-        getString("token"),
-    )
+                seat.optional("foodId") ?: LegacyFoods.foodId(model),
+                if (shared == null) emptySet() else (0 until shared.length()).mapTo(linkedSetOf(), shared::getString))
+        }
+        return if (has("plan")) TableOrder(menu, pool, meal, MenuCodec.plan(getJSONObject("plan")), seats, token)
+        else TableOrder(menu, pool, meal, getString("preset"), seats, token)
+    }
 
     private fun JSONObject.optional(key: String) = if (isNull(key)) null else getString(key)
 

@@ -75,7 +75,9 @@ class PackLayersTest {
         assertTrue(menu.dishes.isEmpty())
         val original = MenuDish("old", "自家茶叶蛋", model = "tea_egg", groups = setOf("主食"))
         val saved = menu.copy(dishes = listOf(original))
-        assertEquals(original, saved.stock(library = defs).single { it.foodId == original.foodId })
+        val available = saved.stock(library = defs)
+        assertEquals(original, available.single { it.id == original.id })
+        assertTrue(available.any { it.foodId == original.foodId && it.name == "茶叶蛋" })
     }
 
     @Test fun dragFollowsContentOnlyOnceWhenAListScrollsUnderTheFinger() {
