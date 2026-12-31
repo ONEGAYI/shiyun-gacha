@@ -1,32 +1,39 @@
-# 早市十八味
+# 官方餐品的手机食器
 
-打开交付目录中的 **早市十八味.html**，点菜名看食单照，选「3D 转动」后拖动旋转、滚轮或双指缩放。「下载模型」取出当前这道菜的 GLB。HTML 已内嵌图片、模型、查看器和许可，可以单独转存并断网打开。浏览器不支持 WebGL 2 时仍可看食单照、下载或打印。
+新增或重做餐品，先按[手机出厂标准](../../docs/base-pack.md#手机出厂标准)搜看实拍、记录特征。用[造型工具](kitchen.py)按厘米建模，Z 轴朝上。把生成器登记到[配方表](recipes.py)，同步[官方目录](../../art/pack/catalog.json)的模型键、菜名和分类，再运行 `./gradlew :app:prepareBasePack`。成品和报告见[食运家常](../../docs/base-pack.md#餐品清单)。
 
-图录收录十八味，分组、名称和顺序见[餐单配方](recipes.py)。
-
-## 手机餐品造型
-
-家庭版的 21 道菜来自[食运家常](../../docs/base-pack.md)。这里的十八道早餐采用厘米制配方，另有茶叶蛋和单杯豆浆；红烧肉饭单独从[晚餐食器](../fold/tray.py)导出。鲜肉包与水蒸蛋继续读取原生网格，在[上桌造型](native_dishes.py)里处理面团、肉末和蛋羹，不改旧菜单对应的键。
+鲜肉包与水蒸蛋的[原生网格](../../app/src/main/java/com/suian/shiyungacha/DishMesh.kt)由 [WritePlates](WritePlates.java) 导出，在[上桌造型](native_dishes.py)里处理面团、肉末和蛋羹。茶叶蛋、单杯豆浆与[红烧肉饭](../fold/tray.py)另有入口。
 
 单杯和豆浆油条共用[同一只青花杯](soyware.py)。`cup(k)` 的原点是杯底正中，杯体、把手、釉彩、液面和泡沫一起落桌。`soy_milk()` 配碟；[油条套餐](cruller.py)用位移把杯子放在长碟左后方。两者共用制作代码，各自导出完整的手机食器，单独替换其中一道不会破坏另一道。
 
 改配方后在根目录运行 `python -B -m unittest discover -s tools/breakfast -p "test_*_real.py" -v`，检查面皮、断面、浸水深度与杯底落点等。包子和蒸蛋需要真实部件，`:app:prepareFeastPlates` 导出后会自动检查包脚、蛋色和肉末接触。然后按[手机出厂标准](../../docs/base-pack.md#手机出厂标准)验收实际成品。
 
-选菜参考：[上海早餐](https://english.shanghai.gov.cn/en-GlobalTasteinShanghai2026-LocalFlavors/20260515/83c642503a5049a68673b4d85c677222.html)、[汉味早点](https://www.wuchang.gov.cn/zjwc/wcly/chi/hwzd/202103/t20210324_1655434.html)、[广州早茶](https://sw.gz.gov.cn/swzx/gnmy/content/post_11016191.html)。[肉末蒸水蛋实拍](https://omnivorescookbook.com/steamed-egg-with-minced-pork/)用来观察肉粒、油光和酱汁的边界。图录里的食物和器皿均由模型渲染，没有把参考照片贴到几何上。
+选菜参考：[上海早餐](https://english.shanghai.gov.cn/en-GlobalTasteinShanghai2026-LocalFlavors/20260515/83c642503a5049a68673b4d85c677222.html)、[汉味早点](https://www.wuchang.gov.cn/zjwc/wcly/chi/hwzd/202103/t20210324_1655434.html)、[广州早茶](https://sw.gz.gov.cn/swzx/gnmy/content/post_11016191.html)。[肉末蒸水蛋实拍](https://omnivorescookbook.com/steamed-egg-with-minced-pork/)用来观察肉粒、油光和酱汁的边界。
+
+## 新品实拍对照
+
+1.1.0 这四份先出了轻模，精修前逐道看过实拍，再改造型。压缩后核对了 360 × 285 近景和 168 × 132 入格图，并在 1080 × 2400 的 Android 模拟器上看了四份同桌的端盘、落定和重抽。
+
+| 配方 | 实拍来源 | 成品核对 |
+| --- | --- | --- |
+| [咖啡](coffee.py) | [WMF 拉花](https://www.wmf.com/de/de/stories/latte-art.html)、[Double Tall 杯碟](https://tabelog.com/miyagi/A0401/A040105/4007523/dtlphotolst/smp2/) | 矮杯配短耳，奶泡收成郁金香。小图里能看清深色咖啡和白色花心，落盘时拉花与液面不分离。 |
+| [炸肉饼](fried_meat_pie.py) | [阿云的整饼与切面](https://ifoodie.tw/post/5f200ac702935e109534aadc)、[高雄美食地图的馅饼近照](https://inmap.tw/archives/71522) | 两半错开摆放，金黄的炸皮上有细泡。切面能看见一圈浅色面瓤包住肉馅。 |
+| [烤冷面](kao_leng_mian.py) | [铁板制作与切段](https://www.theworldofchinese.com/2022/01/the-ubiquitous-street-snack-thats-neither-noodle-nor-roll/)、[卷口特写](https://fabulousfusionfood.com/recipes/misc-kao-lengmian-grilled-cold-noodles) | 面片裹蛋卷肠，切成宽窄不同的扁卷。入格后还能认出酱色焦边和露出的肠。 |
+| [肠粉](cheung_fun.py) | [Epicurious 鲜虾肠粉](https://www.epicurious.com/recipes/food/views/shrimp-cheung-fun-rice-rolls-nom-wah)、[CiCi Li 的卷口和豉油](https://cicili.tv/shrimp-cheung-fun-recipe/) | 三条薄米皮错开铺在浅碟里，卷口透出虾色。豉油贴着盘底，端盘时没有跟着粉卷滑动。 |
 
 ## V19.1 食签墙 · 三维食器
 
-先[还原历史原件](../../docs/archive-originals.md)，再在[交互原型](../../README.md#独立审片--出笼跟镜-v192)的独立工作树运行 `.\gradlew.bat --offline -Ptriptych -Pfeast :app:assembleAnimatic`。依赖尚未缓存时去掉 `--offline`。使用下方的 Android、Python 和 Blender 环境，不需要 npm、Chrome 或先跑 V19 棚拍；如果 Blender 未在 PATH 内，先设置 `$env:BLENDER`。
+先[还原历史原件](../../docs/archive-originals.md)，再在[交互原型](../../README.md#独立审片--出笼跟镜-v192)的独立工作树运行 `.\gradlew.bat --offline -Ptriptych -Pfeast :app:assembleAnimatic`。依赖尚未缓存时去掉 `--offline`。按[项目构建环境](../../README.md#在电脑上一键构建)准备工具，无需先跑 V19 棚拍。如果 Blender 未在 PATH 内，先设置 `$env:BLENDER`。
 
-- [实模导出](tray_mesh.py)复用十八道早餐、茶叶蛋与杯装豆浆，为食物与食器烘焙法线、颜色和环境遮蔽。纹理图集只负责青花纹与蛋纹。TR01 的 `u < 0` 表示无纹理；这时 `v` 记录[面皮柔光](../../app/src/feast/java/com/suian/shiyungacha/TrayGLShaders.kt)的权重。仅为包子、馄饨皮和烧卖皮标记，其他部件为 `-1`，不按颜色猜材质。每个 `.tray` 的原点在底足，直径为一单位，分开记录刚性部分和可轻移的食物。渲染时由同一相机投影食物、盛器和落影。
+- [实模导出](tray_mesh.py)从配方、茶叶蛋与杯装豆浆生成网格，为食物与食器烘焙法线、颜色和环境遮蔽。纹理图集只负责青花纹与蛋纹。TR01 的 `u < 0` 表示无纹理；这时 `v` 记录[面皮柔光](../../app/src/feast/java/com/suian/shiyungacha/TrayGLShaders.kt)的权重。仅为包子、馄饨皮和烧卖皮标记，其他部件为 `-1`，不按颜色猜材质。每个 `.tray` 的原点在底足，直径为一单位，分开记录刚性部分和可轻移的食物。渲染时由同一相机投影食物、盛器和落影。
 - [漆面与拟音](feast_worktop.py)输出青漆桌面和起盘、落盘两段拟音，声音取自项目已有的 `art/audio/foley.wav`。这些与模型都在构建目录生成，不放进源码。
-- 构建后用 `python -B tools/breakfast/test_tray_mesh.py app/build/generated/feast-trays/assets/feast/mesh` 核对 20 份成品的顶点、索引、法线、活动部位和图集。只重建模型可把 Gradle 任务换为 `:app:prepareFeastPlates`。
+- 构建后用 `python -B tools/breakfast/test_tray_mesh.py app/build/generated/feast-trays/assets/feast/mesh` 核对该目录下所有食器的顶点、索引、法线、活动部位和图集。只重建模型可把 Gradle 任务换为 `:app:prepareFeastPlates`。
 
 ## 回看 V19 · 生成透明食器
 
-旧原型复用餐单十八道的三维配方，并加入原片茶叶蛋和独立的青花杯豆浆。每份都带着盛器，由 Blender 从 25° 到 37° 每隔 2° 取一个俯角。手机按实际倾角选取相邻投影实时合成入格动作，不用随包携带 Blender 场景或二十份独立影片。
+旧原型使用[当年的 20 个食器键](check_feast.py)，不随家庭版菜品库扩充。每份都带着盛器，由 Blender 从 25° 到 37° 每隔 2° 取一个俯角。手机按实际倾角选取相邻投影实时合成入格动作，不用随包携带 Blender 场景或二十份独立影片。
 
-从仓库根目录执行下列命令，输出到一个新目录。只做签墙时不需要 Node.js、Chrome 或图录的 npm 依赖：
+从仓库根目录执行下列命令，输出到一个新目录：
 
 ~~~powershell
 pwsh -NoProfile -File tools/breakfast/build_feast.ps1 -OutDir ../feast-plates -Offline
@@ -36,18 +43,3 @@ pwsh -NoProfile -File tools/breakfast/build_feast.ps1 -OutDir ../feast-plates -O
 
 - `<slug>.png` 为常规视角，`low/<slug>.png` 为低视角，`tilt1` 至 `tilt5` 为中间视角。每张 640 × 512，RGBA 透明背景，保留食物在器皿上的阴影，不含桌面投影。单品名使用餐单的 slug，另两份为 `tea_egg`、`soy_milk`。
 - `bounds.csv` 用同一行对应两端投影。前四个坐标为常规视角，后四个为低视角，单位是原图像素；非零透明度外接矩形包含左、上边界，不含右、下边界。
-
-## 从独立工作树重建
-
-准备[项目构建环境](../../README.md#在电脑上一键构建)，另需 PowerShell 7、Node.js 和已安装的 Chrome。首次在仓库根目录执行 `npm install --prefix tools/breakfast --no-package-lock`，只在本地准备[图录依赖](package.json)。之后运行：
-
-~~~powershell
-pwsh -NoProfile -File tools/breakfast/build.ps1 -OutDir ../breakfast-edition
-~~~
-
-Blender 不在 PATH 时先设置环境变量 `BLENDER`。Gradle 依赖已缓存时，可加 `-Offline`。指定一个**源码外的新目录**；脚本不会覆盖已有餐单，不安装 APK，不连接设备。构建过程记在输出目录旁的 `.build.log`，按各步退出码定位错误。浏览器检查会在断网状态验证转动、复位、切换、原始文件下载和手机尺寸排版。
-
-- **纸质与浏览**：`早餐餐单.pdf` 是单页 A4，`早餐餐单.jpg` 可以直接转发。单份食单照在 `stills/`。
-- **建模**：`Shiyun-Breakfast.blend` 以菜名分组，相机对准全桌。`models/*.glb` 按米、Y 朝上导出，颜色来自顶点，模型不引用外部贴图。中文菜名、尺寸、面数与文件名见 `catalog.json`。
-- **修改**：先看[餐单与配方入口](recipes.py)。[造型工具](kitchen.py)用厘米、Z 朝上；[棚拍](studio.py)和[单份导出](export.py)复用同一份网格。换菜时同步考虑分组、排版和测试。
-- **手机同源**：[手机网格](../../app/src/main/java/com/suian/shiyungacha/DishMesh.kt)由[只读导出任务](native.gradle)调用 [WritePlates](WritePlates.java)，写到 `app/build/exports/breakfast/`。[图录材质](native_dishes.py)使用静态配色与棚灯，手机用[实时材质](../../app/src/main/materials/special.mat)处理镜头反光和蒸汽，取景见[早市晴光场景的合片方法](../triptych/README.md#早市三菜合片)。

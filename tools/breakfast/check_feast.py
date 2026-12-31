@@ -5,7 +5,12 @@ from pathlib import Path
 
 import numpy as np
 
-from recipes import MENU
+# V19 的旧签墙按当年的键取景，不跟随手机基础包扩充。
+SHEET = (
+    "tea_egg", "soy_milk", "shaomai", "huajuan", "har_gow", "lava_bun",
+    "soy_cruller", "scallion_pie", "jianbing", "roujiamo", "hot_noodles", "wontons",
+    "congee", "hulatang", "rice_roll", "sandwich", "corn_yam", "yogurt", "buns", "custard",
+)
 
 
 def sweep():
@@ -49,10 +54,9 @@ def write_bounds(path,normal,low):
 
 def check(out):
     from PIL import Image
-    expected={r.slug for r in MENU}
-    expected.update(('tea_egg','soy_milk'))
+    expected=set(SHEET)
     if len(expected)!=20:
-        raise ValueError('餐单更新后请同步手机签墙')
+        raise ValueError('V19 签墙需要 20 个独立食器键')
     normal,low={},{}
     for folder,bounds in ((out,normal),(out/'low',low)):
         actual={p.stem for p in folder.glob('*.png')}

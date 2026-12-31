@@ -1,15 +1,7 @@
-"""Blender 5.3：从菜单造型生成微距静帧，以及按菜名分组的整桌可编辑场景。"""
-import argparse
-from math import radians, cos, sin
-from pathlib import Path
-import sys
-
+"""V19 透明食器的棚灯、材质与正交相机，供 feast_plates 使用。"""
 import bpy
 import numpy as np
 from mathutils import Vector
-
-sys.path.insert(0,str(Path(__file__).resolve().parent))
-from recipes import MENU, dish
 
 
 def init(samples):
@@ -24,8 +16,6 @@ def init(samples):
     scene.cycles.adaptive_threshold=.027
     scene.cycles.seed=182
     scene.render.resolution_percentage=100
-    scene.render.image_settings.file_format='JPEG'
-    scene.render.image_settings.quality=95
     scene.view_settings.view_transform='AgX'
     scene.view_settings.look='AgX - Medium High Contrast'
     scene.view_settings.exposure=-.34
@@ -87,7 +77,7 @@ def linear(rgb):
     return np.where(c<=.04045,c/12.92,((c+.055)/1.055)**2.4)
 
 
-def serve(scene,recipe,k,location=(0,0,0)):
+def serve(scene,recipe,k):
     collection=bpy.data.collections.new(recipe.name)
     scene.collection.children.link(collection)
     # 以中文部件名聚合，颗粒仍是可单独选择的连通几何。
@@ -121,7 +111,6 @@ def serve(scene,recipe,k,location=(0,0,0)):
         mesh.materials.append(mat)
         obj=bpy.data.objects.new(mesh.name,mesh)
         collection.objects.link(obj)
-        obj.location=location
     return collection,np.concatenate(points)
 
 
@@ -143,26 +132,12 @@ def lights(scene):
             area("窄窗",(.20,.41,.31),.16,(1.,.926,.823),1.7)]
 
 
-def floor(scene):
-    mesh=bpy.data.meshes.new('桌面')
-    mesh.from_pydata([(-4,-4,0),(4,-4,0),(4,4,0),(-4,4,0)],[],[(0,1,2,3)])
-    ground=bpy.data.objects.new('米色亚麻',mesh)
-    scene.collection.objects.link(ground)
-    m=bpy.data.materials.new('本色细麻')
-    m.use_nodes=True
-    bs=m.node_tree.nodes.get("Principled BSDF")
-    bs.inputs["Base Color"].default_value=(.63,.55,.431,1)
-    bs.inputs["Roughness"].default_value=.88
-    mesh.materials.append(m)
-    ground.location.z=-.000025
-
-
 def camera(scene,look=(.11,-1,.78)):
-    cam=bpy.data.cameras.new("造型图鉴")
+    cam=bpy.data.cameras.new("签墙食器")
     cam.type='ORTHO'
     cam.clip_start=.001
     cam.clip_end=20
-    obj=bpy.data.objects.new("造型图鉴",cam)
+    obj=bpy.data.objects.new("签墙食器",cam)
     scene.collection.objects.link(obj)
     obj.rotation_euler=(-Vector(look)).to_track_quat('-Z','Y').to_euler()
     scene.camera=obj
@@ -176,66 +151,3 @@ def compose(cam,points,aspect,margin):
     size=np.ptp(xyz,axis=0)
     cam.location=(center+[0,0,2.])@rotation.T
     cam.data.ortho_scale=max(size[0],size[1]*aspect)*margin
-
-
-def main():
-    parser=argparse.ArgumentParser()
-    parser.add_argument('out',type=Path)
-    parser.add_argument('native',type=Path)
-    parser.add_argument('--only',nargs='+',choices=[row.slug for row in MENU])
-    parser.add_argument('--width',type=int,default=784)
-    parser.add_argument('--samples',type=int,default=32)
-    parser.add_argument('--save',action='store_true')
-    parser.add_argument('--scene-only',action='store_true')
-    opt=parser.parse_args(sys.argv[sys.argv.index('--')+1:])
-    scene=init(opt.samples)
-    floor(scene)
-    lamps=lights(scene)
-    cam=camera(scene)
-    render=scene.render
-    render.resolution_x=opt.width
-    render.resolution_y=round(opt.width*.85)
-    dst=opt.out/'stills'
-    dst.mkdir(parents=True,exist_ok=True)
-    table=[]
-    for i,row in enumerate(MENU):
-        if opt.only and row.slug not in opt.only:
-            continue
-        k=dish(row,opt.native)
-        objects,pts=serve(scene,row,k)
-        print('SERVE',row.slug,len(pts),len(objects.objects),flush=True)
-        if not opt.scene_only:
-            compose(cam,pts,render.resolution_x/render.resolution_y,1.104)
-            render.filepath=str(dst/(row.slug+'.jpg'))
-            bpy.ops.render.render(write_still=True)
-        offset=np.array([((i%6)-2.5)*.285,(1-i//6)*.32,0.])
-        table.append(pts+offset)
-        for obj in objects.objects:
-            obj.location=offset
-        objects.hide_render=True
-    if opt.save or opt.scene_only:
-        for collection in scene.collection.children:
-            collection.hide_render=False
-        for light in lamps:
-            light.location*=5.
-            light.data.energy*=24
-            light.data.size*=4
-        render.resolution_x,render.resolution_y=3600,1800
-        cam.rotation_euler=(-Vector((.02,-.65,1.))).to_track_quat('-Z','Y').to_euler()
-        compose(cam,np.concatenate(table),2,1.08)
-        # 打开工程即可按相机取景看全桌，实体模式用真实顶点色。
-        for area in bpy.context.screen.areas:
-            if area.type=='VIEW_3D':
-                view=area.spaces.active
-                view.region_3d.view_perspective='CAMERA'
-                view.shading.type='SOLID'
-                view.shading.color_type='VERTEX'
-                view.overlay.show_overlays=False
-        scene.render.filepath="//早市全席.jpg"
-        scene.render.image_settings.quality=96
-        bpy.context.preferences.filepaths.save_version=0
-        bpy.ops.wm.save_as_mainfile(filepath=str(opt.out/'Shiyun-Breakfast.blend'),compress=True)
-
-
-if __name__=="__main__":
-    main()

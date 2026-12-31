@@ -1,4 +1,4 @@
-"""在原生部件上整形、挂色，供官方食器和离线图录共用；原片仍用 DishMesh。"""
+"""在原生部件上整形、挂色，制作官方手机食器；原片仍用 DishMesh。"""
 from itertools import groupby
 from math import atan2, cos, hypot, sin
 from pathlib import Path
@@ -62,7 +62,7 @@ def _pleat(points, press, twist, seam):
 
 
 def buns(k,native):
-    # 与手机内实际承托脚面的碟底高度一致，口缘延续图录的靛青釉。
+    # 与手机内实际承托脚面的碟底高度一致，口缘用靛青釉。
     inner=[(.45,.066),(.436,.058),(.404,.044),(.358,.027),(.30,.013),
            (.254,.006),(.204,.002),(.144,0),(0,0)]
     profile=[(0,-.58),(3.6,-.58),(3.65,-1.1),(4.05,-1.1),(4.26,-.51),

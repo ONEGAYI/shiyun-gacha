@@ -65,7 +65,7 @@ python -m pip install -r tools/art/requirements.txt
 
 ## 核对官方基础包
 
-手机首次使用已随附「食运家常」的 21 道菜，做自己的新菜不必下载它。要对照原盘，在同一版发布附件里**单独下载** `shiyun-base-<包版本>.sypack`，放到解压目录。包版本与应用版本分别编号；这里以包版本 `1.0.0` 为例，以下文件名请按实际附件替换。
+手机首次使用已随附「食运家常」基础包，做自己的新菜不必下载它。要对照原盘，在同一版发布附件里**单独下载** `shiyun-base-<包版本>.sypack`，放到解压目录。包版本与应用版本分别编号；这里以包版本 `1.0.0` 为例，以下文件名请按实际附件替换。
 
 ~~~powershell
 .\shiyun-pack.cmd validate shiyun-base-1.0.0.sypack

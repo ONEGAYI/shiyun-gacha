@@ -114,6 +114,32 @@ class BasePackTest {
         }
     }
 
+    @Category(BakedAssets::class)
+    @Test fun newFoodsAreSearchableAndDrawnFromTheSavedMenuWithoutTheSourcePack() {
+        val source = System.getenv("SHIYUN_BASE_PACK")
+        assumeNotNull(source)
+        val library = PackStore(folder, bundled = { File(source!!).inputStream() }) { _, _ -> }.open()
+        val home = FamilyLobby(meal = Meal.BREAKFAST)
+        val menu = home.begin().menu
+        val picker = PickerColumns(menu.stock(library = library), menu.categories, library.labels, foods = library.foods)
+        val queries = mapOf("拿铁 饮品 冲调" to "coffee", "炸肉馅饼 油炸 肉类" to "fried_meat_pie",
+            "东北烤冷面 煎烙" to "kao_leng_mian", "鲜虾肠粉 蒸制 水产" to "cheung_fun")
+        val dishes = queries.map { (text, key) ->
+            val dish = picker.shelf(PickerAxis.GROUP.id, emptyMap(), text).shown.single()
+            assertEquals("shiyun:food/$key", dish.foodId)
+            if (key == "coffee") assertEquals(setOf("冲调"), dish.methods)
+            assertNull(LegacyFoods.foodId(key))
+            dish
+        }
+        val saved = MenuCodec.encode(home.save(menu.copy(dishes = dishes)))
+        val offline = PackStore(folder) { _, _ -> }.open()
+        val reopened = MenuCodec.decode(saved).active!!
+        val plan = Combination(counts = mapOf("主食" to 2, "点心" to 1, "饮品" to 1))
+        val table = Recipe(reopened, plan, TableRules(repeat = RepeatRule.NEVER)).draw()!!
+        assertEquals(dishes.map { it.foodId }.toSet(), table.seats.map { it.foodId }.toSet())
+        for (seat in table.seats) assertNotNull(offline.tray(seat.foodId!!))
+    }
+
     // 显式提供 Gradle/CLI 产物时做生产读包与逐盘拍摄，不把烘焙挂到常规单测。
     @Category(BakedAssets::class)
     @Test fun catalogAndRedGlazeFromTheAuthorCli() {

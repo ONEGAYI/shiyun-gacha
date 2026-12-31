@@ -10,12 +10,11 @@ import numpy as np
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import studio
-from check_feast import sweep
+from check_feast import SHEET, sweep
 from soyware import soy_milk
 from recipes import MENU, Recipe, dish
 
-SOY = Recipe('feast', 'soy_milk', '热豆浆', '青瓷杯，豆乳微沫', '饮品')
-SHEET = ('tea_egg', SOY.slug, *(row.slug for row in MENU))
+SOY = Recipe('feast', 'soy_milk', '热豆浆')
 
 
 def tea_egg(actors):

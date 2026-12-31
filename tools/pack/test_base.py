@@ -51,6 +51,26 @@ class BasePackTest(unittest.TestCase):
                 record = next(csv.DictReader(stream))
                 self.assertEqual(sum(x.compress_size for x in z.infolist()), int(record["packed_bytes"]))
 
+    def test_new_foods_keep_their_filling_and_search_terms(self):
+        rows = json.loads((ART / "catalog.json").read_text(encoding="utf-8"))["foods"]
+        by_id = {row["id"]: row for row in rows}
+        expected = {
+            "coffee": ("咖啡", "饮品", "拿铁", {"rich", "brewed", "egg_milk"}),
+            "fried_meat_pie": ("炸肉饼", "主食", "炸肉馅饼", {"fried", "wheat", "meat"}),
+            "kao_leng_mian": ("烤冷面", "主食", "东北烤冷面", {"pan_fried", "egg_milk"}),
+            "cheung_fun": ("肠粉", "主食", "鲜虾肠粉", {"steamed", "grains", "seafood"}),
+        }
+        self.assertEqual("粢饭团", by_id["rice_roll"]["name"])
+        for key, (name, group, alias, tags) in expected.items():
+            with self.subTest(key=key):
+                self.assertIn(key, by_id)
+                row = by_id[key]
+                self.assertEqual((key, name), (row["model"], row["name"]))
+                self.assertIn(group, row["categories"])
+                self.assertTrue(tags <= set(row["tags"]))
+                self.assertIn(alias, row["aliases"])
+                self.assertTrue(row["description"].strip())
+
     def test_official_rows_have_no_missing_labels_or_duplicate_ids(self):
         source = json.loads((ART / "catalog.json").read_text(encoding="utf-8"))
         rows = source["foods"]
@@ -61,7 +81,8 @@ class BasePackTest(unittest.TestCase):
         self.assertEqual(len(rows), len({row["model"] for row in rows}))
         self.assertEqual(len(rows), len({row["id"] for row in rows}))
         facets = source["facets"]
-        self.assertEqual(19, sum(len(f["tags"]) for f in facets.values()))
+        self.assertEqual("冲调", facets["method"]["tags"].get("brewed"))
+        self.assertEqual(20, sum(len(f["tags"]) for f in facets.values()))
         for row in rows:
             self.assertTrue(row["categories"])
             tags = set(row["tags"])
@@ -89,6 +110,9 @@ class BasePackTest(unittest.TestCase):
             self.assertEqual(["assets/shiyun/food/" + item["id"] + "/" for item in source["foods"]], folders)
             for row, folder in zip(source["foods"], folders):
                 key = row["model"]
+                food = json.loads(pack.read(folder + "food.json"))
+                for field in ("name", "categories", "aliases", "description"):
+                    self.assertEqual(row.get(field), food.get(field), (key, field))
                 mesh = "dinner-bowl" if key == "braise" else "feast-trays"
                 signs = "dinner-bowl" if key == "braise" else "feast-signs"
                 original = (root / mesh / "assets/feast/mesh" / (key + ".tray")).read_bytes()

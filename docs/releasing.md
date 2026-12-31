@@ -22,7 +22,7 @@ python -B tools/ci/doc_links.py
 ~~~
 
 - [链接检查](../tools/ci/doc_links.py)按 Git 索引核对路径大小写，读取工作树正文。新增目标先加入索引。检查单行链接、图片、块首引用定义和 Markdown 章节；跳过 `fixtures/`、`testdata/`、`docs/archive/` 下的文档，不访问外网或本机片库。复杂嵌套、跨行行内代码和任意 HTML 需人工确认。
-- [清单检查](../tools/ci/test_doc_contracts.py)核对[原件还原表](archive-originals.md)、还原脚本与忽略项；用[官方目录](../art/pack/catalog.json)核对[迁移清单](base-pack.md#21-道迁移清单)的原件键、餐品 ID、菜名和推荐分类。面数与画质仍看实际构建报告。
+- [清单检查](../tools/ci/test_doc_contracts.py)核对[原件还原表](archive-originals.md)、还原脚本与忽略项；用[官方目录](../art/pack/catalog.json)核对[餐品清单](base-pack.md#餐品清单)的原件键、餐品 ID、菜名和推荐分类。面数与画质仍看实际构建报告。
 
 在本机复现日常 Android 检查（Windows 用 `gradlew.bat`）：
 
@@ -123,7 +123,7 @@ gh workflow run release.yml --ref v1.2.3
 
 ## 包体计量
 
-正式构建保留双 ABI、三餐和 21 道菜，启用 R8 和资源缩减。暂存完成后，在 `build/reports/apk-size.md` 查看未签名 APK 的分类与异常路径。比较已发布版本或核对 80 MiB 上限，用[体积对账命令](apk-size.md)检查同口径的签名包。报告和 R8 映射表不属于三份公开附件；发布时另存 `app/build/outputs/mapping/probe/mapping.txt`，便于定位崩溃。
+正式构建保留双 ABI、三餐和完整的官方基础包，启用 R8 和资源缩减。暂存完成后，在 `build/reports/apk-size.md` 查看未签名 APK 的分类与异常路径。比较已发布版本或核对 80 MiB 上限，用[体积对账命令](apk-size.md)检查同口径的签名包。报告和 R8 映射表不属于三份公开附件；发布时另存 `app/build/outputs/mapping/probe/mapping.txt`，便于定位崩溃。
 
 ## 发布后与中断恢复
 

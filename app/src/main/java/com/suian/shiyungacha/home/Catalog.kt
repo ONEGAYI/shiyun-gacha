@@ -14,7 +14,7 @@ internal enum class PickerAxis(override val id: String, val label: String, varar
     FLAVOR("shiyun:facet/flavor", "口味", "savory" to "咸鲜", "sweet" to "香甜", "light" to "清淡",
         "spicy" to "辛辣", "rich" to "浓香"),
     METHOD("shiyun:facet/method", "做法", "steamed" to "蒸制", "boiled" to "水煮", "pan_fried" to "煎烙",
-        "baked" to "烘烤", "mixed" to "拌制", "fried" to "油炸", "braised" to "烧制"),
+        "baked" to "烘烤", "mixed" to "拌制", "fried" to "油炸", "braised" to "烧制", "brewed" to "冲调"),
     INGREDIENT("shiyun:facet/ingredient", "食材", "wheat" to "面粉", "grains" to "米谷", "egg_milk" to "蛋奶",
         "meat" to "肉类", "seafood" to "水产", "beans" to "豆类", "produce" to "蔬果");
 

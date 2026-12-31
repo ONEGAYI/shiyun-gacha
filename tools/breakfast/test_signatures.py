@@ -32,7 +32,9 @@ class Signature(unittest.TestCase):
         self.assertGreater(meat.rough,egg.rough+.14)
 
     def test_two_existing_dishes_use_the_android_meshes(self):
-        for recipe in MENU[-2:]:
+        native = [r for r in MENU if r.author == "native_dishes"]
+        self.assertCountEqual(["buns", "custard"], [r.slug for r in native])
+        for recipe in native:
             with self.subTest(dish=recipe.name):
                 item=dish(recipe,NATIVE)
                 groups={p.name for p in item.parts}
