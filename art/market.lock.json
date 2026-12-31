@@ -1,7 +1,7 @@
 {
   "format": 1,
   "files": {
-    "shiyun-index.json": "9a8938db66a35624d7fcb02a7a643cd13620bf71e62c025a6d88a09dea481ddd",
+    "shiyun-index.json": "94d3696fd08495a0fff7e5e376e10fb1c3ce21cdc9ab29c47e894f73a042c01a",
     "thumb-shaomai.webp": "7630d503690cd06754024a7944f89a04cf99935de457f9e634f05cfafe8421b1",
     "thumb-har_gow.webp": "6cb4f3d617d9f27bf99aaa2340e32b3f169e6d6286d8a3ca4999d6dd26e4a155",
     "thumb-lava_bun.webp": "2ebcf8b4e49dccff2d829dd8e7f7977a2c7b7e213f3f210ad6423cd68e9e48d3",
@@ -133,6 +133,26 @@
     "thumb-spaghetti.webp": "c807ca6e483eac39d7ed1fc389b1dc8369925851cbd78dd73b4d8d321fd39163",
     "thumb-pizza.webp": "ac74a72d1c40645058484038e1bbb4d2c0d78f5055fd3906759e6edd499d246b",
     "thumb-baked_rice.webp": "660b73398171cbc5d935929bbd97defa8e6ac6475e3f67072971d0775d851bd0",
-    "thumb-mushroom_soup.webp": "330e6e091e8320586586f6176b42ec0c6a4b5b455635c84d29601f6f5d70836c"
+    "thumb-mushroom_soup.webp": "330e6e091e8320586586f6176b42ec0c6a4b5b455635c84d29601f6f5d70836c",
+    "thumb-sushi.webp": "e3d3a7de715c7cc17c1f2d503ecc226498c3c753992e56a4377546d628b2aa39",
+    "thumb-onigiri.webp": "df92064da595e170c216ceafa6749a344e0add374444fcb46c3067983bd126fe",
+    "thumb-tonkatsu.webp": "5cc9bdc6d1ccab4f69fdaf1fea9c3d9f434db3514a5434907cd428e6cb6922f8",
+    "thumb-bibimbap.webp": "27082ce50e78c8f8b083de81738d44273285bfa86305cf989a30632822cf7d99",
+    "thumb-tteokbokki.webp": "812257d51791f7bd7551d0d4bf07333842cf4ddb23f903fce57eaed3bca4b997",
+    "thumb-smashed_cucumber.webp": "51d45c27538a7f613448e5636957882fa559f6f24f6c8cedfe5e7a8796d681a3",
+    "thumb-wood_ear_salad.webp": "5f634497c0f605771896455c9a25879bcfbbba9b2db66204379a2eedb31f67b2",
+    "thumb-fuqi_feipian.webp": "706f03b9c0715ca67e8f6512c1d7139bcf26a74cb814d272dfa57b47d3cce5cb",
+    "thumb-braised_duck_leg.webp": "3d6ff7bbf984d4e9871b5604cb07aa5a4553b7b57afb147df629de55072758b7",
+    "thumb-spiced_beef.webp": "f419981994895aed43e5948630e19583aea951e67b9d58f3d2e80128eb2d1b11",
+    "thumb-croissant.webp": "3aba6afd52a8143a0e500ca21a1b66de7073cdc39b834bf0734274606da454d2",
+    "thumb-toast.webp": "649ffae787a9efc83e9e47295dc432c33a448ebec4c2b5e7a0833ce6de6f93b2",
+    "thumb-egg_tart.webp": "8754ad00a814843499adb4b651c26c1652e316c4b965cd9b59e11a31a8824beb",
+    "thumb-pineapple_bun.webp": "6886bbf1fac3848731fb65bf6c9b4a33f456d444d01f846e025653a3d0612183",
+    "thumb-bagel.webp": "253fa9db9cba162183e887c3c474049fc5e4b18a777228e35a705970c45201c3",
+    "thumb-doughnut.webp": "42653e66c0d7ad570c0185c01b0d80f80831aae85267559d5e2ee58a64092ba6",
+    "thumb-fruit_platter.webp": "4b6ad83354a6a5aab3dac1066733ffb04389ed63123ac13ed77494b9b4d86b3e",
+    "thumb-chicken_salad.webp": "4f035d563bfef55a5c0c55068fd13bf1ab6ca631cc0430371c42fe91aad724d9",
+    "thumb-avocado_salad.webp": "5b40f055814a656ef232a0e6338113e9e5b2449af0a714003f202718dcc1291b",
+    "thumb-oatmeal.webp": "1b13c775b6535f0fcb1988f760539b7ab10983c275c02187889ee7a001f2d6d0"
   }
 }

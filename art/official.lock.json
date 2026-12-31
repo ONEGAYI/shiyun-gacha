@@ -2325,6 +2325,430 @@
           "西式蘑菇汤"
         ],
         "description": "蘑菇切片煸香，和奶油一起煮成浓汤，表面撒几粒黑胡椒。"
+      },
+      {
+        "model": "sushi",
+        "id": "sushi",
+        "pack": "western",
+        "name": "寿司",
+        "categories": [
+          "主食"
+        ],
+        "tags": [
+          "savory",
+          "mixed",
+          "grains",
+          "seafood",
+          "egg_milk"
+        ],
+        "aliases": [
+          "日式寿司",
+          "什锦寿司",
+          "寿司拼盘"
+        ],
+        "description": "白饭捏成小巧的握寿司，搭着鱼片和虾，旁边摆一排能看见内馅的海苔卷。"
+      },
+      {
+        "model": "onigiri",
+        "id": "onigiri",
+        "pack": "western",
+        "name": "饭团",
+        "categories": [
+          "主食",
+          "点心"
+        ],
+        "tags": [
+          "savory",
+          "mixed",
+          "grains",
+          "seafood"
+        ],
+        "aliases": [
+          "日式饭团",
+          "三角饭团",
+          "海苔饭团",
+          "鲑鱼饭团"
+        ],
+        "description": "米饭轻轻捏成三角，包进咸香鲑鱼，底部围一片海苔。"
+      },
+      {
+        "model": "tonkatsu",
+        "id": "tonkatsu",
+        "pack": "western",
+        "name": "日式炸猪排",
+        "categories": [
+          "主菜"
+        ],
+        "tags": [
+          "savory",
+          "rich",
+          "fried",
+          "meat",
+          "wheat"
+        ],
+        "aliases": [
+          "炸猪排",
+          "日式猪排",
+          "炸猪扒"
+        ],
+        "description": "金黄面包糠包着厚切猪排，切开露出嫩白肉心，搭配一捧细切包菜丝。"
+      },
+      {
+        "model": "bibimbap",
+        "id": "bibimbap",
+        "pack": "western",
+        "name": "石锅拌饭",
+        "categories": [
+          "主食",
+          "主菜"
+        ],
+        "tags": [
+          "spicy",
+          "mixed",
+          "grains",
+          "meat",
+          "produce",
+          "egg_milk",
+          "beans"
+        ],
+        "aliases": [
+          "韩式拌饭",
+          "韩式石锅拌饭",
+          "韩国拌饭"
+        ],
+        "description": "热石锅里铺上米饭，蔬菜和牛肉围着煎蛋，趁热把辣酱和锅底焦饭拌匀。"
+      },
+      {
+        "model": "tteokbokki",
+        "id": "tteokbokki",
+        "pack": "western",
+        "name": "韩式炒年糕",
+        "categories": [
+          "主食",
+          "点心"
+        ],
+        "tags": [
+          "spicy",
+          "sweet",
+          "stir_fried",
+          "grains",
+          "seafood",
+          "egg_milk",
+          "produce"
+        ],
+        "aliases": [
+          "辣炒年糕",
+          "韩式辣炒年糕",
+          "韩国炒年糕"
+        ],
+        "description": "圆柱年糕裹着甜辣红酱，搭上折起的薄鱼饼、葱圈和对半切开的水煮蛋。"
+      },
+      {
+        "model": "smashed_cucumber",
+        "id": "smashed_cucumber",
+        "name": "拍黄瓜",
+        "categories": [
+          "配菜"
+        ],
+        "tags": [
+          "light",
+          "mixed",
+          "produce"
+        ],
+        "aliases": [
+          "凉拌黄瓜",
+          "蒜泥拍黄瓜",
+          "拍青瓜"
+        ],
+        "description": "黄瓜带皮拍裂，切成不规则的小段，蒜末和醋汁顺着裂口渗进去。"
+      },
+      {
+        "model": "wood_ear_salad",
+        "id": "wood_ear_salad",
+        "name": "凉拌木耳",
+        "categories": [
+          "配菜"
+        ],
+        "tags": [
+          "savory",
+          "mixed",
+          "produce"
+        ],
+        "aliases": [
+          "凉拌黑木耳",
+          "洋葱拌木耳"
+        ],
+        "description": "木耳焯过水，和紫洋葱、香菜一起拌，薄薄的耳片卷着酸香料汁。"
+      },
+      {
+        "model": "fuqi_feipian",
+        "id": "fuqi_feipian",
+        "name": "夫妻肺片",
+        "categories": [
+          "主菜",
+          "配菜"
+        ],
+        "tags": [
+          "spicy",
+          "mixed",
+          "meat",
+          "produce"
+        ],
+        "aliases": [
+          "红油肺片",
+          "四川夫妻肺片"
+        ],
+        "description": "薄切的牛肉与牛肚拌上红油，花生碎和芹菜末落在蜂窝状的肚片上。"
+      },
+      {
+        "model": "braised_duck_leg",
+        "id": "braised_duck_leg",
+        "name": "卤鸭腿",
+        "categories": [
+          "主菜"
+        ],
+        "tags": [
+          "rich",
+          "savory",
+          "braised",
+          "meat",
+          "produce"
+        ],
+        "aliases": [
+          "卤水鸭腿",
+          "酱鸭腿"
+        ],
+        "description": "鸭腿慢卤到皮色红褐，切开后连皮带肉装盘，淋上一点卤汁。"
+      },
+      {
+        "model": "spiced_beef",
+        "id": "spiced_beef",
+        "name": "酱牛肉",
+        "categories": [
+          "主菜",
+          "配菜"
+        ],
+        "tags": [
+          "savory",
+          "braised",
+          "meat"
+        ],
+        "aliases": [
+          "五香酱牛肉",
+          "酱牛腱",
+          "卤牛肉"
+        ],
+        "description": "牛腱酱熟晾凉，逆着纹理切薄片，切面透出浅色的筋花。"
+      },
+      {
+        "model": "croissant",
+        "id": "croissant",
+        "pack": "western",
+        "name": "牛角包",
+        "categories": [
+          "主食",
+          "点心"
+        ],
+        "tags": [
+          "rich",
+          "baked",
+          "wheat",
+          "egg_milk"
+        ],
+        "aliases": [
+          "可颂",
+          "牛角面包",
+          "羊角包"
+        ],
+        "description": "面团裹着黄油反复折叠，卷成牛角形，酥壳下藏着层层蜂窝。"
+      },
+      {
+        "model": "toast",
+        "id": "toast",
+        "pack": "western",
+        "name": "吐司",
+        "categories": [
+          "主食"
+        ],
+        "tags": [
+          "light",
+          "baked",
+          "wheat",
+          "egg_milk"
+        ],
+        "aliases": [
+          "吐司面包",
+          "白吐司",
+          "厚切吐司"
+        ],
+        "description": "烤到外皮金黄的吐司切成厚片，里面是松软细密的白色面包芯。"
+      },
+      {
+        "model": "egg_tart",
+        "id": "egg_tart",
+        "pack": "western",
+        "name": "蛋挞",
+        "categories": [
+          "点心"
+        ],
+        "tags": [
+          "sweet",
+          "baked",
+          "wheat",
+          "egg_milk"
+        ],
+        "aliases": [
+          "葡式蛋挞",
+          "葡挞"
+        ],
+        "description": "层层酥皮托着嫩滑的蛋奶馅，挞面烤出深浅不一的焦糖斑。"
+      },
+      {
+        "model": "pineapple_bun",
+        "id": "pineapple_bun",
+        "pack": "western",
+        "name": "菠萝包",
+        "categories": [
+          "点心",
+          "主食"
+        ],
+        "tags": [
+          "sweet",
+          "baked",
+          "wheat",
+          "egg_milk"
+        ],
+        "aliases": [
+          "港式菠萝包",
+          "菠萝面包"
+        ],
+        "description": "面包顶上的金黄酥皮烤出菠萝纹，掰开是柔软的面包芯。"
+      },
+      {
+        "model": "bagel",
+        "id": "bagel",
+        "pack": "western",
+        "name": "贝果",
+        "categories": [
+          "主食"
+        ],
+        "tags": [
+          "savory",
+          "baked",
+          "wheat"
+        ],
+        "aliases": [
+          "贝果面包",
+          "芝麻贝果"
+        ],
+        "description": "圆环面包外皮薄韧，横切开来，紧实的面包芯里散着细小气孔。"
+      },
+      {
+        "model": "doughnut",
+        "id": "doughnut",
+        "pack": "western",
+        "name": "甜甜圈",
+        "categories": [
+          "点心"
+        ],
+        "tags": [
+          "sweet",
+          "fried",
+          "wheat",
+          "egg_milk",
+          "sugar"
+        ],
+        "aliases": [
+          "甜甜圈面包",
+          "甜面圈",
+          "唐纳滋"
+        ],
+        "description": "油炸面圈淋上糖霜，沿边缘挂着几滴甜釉，撒少许彩针。"
+      },
+      {
+        "model": "fruit_platter",
+        "id": "fruit_platter",
+        "pack": "drinks-soups",
+        "name": "水果拼盘",
+        "categories": [
+          "点心"
+        ],
+        "tags": [
+          "sweet",
+          "cold",
+          "produce"
+        ],
+        "aliases": [
+          "果盘",
+          "时令果盘",
+          "水果盘"
+        ],
+        "description": "几种新鲜水果切块装盘，带皮瓜片和酸甜果肉搭在一起。"
+      },
+      {
+        "model": "chicken_salad",
+        "id": "chicken_salad",
+        "pack": "western",
+        "name": "鸡胸肉沙拉",
+        "categories": [
+          "主菜",
+          "配菜"
+        ],
+        "tags": [
+          "light",
+          "mixed",
+          "produce",
+          "meat"
+        ],
+        "aliases": [
+          "鸡肉沙拉",
+          "鸡胸沙拉",
+          "烤鸡胸肉沙拉"
+        ],
+        "description": "烤鸡胸斜切成片，露出浅色肉心，搭上脆生菜和小番茄。"
+      },
+      {
+        "model": "avocado_salad",
+        "id": "avocado_salad",
+        "pack": "western",
+        "name": "牛油果沙拉",
+        "categories": [
+          "配菜"
+        ],
+        "tags": [
+          "light",
+          "mixed",
+          "produce",
+          "egg_milk"
+        ],
+        "aliases": [
+          "鳄梨沙拉",
+          "牛油果蔬菜沙拉"
+        ],
+        "description": "牛油果薄片在青菜上扇形铺开，配上鲜红的草莓和几块菲达奶酪。"
+      },
+      {
+        "model": "oatmeal",
+        "id": "oatmeal",
+        "pack": "drinks-soups",
+        "name": "燕麦碗",
+        "categories": [
+          "主食"
+        ],
+        "tags": [
+          "light",
+          "sweet",
+          "boiled",
+          "grains",
+          "produce",
+          "egg_milk"
+        ],
+        "aliases": [
+          "苹果燕麦粥",
+          "热燕麦粥",
+          "牛奶燕麦碗"
+        ],
+        "description": "燕麦片和牛奶煮到软糯，碗面放上鲜切苹果片和坚果。"
       }
     ]
   },
@@ -2334,48 +2758,48 @@
         "format": 1,
         "id": "@shiyun/base",
         "name": "食运家常",
-        "version": "1.5.0",
+        "version": "1.6.0",
         "authors": [
           "食运制作组"
         ],
-        "description": "89 道餐品，从家常三餐到周末火锅、烧烤和夜宵。",
+        "description": "94 道餐品，有家常三餐、爽口凉菜、卤味，以及周末的火锅和烧烤。",
         "textureLayouts": {
           "assets/shiyun/food/egg/textures/plate.png": "plate-v1",
           "assets/shiyun/food/egg/textures/egg.png": "egg-v1"
         }
       },
-      "sha256": "5ab508d13fdd272cbbe534fc636b6bed7a60c3a8535165be0e3a819ad61d24dd"
+      "sha256": "9b53c5215604f25f40ea459853e355cfe468af4310c55ea5b34d4e23725e5dcf"
     },
     "drinks-soups": {
       "manifest": {
         "format": 1,
         "id": "@shiyun/drinks-soups",
         "name": "饮品与汤",
-        "version": "1.2.0",
+        "version": "1.3.0",
         "authors": [
           "食运制作组"
         ],
-        "description": "19 款饮品、甜点与汤。早餐来杯牛奶，正餐配一碗汤，下午尝尝杨枝甘露。"
+        "description": "21 款饮品、汤羹和甜点。早餐吃碗热燕麦，正餐配一碗汤，下午来份鲜果或茶饮。"
       },
-      "sha256": "c37bfb3d691b3c52867574ccfb10d3e9912aab48c37632c6a0976c6962315717"
+      "sha256": "4e889c27fccb8142ddee3ab0eb0c5867bcbaf52b93c96e854b2818052d1ee977"
     },
     "western": {
       "manifest": {
         "format": 1,
         "id": "@shiyun/western",
-        "name": "西餐",
-        "version": "1.1.0",
+        "name": "西餐、日韩与烘焙",
+        "version": "1.2.0",
         "authors": [
           "食运制作组"
         ],
-        "description": "汉堡、薯条、拉面和炸鸡之外，还有牛排、意大利面、披萨与焗饭。"
+        "description": "21 道餐品，从牛排、寿司、石锅拌饭到各式面包、蛋挞和沙拉。"
       },
-      "sha256": "1a51422be7d9a8cc389a298d58f886beededff54f240896c7b777685d2486854"
+      "sha256": "460e828c76b39f369acb4e5e64c7ec9b710a455c57fb4c936e2c434c8caadc1f"
     }
   },
   "reports": {
-    "catalog.csv": "90f75e52b1246c302ee4a312064908fe57b7ee11d8556635eb819f7e4da6b02d",
-    "plates.json": "f09278c1ca5f3d3acaa90e7ec6da971114c36875d66dc496f010c3284bfd8496",
+    "catalog.csv": "9e97d1d3498f20b5c3dbd0b70cc85e61ca49e3b0834ddad6547d00d93ddcf335",
+    "plates.json": "e8061587e163f40d7f4abc80069d5528aebc407b62246c64c8d3e15daf92830f",
     "bowl.json": "106b9735cb5fc401c4e1614a4b8b1e24e33bfc1c8f5b87105be8f0eda9651689"
   },
   "legacy": {
@@ -2611,6 +3035,46 @@
     "feast-trays/assets/feast/mesh/baked_rice.tray": "1401fa22100f4ec7735a0dee22f8b04a91ba9b1102b5e9615741210e4587c7b0",
     "feast-signs/assets/feast/ink/baked_rice.png": "67a41bb74053d0c62f5455deea2ab2f0aa07aa5203f2258d5c1ce6f0771dd222",
     "feast-trays/assets/feast/mesh/mushroom_soup.tray": "a686e8a186fe1db5fa0d27211be9783cc839638f847d88ce43a008d4a683da24",
-    "feast-signs/assets/feast/ink/mushroom_soup.png": "54daddfbb6c8df667a3feb8eb81b4adce239c43eff2193076916230181f7151d"
+    "feast-signs/assets/feast/ink/mushroom_soup.png": "54daddfbb6c8df667a3feb8eb81b4adce239c43eff2193076916230181f7151d",
+    "feast-trays/assets/feast/mesh/sushi.tray": "dfe857f507a2ffa238bb1ce3f24e6b478625540f3c4fe30e4c62581008fcc474",
+    "feast-signs/assets/feast/ink/sushi.png": "74dbfd63c0b99d5f464032797af2fedc76894094e2880f38b485cb0a86ac6d32",
+    "feast-trays/assets/feast/mesh/onigiri.tray": "466b74ebbeb58a45f088368a0943e4aa97c6b1767e637c4d4684c88173196cb2",
+    "feast-signs/assets/feast/ink/onigiri.png": "fa218e20d98a75278295c5f75ed844bdcc7b3fa11d306c1cd4c33c9e3a03c62b",
+    "feast-trays/assets/feast/mesh/tonkatsu.tray": "50070f5b01d488967d72980d6acc896719cd1d1193197e57243115dd82b1b185",
+    "feast-signs/assets/feast/ink/tonkatsu.png": "a40571dc57d35822058d2a6905a86223e1f5b011611e55915d05ca32174c7504",
+    "feast-trays/assets/feast/mesh/bibimbap.tray": "e4e01b6ece05c9075a32312937125554eab23bcb1693907734992fe3332ac5d1",
+    "feast-signs/assets/feast/ink/bibimbap.png": "32930dd35af7a9b6eb32c1fab158d2e0cbbdb8c6203d5603215238a54e839605",
+    "feast-trays/assets/feast/mesh/tteokbokki.tray": "aeb39c2a000bc0db496af6afee036306a5b7df25cae5e8c54886e388f48b3f56",
+    "feast-signs/assets/feast/ink/tteokbokki.png": "94483268e33102ce1a3dc9fb791a6feadaa31f9fa98ca523f148dbffba069ba3",
+    "feast-trays/assets/feast/mesh/smashed_cucumber.tray": "3a233ef7cdfd21adb64735bd675020f81499f9f49c682d1ff8b4bf34043633f2",
+    "feast-signs/assets/feast/ink/smashed_cucumber.png": "3ed3f280f8dbc887c33e496eb24a847cd070fc37fc88de574b86f77d4fee976a",
+    "feast-trays/assets/feast/mesh/wood_ear_salad.tray": "f36712ab9e999d6e3e98b04d9872660fb404f283f5efca296f45028c742abb18",
+    "feast-signs/assets/feast/ink/wood_ear_salad.png": "47eb10570bc05b2dca8ae6580782168b290c246d6ac8336dc9f11228b45983b0",
+    "feast-trays/assets/feast/mesh/fuqi_feipian.tray": "eee9472b398208a4120dc7387deb4e961165933c75ce2d64fd0bc203b38d8513",
+    "feast-signs/assets/feast/ink/fuqi_feipian.png": "e013da01aed8aa02afca88eb764dc4d30d296bf55fd9c79231ff835e714e78f7",
+    "feast-trays/assets/feast/mesh/braised_duck_leg.tray": "6173dd03796d8072783ee4c16394f93e1f51db2f31249c6baed8bd03540c1550",
+    "feast-signs/assets/feast/ink/braised_duck_leg.png": "73238a3837c064d4d687ee66ac9439afb190fedddb0136b70f29d831b6d12090",
+    "feast-trays/assets/feast/mesh/spiced_beef.tray": "7db0c803df8c2153ed127cd80ef063e20420f54a357ed1d773413519ac96caee",
+    "feast-signs/assets/feast/ink/spiced_beef.png": "e1dec57b99cfb4bf0e90ccf0da34d3e8bfeb220bf08bf889f814dc2023de3aef",
+    "feast-trays/assets/feast/mesh/croissant.tray": "d5dc9827e4e6fc87721a58a82d5f560af0b27915cfb01e504029f34e83b32ca7",
+    "feast-signs/assets/feast/ink/croissant.png": "08e44e57a1b815cbf57f10274b44fb585cd0ad0c41ea3a284e008657feb53521",
+    "feast-trays/assets/feast/mesh/toast.tray": "f78a01f9ee29fc334e56183b70ac902cb80573c09a03ea261b1eb49de9c53d35",
+    "feast-signs/assets/feast/ink/toast.png": "de8420265ad1451f2f054a7f03f51a0e3433f1bcd154a89e451c10ec7cd41ada",
+    "feast-trays/assets/feast/mesh/egg_tart.tray": "8dc373cd4e7aed30fd891af3bd4df9b05ddc192b5de49e68454b2bc578f8e96a",
+    "feast-signs/assets/feast/ink/egg_tart.png": "9ef96f01d3810f008d9e050430483781a80e75e9f6a5e1d047081df78c4488c3",
+    "feast-trays/assets/feast/mesh/pineapple_bun.tray": "4c8c6dfdd7a100f36f3e191c175478f397170479f5208e9e553bf206d762eb58",
+    "feast-signs/assets/feast/ink/pineapple_bun.png": "f10d09bb92de5a503d325fc565a18798330e1e68cdcece7f39111f3491a94626",
+    "feast-trays/assets/feast/mesh/bagel.tray": "8825d845380a559ec45631a266f4babfdec98cfe378663949371b891cc362314",
+    "feast-signs/assets/feast/ink/bagel.png": "b547214f682a4790bdafbc2a88e3a46251af26f9e4d6675b6fad5d341a6363aa",
+    "feast-trays/assets/feast/mesh/doughnut.tray": "8780c671c41e6e5b258bf3e7dd3317cc934e438107bf10ad6c722a94c60ed033",
+    "feast-signs/assets/feast/ink/doughnut.png": "3df05cd03a82f4d4a1347cd0be3cd29e86645bdb8f2688c2d7c8cedbc7c4335b",
+    "feast-trays/assets/feast/mesh/fruit_platter.tray": "e823e6cdb2e16cb25048290a32ef861db947ee5a6318fb7e6bf93f60d3ca88f0",
+    "feast-signs/assets/feast/ink/fruit_platter.png": "dc036d51a16021c2361eb273e718b23e83d95053e65903ae37f9b524ea8907b7",
+    "feast-trays/assets/feast/mesh/chicken_salad.tray": "8a7591cb5dce0f5cf6b34adaef1c9f9d4dfaa5b78ca956087b2ade9524c637f6",
+    "feast-signs/assets/feast/ink/chicken_salad.png": "d8e813af387bde84668f88c9be19d34133ec809c583c511cc5d8f828bb14b0bf",
+    "feast-trays/assets/feast/mesh/avocado_salad.tray": "087c224c6ec1c903f8bd211ba0d2f3a9427213cb3865d6a8ea63ba02035ee349",
+    "feast-signs/assets/feast/ink/avocado_salad.png": "3132cc714576799761737ca6d04e04ccf5bd3bea423f49a3a47eeb93eeb7bcd2",
+    "feast-trays/assets/feast/mesh/oatmeal.tray": "0b0a1ebc92ecb3fea638f2131024d65acaf75c8b4ae39b44d1be8400e3a2ab9a",
+    "feast-signs/assets/feast/ink/oatmeal.png": "8ce2f67f9c97b4a71c7cd39a15cb51b3271d227f579d4a797a682bd4c54d235c"
   }
 }
