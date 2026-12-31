@@ -67,8 +67,8 @@ from pathlib import Path
 import sys
 
 kit = Path(sys.argv[1]).resolve()
-if (kit / "SDK_VERSION").read_text(encoding="utf-8").strip() != "1.0.1":
-    raise SystemExit("这份配方使用食运制作套件 1.0.1")
+if (kit / "SDK_VERSION").read_text(encoding="utf-8").strip() != "1.1.0":
+    raise SystemExit("这份配方使用食运制作套件 1.1.0")
 sys.path[:0] = [str(kit / "tools/pack"), str(kit / "tools/breakfast")]
 
 import collection

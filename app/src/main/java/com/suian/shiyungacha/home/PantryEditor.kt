@@ -48,6 +48,7 @@ internal val LocalPackLibrary = staticCompositionLocalOf { PackLibrary() }
 internal fun PantryEditor(
     draft: EditBasket, menus: List<MealMenu>, selectedId: String?,
     saved: Boolean, adding: Boolean, actions: PickerActions, transfer: MenuTransfer, home: HomeControl,
+    openMarket: (() -> Unit)?,
 ) = key(draft.menu.id) {
     val menu = draft.menu
     val library = LocalPackLibrary.current
@@ -83,7 +84,7 @@ internal fun PantryEditor(
             }
         }
         if (!typing) PantryFoot(picked.size, draft.plan.counts.values.sum().coerceAtLeast(1), adding,
-            { drawer = Drawer.CHOSEN }, actions.plan, save)
+            { drawer = Drawer.CHOSEN }, actions.plan, save, openMarket)
     }
     conflict?.let { id ->
         stock.find { it.id == id }?.let { dish ->
@@ -211,6 +212,7 @@ internal fun PantryUpdateBell(pending: Boolean, open: () -> Unit) {
 @Composable
 private fun PantryFoot(
     selected: Int, amount: Int, adding: Boolean, chosen: () -> Unit, plan: () -> Unit, save: (Boolean) -> Unit,
+    openMarket: (() -> Unit)?,
 ) {
     PantryRule()
     Column(Modifier.padding(horizontal = 14.dp).padding(bottom = 12.dp)) {
@@ -222,6 +224,15 @@ private fun PantryFoot(
                 Text("$selected", style = ink(18, Pantry.jade))
                 Text(" 道 ", style = ink(15, Pantry.ink))
                 Box(Modifier.rotate(180f)) { Mark(Symbol.Down, Pantry.hint, 17.dp) }
+            }
+            if (openMarket != null) {
+                BoxWithConstraints(Modifier.weight(1f).heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClick = openMarket)
+                    .semantics { contentDescription = "餐品市场" }, contentAlignment = Alignment.Center) {
+                    Text(if (maxWidth < 84.dp) "市场" else "餐品市场",
+                        Modifier.background(Pantry.soft, CircleShape).padding(horizontal = 9.dp, vertical = 5.dp),
+                        style = ink(15, Pantry.jade), maxLines = 1)
+                }
             }
             Row(Modifier.heightIn(min = 48.dp).clickable(enabled = !adding && selected > 0,
                 role = Role.Button, onClick = plan), verticalAlignment = Alignment.CenterVertically) {

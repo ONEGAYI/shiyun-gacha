@@ -30,7 +30,7 @@ internal class PackComparison(base: PackLibrary, val old: ResourcePack, candidat
         it != "manifest.json" && !old.sameFile(it, candidate)
     }
     val effective = buildSet {
-        val paths = base.packs.flatMapTo(mutableSetOf()) { it.paths } + added
+        val paths = base.layers.flatMapTo(mutableSetOf()) { it.paths } + added
         for (path in paths) {
             if (!path.startsWith("assets/")) continue
             val from = base.provider(path)
@@ -49,13 +49,17 @@ private class PackIndex(private val folder: File) {
     // 随应用首次交付只做一次，不能把“用户已卸载”误当成“尚未安装”。
     var seeded = false
         private set
+    // 只有 v2 索引有市场区；空数组同样代表已经交付，不能在重开时补回已移除的精选。
+    var marketReady = false
+        private set
 
     fun read(files: List<File>, load: (File) -> ResourcePack): PackLibrary {
         val archives = files.filter { it.extension == "sypack" }.associateBy { it.name }
         try {
             val data = if (index.exists()) JSONObject(index.readText()) else null
-            if (data != null) require(data.getInt("version") == 1)
+            if (data != null) require(data.getInt("version") in 1..2)
             seeded = data?.optBoolean("seeded") == true
+            marketReady = data?.getInt("version") == 2
             val copies = data?.optJSONObject("copies")
             val failures = mutableListOf<String>()
             val recoverable = mutableListOf<ResourcePack>()
@@ -103,8 +107,10 @@ private class PackIndex(private val folder: File) {
                     }
                 }
             }
+            val market = if (marketReady) readMarketLayer(data!!.getJSONArray("market"), archives, failures, load)
+                else MarketLayer()
             val damage = if (failures.isEmpty()) null else PackDamage(failures, recoverable)
-            return PackLibrary(enabled, disabled, previous, damage)
+            return PackLibrary(enabled, disabled, previous, damage, market)
         } catch (e: java.util.concurrent.CancellationException) {
             throw e
         } catch (e: PackError) {
@@ -114,7 +120,7 @@ private class PackIndex(private val folder: File) {
         }
     }
 
-    fun save(next: PackLibrary, markSeeded: Boolean = seeded) {
+    fun save(next: PackLibrary, markSeeded: Boolean, markMarket: Boolean) {
         val data = JSONObject()
             .put("version", 1)
             .put("seeded", markSeeded)
@@ -125,6 +131,7 @@ private class PackIndex(private val folder: File) {
                 it.file.name to JSONObject().put("id", it.manifest.id).put("name", it.manifest.name)
             }))
             .put("previous", JSONObject(next.previous.mapValues { it.value.name }))
+        if (markMarket) next.marketLayer.writeIndex(data)
         val temp = File.createTempFile("index-", ".part", folder)
         try {
             temp.outputStream().use { out ->
@@ -133,6 +140,7 @@ private class PackIndex(private val folder: File) {
             }
             Files.move(temp.toPath(), index.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             seeded = markSeeded
+            marketReady = markMarket
         } finally {
             temp.delete()
         }
@@ -143,6 +151,7 @@ internal class PackStore private constructor(
     private val folder: File,
     val bundles: Map<BundledPack, BundledSource>,
     private val verifyImage: (String, ByteArray) -> Unit,
+    private val marketAssets: MarketAssets? = null,
 ) {
     constructor(
         folder: File, bundled: (() -> InputStream)? = null,
@@ -152,6 +161,13 @@ internal class PackStore private constructor(
     val bundled get() = bundles[BundledPack.BASE]?.open
 
     companion object {
+        fun marketFamily(folder: File, openAsset: (String) -> InputStream) =
+            marketFamily(folder, openAsset, PackImage::verify)
+
+        fun marketFamily(
+            folder: File, openAsset: (String) -> InputStream, verifyImage: (String, ByteArray) -> Unit,
+        ) = PackStore(folder, emptyMap(), verifyImage, MarketAssets(openAsset))
+
         fun family(
             folder: File, openAsset: (String) -> InputStream,
             verifyImage: (String, ByteArray) -> Unit = PackImage::verify,
@@ -161,6 +177,7 @@ internal class PackStore private constructor(
     }
 
     private val index = PackIndex(folder)
+    private val firstDelivery get() = if (marketAssets != null) !index.marketReady else bundles.isNotEmpty() && !index.seeded
     @Volatile var published: PackLibrary? = null
         private set
 
@@ -192,7 +209,7 @@ internal class PackStore private constructor(
     @Synchronized
     fun open(): PackLibrary {
         val loaded = published ?: loadInstalled()
-        if (bundles.isEmpty() || index.seeded || loaded.damage != null) {
+        if (!firstDelivery || loaded.damage != null) {
             published = loaded
             return loaded
         }
@@ -208,6 +225,7 @@ internal class PackStore private constructor(
 
     // 先校验全部新包，再一次切换索引。同 ID 的已装包（含停用项）只能由用户主动替换。
     private fun seed(loaded: PackLibrary): PackLibrary {
+        if (marketAssets != null) return installMarket(loaded, marketAssets.featured())
         val staged = mutableListOf<PackReview>()
         try {
             for (source in bundles.values) {
@@ -218,7 +236,8 @@ internal class PackStore private constructor(
             }
             val additions = staged.map { it.pack }.filterNot { it.manifest.id in loaded.installed }
             return commit(additions) { copies ->
-                publish(PackLibrary(loaded.packs + copies, loaded.disabled, loaded.previous), markSeeded = true)
+                publish(PackLibrary(loaded.packs + copies, loaded.disabled, loaded.previous, marketLayer = loaded.marketLayer),
+                    markSeeded = true)
             }
         } finally {
             staged.forEach { it.close() }
@@ -232,6 +251,7 @@ internal class PackStore private constructor(
         // 卸载只撤销索引引用；旧餐仍可能按需读图。下次冷启动才回收无引用的私有副本。
         val live = loaded.installed.values.mapTo(hashSetOf()) { it.file }
         live.addAll(loaded.previous.values)
+        live.addAll(loaded.marketLayer.copies.map { it.pack.file })
         for (file in files) {
             val staged = file.extension == "part" && (file.name.startsWith("import-") || file.name.startsWith("index-"))
             // 部分读出时不能从可用包反推哪些文件已被卸载。
@@ -252,7 +272,17 @@ internal class PackStore private constructor(
     private fun stage(
         input: InputStream, current: PackLibrary, compareUpdates: Boolean, expectedId: String?,
         checkActive: () -> Unit = {},
-    ): PackReview {
+    ): PackReview = stageArchive(input, checkActive) { pack ->
+        if (expectedId != null && pack.manifest.id != expectedId)
+            throw PackError("随附包 ID 不符，应为 $expectedId，实际为 ${pack.manifest.id}")
+        if (!compareUpdates && pack.manifest.id in current.installed)
+            throw PackError("已安装 " + pack.manifest.id + "，请在资源包设置中比较后替换")
+        PackReview(pack, current)
+    }
+
+    private fun <T> stageArchive(
+        input: InputStream, checkActive: () -> Unit = {}, prepare: (ResourcePack) -> T,
+    ): T {
         checkActive()
         val temp = File.createTempFile("import-", ".part", folder)
         try {
@@ -274,11 +304,7 @@ internal class PackStore private constructor(
             checkActive()
             val pack = PackArchive.read(temp, verifyImage, checkActive)
             checkActive()
-            if (expectedId != null && pack.manifest.id != expectedId)
-                throw PackError("随附包 ID 不符，应为 $expectedId，实际为 ${pack.manifest.id}")
-            if (!compareUpdates && pack.manifest.id in current.installed)
-                throw PackError("已安装 " + pack.manifest.id + "，请在资源包设置中比较后替换")
-            return PackReview(pack, current)
+            return prepare(pack)
         } catch (error: Throwable) {
             temp.delete()
             throw error
@@ -323,11 +349,51 @@ internal class PackStore private constructor(
     }
 
     @Synchronized
+    fun commitMarket(base: PackLibrary, files: List<MarketFile>): PackLibrary {
+        checkCurrent(base)
+        return installMarket(base, files.map { file -> MarketInstall(file.source, file.item) { file.file.inputStream() } })
+    }
+
+    private fun installMarket(base: PackLibrary, incoming: List<MarketInstall>): PackLibrary {
+        val batch = base.checkedBatch(incoming)
+        val staged = mutableListOf<ResourcePack>()
+        try {
+            for (request in batch) {
+                if (request.source.builtIn && request.source.subscriptionId != marketAssets?.official?.subscriptionId)
+                    throw PackError("请先在市场确认更换官方目录")
+                request.open().use { input ->
+                    staged += stageArchive(input) { pack ->
+                        pack.checkMarketDish(request.item)
+                        pack
+                    }
+                }
+            }
+            return commit(staged) { copies ->
+                val items = base.marketLayer.items.toMutableMap()
+                for ((file, pack) in batch.zip(copies)) {
+                    val old = items[file.item.id]
+                    val copy = MarketCopy(pack, file.source.subscriptionId, file.source.name, file.item.sha256)
+                    items[file.item.id] = MarketChange(copy, old?.current, old?.enabled ?: true)
+                }
+                publish(base.withMarket(MarketLayer(items)))
+            }
+        } finally {
+            staged.forEach { it.file.delete() }
+        }
+    }
+
+    @Synchronized
+    fun editMarket(base: PackLibrary, foodId: String, change: MarketEdit): PackLibrary {
+        checkCurrent(base)
+        return publish(base.withMarket(base.marketLayer.edit(foodId, change)))
+    }
+
+    @Synchronized
     fun apply(base: PackLibrary, order: PackOrder): PackLibrary {
         checkCurrent(base)
         val next = base.arranged(order)
         // 旧副本损坏时推迟首次交付，直到用户明确移除；本次仍只有一个索引提交点。
-        if (bundles.isNotEmpty() && !index.seeded && next.damage == null) return seed(next)
+        if (firstDelivery && next.damage == null) return seed(next)
         return publish(next)
     }
 
@@ -348,7 +414,8 @@ internal class PackStore private constructor(
         if (next.damage != null) throw PackError("请先在资源包列表中移除无法读取的副本")
         // 冷启动会重新读取所有已装包，包括停用项。写索引前校验同一批副本。
         next.installed.values.forEach(::validate)
-        index.save(next, markSeeded)
+        next.marketLayer.copies.forEach { it.verify() }
+        index.save(next, markSeeded, index.marketReady || marketAssets != null || next.market.isNotEmpty())
         published = next
         return next
     }

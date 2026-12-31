@@ -40,8 +40,10 @@ internal class PackLibrary(
     // 只留私有副本的引用。回退时才读，不参与当前解析或依赖判断。
     val previous: Map<String, File> = emptyMap(),
     val damage: PackDamage? = null,
+    val marketLayer: MarketLayer = MarketLayer(),
 ) {
     val order = PackOrder(packs.map { it.manifest.id }, disabled.map { it.manifest.id })
+    val market: Map<String, MarketInstalled> = marketLayer.installed
     val installed = (packs + disabled).associateBy { it.manifest.id }
     init {
         if (installed.size != packs.size + disabled.size) throw PackError("安装列表含有重复的包 ID，请检查资源包")
@@ -53,6 +55,7 @@ internal class PackLibrary(
             order.enabled.map(installed::getValue), order.disabled.map(installed::getValue) + restored,
             previous.filterKeys { it in order.enabled || it in order.disabled },
             damage.takeUnless { order.removeDamaged },
+            marketLayer,
         )
     }
 
@@ -61,20 +64,27 @@ internal class PackLibrary(
         val old = installed[id]
         if (old != null) {
             fun replace(list: List<ResourcePack>) = list.map { if (it.manifest.id == id) pack else it }
-            return PackLibrary(replace(packs), replace(disabled), previous + (id to old.file), damage)
+            return PackLibrary(replace(packs), replace(disabled), previous + (id to old.file), damage, marketLayer)
         }
-        return if (position == null) PackLibrary(packs, listOf(pack) + disabled, previous, damage)
-        else PackLibrary(packs.toMutableList().apply { add(position, pack) }, disabled, previous, damage)
+        return if (position == null) PackLibrary(packs, listOf(pack) + disabled, previous, damage, marketLayer)
+        else PackLibrary(packs.toMutableList().apply { add(position, pack) }, disabled, previous, damage, marketLayer)
     }
 
+    fun withMarket(layer: MarketLayer) = PackLibrary(packs, disabled, previous, damage, layer)
+
+    // 本地整包可以按路径显式覆盖市场单菜，但两边的安装和启停完全独立。
+    val layers = packs + marketLayer.active
     private val files = buildMap<String, MutableList<ResourcePack>> {
-        for (pack in packs) for (path in pack.paths) {
-            if (path.startsWith("assets/")) getOrPut(path) { mutableListOf() }.add(pack)
+        val shared = marketLayer.labels
+        for (pack in layers) for (path in pack.paths) {
+            if (!path.startsWith("assets/")) continue
+            if (path in shared && installed[pack.manifest.id] !== pack && shared[path] !== pack) continue
+            getOrPut(path) { mutableListOf() }.add(pack)
         }
     }
     private val pathsByFood = files.keys.groupBy(::foodIdAt)
     val foods = buildMap {
-        for (pack in packs) for ((id, food) in pack.foods) {
+        for (pack in layers) for ((id, food) in pack.foods) {
             if (id !in this) put(id, food)
         }
     }

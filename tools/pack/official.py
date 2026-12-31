@@ -10,6 +10,7 @@ import tempfile
 from zipfile import BadZipFile, ZipFile
 
 import sypack
+from handoff import publish_files
 from sypack import require
 
 HERE = Path(__file__).resolve().parent
@@ -184,10 +185,8 @@ def pin(release, lock=LOCK):
         candidate = _stage(release, work)
         if (release / "legacy").exists():
             candidate["legacy"] = _legacy(release / "legacy", work, candidate["catalog"])
-        staged = work / lock.name
-        staged.write_text(json.dumps(candidate, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
-                          encoding="utf-8", newline="\n")
-        staged.replace(lock)
+        data = json.dumps(candidate, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+        publish_files({lock: data.encode("utf-8")})
 
 
 def _check_lock(locked, actual):
@@ -214,23 +213,17 @@ def prepare(release, build, lock=LOCK):
     require(lock.is_file(), f"请恢复应用仓的锁文件：{lock}")
     locked = _read_json(lock)
     build.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=build) as temp, ExitStack() as rollback:
+    with tempfile.TemporaryDirectory(dir=build) as temp:
         work = Path(temp)
         _check_lock(locked, _stage(release, work))
+        staged = {}
         for file, directory in OUTPUTS.items():
             dest = build / directory / file
             require(not dest.is_symlink() and dest.resolve().is_relative_to(build.resolve())
                     and (not dest.exists() or dest.is_file()) and dest.resolve() != (release / file).resolve(),
                     f"{dest} 须为构建目录中的普通文件，不能覆盖发布输入")
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            # 只替换这六项。后面的文件若被占用，撤回已经换过的文件。
-            if dest.exists():
-                previous = dest.replace(work / (file + ".previous"))
-                rollback.callback(previous.replace, dest)
-            else:
-                rollback.callback(dest.unlink, missing_ok=True)
-            (work / file).replace(dest)
-        rollback.pop_all()
+            staged[dest] = work / file
+        publish_files(staged)
 
 
 def main():

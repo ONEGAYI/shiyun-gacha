@@ -25,14 +25,23 @@ internal data class MealPath(
 
     /** 首次进菜单时尚未创建草稿，不能用编辑页持有的旧菜单盖掉已确认的更新。 */
     fun withBook(updated: FamilyLobby): MealPath {
+        val tuning = panel?.let { current ->
+            // 从待选餐回来时，同一菜单还可能存有另一次中断的搭配。
+            val amount = updated.tuning[current.key]
+            if (amount != null && current.amount == lobby.tuning[current.key]) current.copy(amount = amount)
+            else current
+        }
         val next = basket?.let { current ->
             val id = current.menu.id
             val saved = updated.menus.find { it.id == id }
-            updated.drafts[id] ?: if (saved != null && current.menu == lobby.menus.find { it.id == id }) {
+            val synced = updated.drafts[id] ?: if (saved != null && current.menu == lobby.menus.find { it.id == id }) {
                 current.copy(menu = saved)
             } else current.copy(menu = updated.bindLibrary(current.menu))
+            // 补菜只借用菜单和未写完的输入。份数、条件和预算随本餐走，除非刚在草稿里迁移过分类。
+            if (supplying && tuning != null && current.plan == panel?.amount?.combination)
+                synced.copy(plan = tuning.amount.combination, allowRepeat = current.allowRepeat)
+            else synced
         }
-        val tuning = panel?.let { it.copy(amount = updated.tuning[it.key] ?: it.amount) }
         return copy(lobby = updated, basket = next, panel = tuning)
     }
 

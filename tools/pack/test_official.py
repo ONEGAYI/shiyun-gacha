@@ -100,7 +100,7 @@ class OfficialTest(unittest.TestCase):
         # 在独立目录启动，避免意外改写正式锁；相对目录按脚本定位而非当前工作目录。
         tools = Path(__file__).resolve().parents[1]
         for module in ("pack/official.py", "pack/sypack.py", "pack/tray_model.py", "pack/collection.py",
-                       "pack/food_cost.py", "breakfast/tray_quality.py"):
+                       "pack/food_cost.py", "pack/handoff.py", "breakfast/tray_quality.py"):
             dest = self.root / "tools" / module
             dest.parent.mkdir(exist_ok=True, parents=True)
             shutil.copyfile(tools / module, dest)
@@ -262,6 +262,21 @@ class OfficialTest(unittest.TestCase):
         official.prepare(self.release, self.build, self.lock)
         self.assertEqual(b"old", other.read_bytes())
 
+    def test_pin_and_install_replace_lock_packs_and_reports_in_place(self):
+        destinations = [self.lock, *self.outputs]
+        replace = Path.replace
+        installed = []
+
+        def install(source, target):
+            if target in destinations:
+                installed.append((target, source.parent))
+            return replace(source, target)
+
+        with patch.object(Path, "replace", install):
+            official.pin(self.release, self.lock)
+            official.prepare(self.release, self.build, self.lock)
+        self.assertEqual([(p, p.parent) for p in destinations], installed)
+
     def test_installation_failure_restores_old_packs_and_reports(self):
         official.pin(self.release, self.lock)
         for path in self.outputs:
@@ -270,11 +285,13 @@ class OfficialTest(unittest.TestCase):
         replace = Path.replace
 
         def fail(source, target):
-            if source.name == "bowl.json" and target == self.outputs[-1]:
+            if target == self.outputs[-1]:
+                self.assertEqual((self.release / "bowl.json").read_bytes(), source.read_bytes())
+                self.assertEqual(b"old", target.read_bytes())
                 raise PermissionError("模拟最后一份报告被占用")
             return replace(source, target)
 
-        with patch.object(Path, "replace", fail), self.assertRaises(PermissionError):
+        with patch.object(Path, "replace", fail), self.assertRaisesRegex(PermissionError, "最后一份报告被占用"):
             official.prepare(self.release, self.build, self.lock)
         for path in self.outputs:
             self.assertEqual(b"old", path.read_bytes())

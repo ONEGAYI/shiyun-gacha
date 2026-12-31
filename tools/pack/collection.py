@@ -5,12 +5,12 @@ import json
 import ntpath
 from pathlib import Path
 import re
-import shutil
 import struct
 import tempfile
 import zipfile
 
 import food_cost
+from handoff import publish_files
 import sypack
 from sypack import require
 from tray_model import validate
@@ -182,23 +182,12 @@ def build(catalog: Path, *, namespace: str, manifests: dict[str, Path], meshes: 
         staged = {}
         for name, rows in groups.items():
             order = [f"{namespace}:food/{row['id']}" for row in rows]
-            # 作者可将包和报告放在不同卷。各自在目标目录暂存，最后只做同卷替换。
+            # 作者可将包和报告放在不同卷。工作副本仅用于验包和实测，不直接移出。
             target = outputs[name]
             package = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=target.parent))) / target.name
             sypack.build(root / name, package, food_order=order)
             inventory(package, rows, staged_report, namespace=namespace, pack_name=name, append=bool(staged),
                       special_faces=special_faces, special_kib=special_kib)
-            staged[package] = target
-        # 包与清单是同一批。备份留在各自输出所在卷，后续文件被占用时逆序还原。
-        staged[staged_report] = report
-        with ExitStack() as rollback:
-            for source, target in staged.items():
-                previous = source.with_name(source.name + ".previous")
-                if target.exists():
-                    shutil.copy2(target, previous)
-                source.replace(target)
-                if previous.exists():
-                    rollback.callback(previous.replace, target)
-                else:
-                    rollback.callback(target.unlink, missing_ok=True)
-            rollback.pop_all()
+            staged[target] = package
+        staged[report] = staged_report
+        publish_files(staged)

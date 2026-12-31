@@ -20,7 +20,7 @@ def check_source(tag: str) -> str:
     return commit
 
 
-def build(tag: str, output: Path, offline: bool) -> None:
+def build(tag: str, output: Path, offline: bool, *, check_legacy: bool = False) -> None:
     if output.exists() or output.is_symlink():
         raise FileExistsError(f"不覆盖已有发行目录：{output}")
     if not os.environ.get("ANDROID_HOME"):
@@ -37,8 +37,15 @@ def build(tag: str, output: Path, offline: bool) -> None:
     def run(*argv):
         subprocess.run(argv, cwd=dist.ROOT, env=env, check=True)
 
-    # 先按应用仓锁核对食品仓交付。配方、米粒贴合与原件对照在食品仓出厂前检查。
-    run(*gradle, ":app:prepareBasePack")
+    # 旧三包只做兼容验收，不能让之前的终端环境悄悄选中另一批输入。
+    historical = {"SHIYUN_BASE_PACK": "base", "SHIYUN_DRINKS_SOUPS_PACK": "drinks-soups",
+                  "SHIYUN_WESTERN_PACK": "western"}
+    for key in historical:
+        env.pop(key, None)
+    prepare = [":app:prepareMarketAssets"]
+    if check_legacy:
+        prepare.append(":app:prepareBasePack")
+    run(*gradle, *prepare)
     run(*python, "-m", "unittest", "discover", "-s", "tools/release", "-p", "test_*.py", "-v")
     for test in ("test_compact.py", "test_kitchen.py", "test_tray_core.py", "test_catalog_stills.py",
                  "test_mobile_trays.py", "test_tray_quality.py"):
@@ -46,10 +53,10 @@ def build(tag: str, output: Path, offline: bool) -> None:
     # egg_patterns.py 只收空目录。预演和正式发布各自生成测试用的蛋纹，不动旧文件。
     with TemporaryDirectory(prefix="shiyun-patterns-") as patterns:
         run(*python, "tools/pack/egg_patterns.py", patterns)
-        env = dict(env, SHIYUN_BASE_PACK=str(dist.BUILD / "packs/base.sypack"),
-                   SHIYUN_DRINKS_SOUPS_PACK=str(dist.BUILD / "packs/drinks-soups.sypack"),
-                   SHIYUN_WESTERN_PACK=str(dist.BUILD / "packs/western.sypack"),
+        env = dict(env, SHIYUN_MARKET_ASSETS=str(dist.BUILD / "generated/market/assets/market"),
                    SHIYUN_EGG_PATTERN=str(Path(patterns) / "shiyun-red.sypack"))
+        if check_legacy:
+            env.update({key: str(dist.BUILD / f"packs/{name}.sypack") for key, name in historical.items()})
         run(*python, "-m", "unittest", "discover", "-s", "tools/pack", "-p", "test_*.py", "-v")
         run(*python, "tools/test_family_build.py", "-v")
         # 实包来自环境变量，不在单测任务的增量输入里。只重跑单测，三餐和食器复用 Gradle 任务图。

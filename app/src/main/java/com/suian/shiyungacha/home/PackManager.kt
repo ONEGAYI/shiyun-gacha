@@ -79,8 +79,13 @@ internal fun PackManager(
                     state.arrange(order.copy(removeDamaged = !order.removeDamaged))
                 }
             }
+            if (state.canOpenMarket) {
+                PantryButton("餐品市场", Modifier.fillMaxWidth()) { state.showMarket() }
+                SettingNote("已安装 ${library.market.size} 道 · 可按菜下载、更新，或导入离线目录。选进菜单并保存后才能抽到。",
+                    Modifier.padding(top = 6.dp, bottom = 10.dp))
+            }
             if (review != null) {
-                PantryButton("餐品更新 · ${changes.size} 道", Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                PantryButton("菜单预设更新 · ${changes.size} 道", Modifier.fillMaxWidth().padding(bottom = 6.dp),
                     action = review)
             }
             val removed = library.installed.keys - order.enabled.toSet() - order.disabled.toSet()
@@ -88,13 +93,13 @@ internal fun PackManager(
                 library.installed.getValue(it).manifest.name
             }, color = Pantry.seal, fontSize = 15.sp)
             val canImportBundles = !state.dirty && bundles.isNotEmpty() && library.damage == null
-            if (library.installed.isNotEmpty() || library.damage == null) {
+            if (library.installed.isNotEmpty() || library.damage == null && !state.canOpenMarket) {
                 val migration = if (canImportBundles && BundledPack.DRINKS_SOUPS in bundles)
                     library.drinksMigrationNote(state.fromMenu) else null
                 SettingNote(migration ?: when {
                     library.installed.isEmpty() && bundles.isNotEmpty() ->
                         "可导入随附包，或从手机选择 .sypack 文件。新菜选进菜单并保存后才能抽到。"
-                    library.installed.isEmpty() -> "选择手机里的 .sypack 文件。新菜要选进菜单并保存后才能抽到。"
+                    library.installed.isEmpty() -> "可从手机选择 .sypack 文件。启用后，缺少的餐品会自动恢复。"
                     order.enabled.size > 1 -> "拖动左侧把手调整顺序。多个包有同一路径的文件时，优先用上方的。"
                     else -> "点包名查看菜品和文件来源。停用资源包不会删除菜单里的菜。"
                 }, Modifier.padding(bottom = 9.dp))
@@ -190,7 +195,7 @@ private fun PackDetails(
         if (!dirty && view.damage == null && id in view.previous) {
             PantryButton("回退上一版", Modifier.fillMaxWidth()) { previous(id) }
         }
-        if (review != null) PantryLink("查看餐品更新", Pantry.jade, review)
+        if (review != null) PantryLink("查看菜单预设更新", Pantry.jade, review)
         val index = order.enabled.indexOf(id)
         if (index >= 0) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

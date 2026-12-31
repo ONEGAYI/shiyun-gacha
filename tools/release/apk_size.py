@@ -12,6 +12,7 @@ SCENES = {"sparrow": "早餐 · 早雀打滑", "noon": "午餐 · 一匙载舟",
 GROUPS = {
     "dex": "DEX",
     "native": "原生库",
+    "market": "餐品市场",
     "base_pack": "食运家常基础包",
     "drinks_soups_pack": "饮品与汤主题包",
     "western_pack": "西餐主题包",
@@ -24,7 +25,10 @@ GROUPS = {
 PARTS = {scene: ("scene", "audio", "frames") for scene in SCENES}
 PARTS["fold"] += ("cover",)
 PARTS["stage"] = ("home", "legacy")
+PARTS["market"] = ("featured", "previews", "index", "unexpected")
 PART_NAMES = {"scene": "场景与轨道", "audio": "音轨", "frames": "整屏序列帧",
+              "featured": "精选单菜", "previews": "缩略图", "index": "市场目录",
+              "unexpected": "其他市场文件",
               "cover": "旧遮罩 cover.bin", "home": "首页街景与材质", "legacy": "旧舞台与材质"}
 HOME_MATERIALS = {f"assets/materials/{name}.filamat"
                   for name in ("black", "breath", "canal", "passage", "vessel")}
@@ -35,6 +39,13 @@ def classify(path):
         return "dex", None
     if match := re.fullmatch(r"lib/([^/]+)/[^/]+\.so", path):
         return "native", match[1]
+    if path.startswith("assets/market/"):
+        name = path.removeprefix("assets/market/")
+        if re.fullmatch(r"dish-[a-z0-9_-]+-[0-9]+\.[0-9]+\.[0-9]+\.sypack", name):
+            return "market", "featured"
+        if re.fullmatch(r"thumb-[a-z0-9_-]+\.webp", name):
+            return "market", "previews"
+        return "market", "index" if name == "shiyun-index.json" else "unexpected"
     if path == "assets/packs/base.sypack":
         return "base_pack", None
     if path == "assets/packs/drinks-soups.sypack":
@@ -64,7 +75,18 @@ def classify(path):
     return "other", None
 
 
+def forbidden_food_asset(path):
+    """发行门禁与体积诊断共用；入选清单及内容另由发行流程核对。"""
+    return (path.startswith(("assets/packs/", "assets/legacy/"))
+            or path.rsplit("/", 1)[-1].lower() == "shiyun-offline.zip"
+            or (path.lower().endswith(".sypack") and not path.startswith("assets/market/")))
+
+
 def issue(path, group, part):
+    if forbidden_food_asset(path):
+        return "legacy"
+    if group == "market" and part == "unexpected":
+        return "market"
     if group in SCENES and part in ("frames", "cover"):
         return part
     if group == "screening" or (group == "stage" and part == "legacy"):

@@ -1,6 +1,7 @@
 """把本地放映器打成单个 Python 包；不打包用户视频、索引、样片缩略图或缓存。"""
 import argparse
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZipFile, ZIP_DEFLATED
 
@@ -8,6 +9,9 @@ from menu_catalog import menu_assets
 from room_server import STATIC
 
 SOURCE=Path(__file__).resolve().parent
+sys.path.insert(0, str(SOURCE.parent / "pack"))
+from handoff import publish_files
+
 PROGRAM="Shiyun-Screening.pyz"
 MODULES=("vault.py","history.py","room_server.py")
 
@@ -30,8 +34,7 @@ def publish(dest, menu_pack=None):
             script.write_text('@echo off\nsetlocal\ncd /d "%~dp0"\n'
                               'python -B "%~dp0'+PROGRAM+'" '+params+'\n'
                               'if errorlevel 1 pause\n',encoding="ascii",newline="\r\n")
-        for p in stage.iterdir():
-            p.replace(dest/p.name)
+        publish_files({dest / p.name: p for p in stage.iterdir()})
     return dest/PROGRAM
 
 
