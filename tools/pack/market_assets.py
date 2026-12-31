@@ -12,8 +12,6 @@ from zipfile import BadZipFile, ZipFile
 
 LOCK = Path(__file__).resolve().parents[2] / "art/market.lock.json"
 INDEX = "shiyun-index.json"
-# 首版的交付数量，不是市场协议给发布者设置的限制。
-FOODS, FEATURED = 77, 16
 SLUG = r"[a-z0-9_-]{1,55}"  # 单菜包 ID 的 food- 和短 ID 合计最多 60 字符。
 VERSION = r"(?:0|[1-9][0-9]{0,9})(?:\.(?:0|[1-9][0-9]{0,9})){2}"
 THUMB = re.compile(rf"thumb-({SLUG})\.webp")
@@ -53,9 +51,9 @@ def check_lock(lock, label):
         require(valid_digest(value), f"{label}：{name} 需要 SHA-256")
     thumbs = {m[1] for name in files if (m := THUMB.fullmatch(name))}
     dishes = {m[1] for name in files if (m := DISH.fullmatch(name))}
-    require(len(files) == 1 + FOODS + FEATURED and len(thumbs) == FOODS
-            and len(dishes) == FEATURED and dishes <= thumbs,
-            f"{label} 应仅含目录、{FOODS} 张缩略图和 {FEATURED} 份精选")
+    # 按短 ID 计数，拒绝同一道精选的多个版本或清单外的文件。批次数量以目录为准。
+    require(1 <= len(thumbs) <= 1024 and dishes <= thumbs and len(files) == 1 + len(thumbs) + len(dishes),
+            f"{label} 应仅含目录、各餐品的缩略图和对应的精选单包")
     return lock
 
 
@@ -112,9 +110,7 @@ def stage(release, work, locked=None):
 
     catalog = read_index(receive(INDEX, 2 * MiB))
     foods = catalog["foods"]
-    require(catalog["namespace"] == "shiyun" and len(foods) == FOODS
-            and sum(item["featured"] for item in foods) == FEATURED,
-            f"{INDEX} 需要 {FOODS} 道官方餐品，其中 {FEATURED} 道精选")
+    require(catalog["namespace"] == "shiyun", f"{INDEX} 需要官方餐品")
     for item in foods:
         # validate_payload 已核对固定版本 URL 末段与餐品的短 ID、版本完全一致。
         preview = item["preview"].rsplit("/", 1)[-1]
@@ -131,6 +127,9 @@ def stage(release, work, locked=None):
             require(files[dish] == item["sha256"] and archive.stat().st_size == item["bytes"],
                     f"{dish} 与市场目录不符")
             check_dish(archive, item)
+    if locked is not None:
+        extra = locked["files"].keys() - files.keys()
+        require(not extra, f"{LOCK.name} 含 {INDEX} 未指定的随附文件：{', '.join(sorted(extra))}")
     return check_lock({"format": 1, "files": files}, INDEX)
 
 

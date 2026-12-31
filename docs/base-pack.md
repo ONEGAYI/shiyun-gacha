@@ -1,4 +1,4 @@
-# 官方餐品：从 16 道精选到 77 道目录
+# 官方餐品：从 16 道精选到 100 道目录
 
 家庭版内置[十个主题里的 16 道精选](adr/0018-food-market.md)，其余餐品从市场取得。菜单从空开始，只有用户选中并保存的菜可以抽取。
 
@@ -15,7 +15,7 @@
 
 ## 准备随附包
 
-家庭版消费 [市场锁](../art/market.lock.json) 列出的 94 个文件：`market/shiyun-index.json`、77 张预览和 16 份精选单菜。把 `market/` 复制到应用仓根目录的 `official/`，或将 `SHIYUN_OFFICIAL` 设为其父目录的绝对路径。不需要餐品仓源码或旧整包。不要把离线 ZIP 解压到 APK 源集。
+家庭版消费 [市场锁](../art/market.lock.json) 列出的 117 个文件：`market/shiyun-index.json`、100 张预览和 16 份精选单菜。把 `market/` 复制到应用仓根目录的 `official/`，或将 `SHIYUN_OFFICIAL` 设为其父目录的绝对路径。不需要餐品仓源码或旧整包。不要把离线 ZIP 解压到 APK 源集。
 
 按[一键构建环境](../README.md#在电脑上一键构建)准备依赖。运行 `.\gradlew.bat --offline :app:prepareMarketAssets`，由[市场交接工具](../tools/pack/market_assets.py)校验并同步到 `app/build/generated/market/assets/market/`。普通家庭构建也会执行此任务。文件不符时请找回匹配的那一批交付物，不要通过改锁跳过检查。
 
@@ -27,15 +27,15 @@
 
 | 随附包 | 包 ID | 包版本 | 餐品数 |
 | --- | --- | --- | ---: |
-| 食运家常 | `@shiyun/base` | 1.3.0 | 66 |
-| 饮品与汤 | `@shiyun/drinks-soups` | 1.0.0 | 7 |
+| 食运家常 | `@shiyun/base` | 1.4.0 | 78 |
+| 饮品与汤 | `@shiyun/drinks-soups` | 1.1.0 | 18 |
 | 西餐 | `@shiyun/western` | 1.0.0 | 4 |
 
 | 发布目录中的文件 | 用途 |
 | --- | --- |
 | `base.sypack`、`drinks-soups.sypack`、`western.sypack` | 拆分单菜前的三个原包，文件名不带版本号 |
 | `catalog.json` | 餐品、所属包、分栏和标签的目录 |
-| `catalog.csv`、`plates.json`、`bowl.json` | 实包体积与面数、76 道食器及红烧肉饭的画质报告 |
+| `catalog.csv`、`plates.json`、`bowl.json` | 实包体积与面数、99 道食器及红烧肉饭的画质报告 |
 | `legacy/` | 仅复建独立审片、旧食器和题字时另需；家庭版不用 |
 
 ## 从制作原件重建
@@ -96,17 +96,17 @@ python -B tools/pack/egg_patterns.py build/patterns
 
 ## 餐品清单
 
-本批餐品在原 48 道基础上增加 23 道午餐和 6 道西餐、饮品。原 48 道沿用餐品 ID、定义、题字和模型。单杯豆浆和豆浆油条共用青花杯配方，各自的包内都有完整模型。菜名、分类和归属见[随附包快照](../art/official.lock.json)；配方和实拍对照由 `shiyun-food` 维护。
+本批从 77 道扩至 100 道，新增 6 道汤、6 款饭、4 款地方粉面、水饺和锅贴各 1 款，以及 5 款饮品与甜点。原 77 道的单菜版本、模型和缩略图不变。菜名、分类和归属见[随附包快照](../art/official.lock.json)；[配方与实拍对照](https://github.com/ONEGAYI/shiyun-food/blob/main/tools/breakfast/README.md)由餐品仓维护。
 
 | 包名 | 道数 | 实际字节 | 每道平均 |
 | --- | ---: | ---: | ---: |
-| 食运家常 | 66 | 30,662,783 | 453.70 KiB |
-| 饮品与汤 | 7 | 2,537,406 | 353.99 KiB |
+| 食运家常 | 78 | 36,663,918 | 459.03 KiB |
+| 饮品与汤 | 18 | 6,761,144 | 366.82 KiB |
 | 西餐 | 4 | 1,526,220 | 372.61 KiB |
 
-三包合计 33.12 MiB、2,437,316 面。76 道在 L3 通过；农家小炒肉因 L3 有一处 8 × 8 区域色差超标，改用 L2 后局部误差降到 4.21。所有餐品的近景和入格均通过，最低 PSNR 为 42.40 dB，29 道新品中最低为 43.88 dB。
+三包合计 42.87 MiB、3,175,140 面。99 道在 L3 通过；农家小炒肉因 L3 有一处 8 × 8 区域色差超标，改用 L2 后局部误差降到 4.21。所有餐品的近景和入格均通过，最低 PSNR 为 42.40 dB，23 道新品中最低为 44.22 dB。
 
-逐盘核对：77 份定义、77 份模型、77 张 192 × 152 的 WebP 图片签面和 77 份透明 PNG 题字齐全。76 份 TR01 直接使用通过出厂检查的网格；茶叶蛋拆成 TR02，两张独立 PNG 的像素和手机优化后图集的对应区域一致。分类是建议。浏览时只预览菜单已有的类别，勾选新菜时才补齐可用的推荐类别。停用的组和已删除的预设不会自动补回。
+逐盘核对：100 份定义、100 份模型、100 张 192 × 152 的 WebP 图片签面和 100 份透明 PNG 题字齐全。99 份 TR01 直接使用通过出厂检查的网格；茶叶蛋拆成 TR02，两张独立 PNG 的像素和手机优化后图集的对应区域一致。分类是建议。浏览时只预览菜单已有的类别，勾选新菜时才补齐可用的推荐类别。停用的组和已删除的预设不会自动补回。
 
 | 原件键 | 餐品 ID | 菜名 | 推荐分类 | 所属包 | 模型 | 三角面 |
 | --- | --- | --- | --- | --- | --- | ---: |
@@ -176,6 +176,18 @@ python -B tools/pack/egg_patterns.py build/patterns
 | `shiitake_bok_choy` | `shiyun:food/shiitake_bok_choy` | 香菇油菜 | 配菜 | 食运家常 | TR01 | 29,184 |
 | `dry_pot_cauliflower` | `shiyun:food/dry_pot_cauliflower` | 干锅花菜 | 配菜 | 食运家常 | TR01 | 38,736 |
 | `vinegar_cabbage` | `shiyun:food/vinegar_cabbage` | 醋溜白菜 | 配菜 | 食运家常 | TR01 | 27,226 |
+| `curry_cutlet_rice` | `shiyun:food/curry_cutlet_rice` | 咖喱鸡排饭 | 主食、主菜 | 食运家常 | TR01 | 38,770 |
+| `teriyaki_rice` | `shiyun:food/teriyaki_rice` | 照烧鸡腿饭 | 主食、主菜 | 食运家常 | TR01 | 36,956 |
+| `char_siu_rice` | `shiyun:food/char_siu_rice` | 广式叉烧饭 | 主食、主菜 | 食运家常 | TR01 | 37,062 |
+| `eel_rice` | `shiyun:food/eel_rice` | 鳗鱼饭 | 主食、主菜 | 食运家常 | TR01 | 41,646 |
+| `beef_rice` | `shiyun:food/beef_rice` | 肥牛饭 | 主食、主菜 | 食运家常 | TR01 | 38,182 |
+| `claypot_rice` | `shiyun:food/claypot_rice` | 腊味煲仔饭 | 主食、主菜 | 食运家常 | TR01 | 30,758 |
+| `pork_cabbage_dumplings` | `shiyun:food/pork_cabbage_dumplings` | 猪肉白菜水饺 | 主食 | 食运家常 | TR01 | 28,492 |
+| `beef_potstickers` | `shiyun:food/beef_potstickers` | 牛肉锅贴 | 主食 | 食运家常 | TR01 | 34,362 |
+| `lanzhou_noodles` | `shiyun:food/lanzhou_noodles` | 兰州牛肉面 | 主食 | 食运家常 | TR01 | 30,192 |
+| `chongqing_noodles` | `shiyun:food/chongqing_noodles` | 重庆小面 | 主食 | 食运家常 | TR01 | 40,148 |
+| `luosifen` | `shiyun:food/luosifen` | 螺蛳粉 | 主食 | 食运家常 | TR01 | 30,044 |
+| `guilin_noodles` | `shiyun:food/guilin_noodles` | 桂林米粉 | 主食 | 食运家常 | TR01 | 39,462 |
 | `soy_milk` | `shiyun:food/soy_milk` | 豆浆 | 饮品 | 饮品与汤 | TR01 | 21,930 |
 | `yogurt` | `shiyun:food/yogurt` | 鲜果燕麦酸奶杯 | 点心、饮品 | 饮品与汤 | TR01 | 39,210 |
 | `hulatang` | `shiyun:food/hulatang` | 胡辣汤 | 粥汤 | 饮品与汤 | TR01 | 29,206 |
@@ -183,6 +195,17 @@ python -B tools/pack/egg_patterns.py build/patterns
 | `seaweed_egg_soup` | `shiyun:food/seaweed_egg_soup` | 紫菜蛋花汤 | 汤羹、粥汤 | 饮品与汤 | TR01 | 30,158 |
 | `cola` | `shiyun:food/cola` | 可乐 | 饮品 | 饮品与汤 | TR01 | 20,026 |
 | `ice_cream` | `shiyun:food/ice_cream` | 冰淇淋 | 饮品、点心 | 饮品与汤 | TR01 | 28,442 |
+| `tomato_egg_soup` | `shiyun:food/tomato_egg_soup` | 番茄蛋汤 | 汤羹、粥汤 | 饮品与汤 | TR01 | 33,416 |
+| `hot_sour_soup` | `shiyun:food/hot_sour_soup` | 酸辣汤 | 汤羹、粥汤 | 饮品与汤 | TR01 | 34,458 |
+| `mushroom_tofu_soup` | `shiyun:food/mushroom_tofu_soup` | 菌菇豆腐汤 | 汤羹、粥汤 | 饮品与汤 | TR01 | 25,380 |
+| `melon_rib_soup` | `shiyun:food/melon_rib_soup` | 冬瓜排骨汤 | 汤羹、粥汤 | 饮品与汤 | TR01 | 26,342 |
+| `corn_chicken_soup` | `shiyun:food/corn_chicken_soup` | 玉米胡萝卜鸡汤 | 汤羹、粥汤 | 饮品与汤 | TR01 | 38,030 |
+| `radish_beef_soup` | `shiyun:food/radish_beef_soup` | 萝卜牛肉汤 | 汤羹、粥汤 | 饮品与汤 | TR01 | 35,890 |
+| `pearl_milk_tea` | `shiyun:food/pearl_milk_tea` | 珍珠奶茶 | 饮品 | 饮品与汤 | TR01 | 22,556 |
+| `lemon_tea` | `shiyun:food/lemon_tea` | 柠檬茶 | 饮品 | 饮品与汤 | TR01 | 19,236 |
+| `milk` | `shiyun:food/milk` | 牛奶 | 饮品 | 饮品与汤 | TR01 | 18,728 |
+| `orange_juice` | `shiyun:food/orange_juice` | 鲜榨橙汁 | 饮品 | 饮品与汤 | TR01 | 25,440 |
+| `mango_pomelo` | `shiyun:food/mango_pomelo` | 杨枝甘露 | 点心、饮品 | 饮品与汤 | TR01 | 32,274 |
 | `burger` | `shiyun:food/burger` | 汉堡 | 主食 | 西餐 | TR01 | 26,170 |
 | `french_fries` | `shiyun:food/french_fries` | 薯条 | 配菜、点心 | 西餐 | TR01 | 23,740 |
 | `ramen` | `shiyun:food/ramen` | 拉面 | 主食 | 西餐 | TR01 | 30,124 |

@@ -199,7 +199,7 @@ class FamilyBuild(unittest.TestCase):
         lock = ROOT / "art/official.lock.json"
         keys = {row["model"] for row in json.loads(lock.read_bytes())["catalog"]["foods"]}
         keys.remove("braise")
-        self.assertEqual(76, len(keys))
+        self.assertEqual(99, len(keys))
         buttons = {"home", "wall", "menu", "open", "accept", "again", "mix", "book", "mark", "finish"}
         controls = {ROOT / f"app/build/generated/feast-controls/assets/feast/ink/{key}.png" for key in buttons}
         for task, folder, names in [
@@ -225,9 +225,9 @@ class FamilyBuild(unittest.TestCase):
         source = release / "market"
         lock = ROOT / "art/market.lock.json"
         files = set(json.loads(lock.read_bytes())["files"])
-        self.assertEqual(94, len(files))
+        self.assertEqual(117, len(files))
         self.assertEqual({"shiyun-index.json"}, {p for p in files if p.endswith(".json")})
-        self.assertEqual(77, len([p for p in files if p.endswith(".webp")]))
+        self.assertEqual(100, len([p for p in files if p.endswith(".webp")]))
         self.assertEqual(16, len([p for p in files if p.endswith(".sypack")]))
         self.assertEqual(["-B", "tools/pack/market_assets.py", "prepare", str(source),
                           str(ROOT / "app/build/tmp/prepareMarketAssets/assets")], importer["args"])

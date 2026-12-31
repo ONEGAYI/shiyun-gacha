@@ -170,7 +170,10 @@ class BasePackTest {
         val menu = home.begin().menu
         val columns = PickerColumns(menu.stock(library = library), menu.categories, library.labels, foods = library.foods)
         fun find(text: String) = columns.shelf(PickerAxis.GROUP.id, emptyMap(), text).shown
-        val chosen = listOf("白米饭", "牛腩 炖煮", "土豆丝 酸辣", "蛋花汤 汤羹").map { find(it).single() }
+        assertEquals(setOf("土豆炖牛腩", "萝卜牛肉汤"), find("牛腩 炖煮").map { it.name }.toSet())
+        assertEquals(setOf("紫菜蛋花汤", "番茄蛋汤"), find("蛋花汤 汤羹").map { it.name }.toSet())
+        assertEquals("牛肉锅贴", find("南京锅贴 煎烙").single().name)
+        val chosen = listOf("白米饭", "土豆炖牛腩 炖煮", "土豆丝 酸辣", "紫菜蛋花汤 汤羹").map { find(it).single() }
         val saved = MenuCodec.encode(home.save(menu.copy(dishes = chosen)))
         val reopened = MenuCodec.decode(saved).active!!
         val portions = listOf("主食", "主菜", "配菜", "汤羹").associateWith { 1 }
@@ -204,8 +207,12 @@ class BasePackTest {
         fun ids(pack: String) = full.installed.getValue(pack).foods.keys
         assertEquals(setOf("burger", "french_fries", "ramen", "fried_chicken"),
             ids(western).map { it.substringAfter('/') }.toSet())
-        assertEquals(setOf("soy_milk", "coffee", "yogurt", "hulatang", "seaweed_egg_soup", "cola", "ice_cream"),
-            ids(drinks).map { it.substringAfter('/') }.toSet())
+        assertEquals(setOf(
+            "soy_milk", "coffee", "yogurt", "hulatang", "seaweed_egg_soup", "cola", "ice_cream",
+            "tomato_egg_soup", "hot_sour_soup", "mushroom_tofu_soup", "melon_rib_soup",
+            "corn_chicken_soup", "radish_beef_soup", "pearl_milk_tea", "lemon_tea", "milk",
+            "orange_juice", "mango_pomelo",
+        ), ids(drinks).map { it.substringAfter('/') }.toSet())
         val menu = FamilyLobby(meal = Meal.LUNCH).begin().menu
         val stock = menu.stock(library = full)
         val moved = menu.copy(dishes = stock.filter { it.foodId in ids(drinks) })
@@ -233,7 +240,7 @@ class BasePackTest {
         assertNotNull(onlyDrinks.tray("shiyun:food/soy_milk"))
         val shelf = PickerColumns(menu.stock(library = onlyDrinks), menu.categories, onlyDrinks.labels,
             foods = onlyDrinks.foods)
-        assertEquals(setOf("可乐", "冰淇淋"),
+        assertEquals(setOf("可乐", "冰淇淋", "柠檬茶", "牛奶", "鲜榨橙汁", "杨枝甘露"),
             shelf.shelf(PickerAxis.GROUP.id, emptyMap(), "饮品 冷制").shown.map { it.name }.toSet())
     }
 
