@@ -75,12 +75,13 @@ class MarketReleaseTest {
         val repository = feed()
         val catalog = repository.sources().single()
         assertTrue(catalog.official)
-        assertEquals(2L, catalog.revision)
-        assertEquals(100, catalog.foods.size)
-        assertEquals(100, catalog.foods.map { it.id }.toSet().size)
+        assertEquals(3L, catalog.revision)
+        assertEquals(116, catalog.foods.size)
+        assertEquals(116, catalog.foods.map { it.id }.toSet().size)
         assertEquals(setOf(
             "早点与街头小吃", "米饭与饭团", "粉面、饺子与馄饨", "家常肉菜", "鱼虾水产",
             "时蔬小炒", "蛋与豆腐", "汉堡与快餐", "粥与汤", "饮品与甜点",
+            "火锅与麻辣烫", "烧烤与夜宵", "西式正餐",
         ), catalog.foods.map { it.theme }.toSet())
         assertEquals(featured, catalog.foods.filter { it.featured }.associate { it.id to it.name })
         for (item in catalog.foods) {
@@ -94,7 +95,7 @@ class MarketReleaseTest {
         assertEquals(featured, library.foods.mapValues { it.value.name })
         assertEquals(featured.keys, library.market.keys)
         val picker = MarketPicker(MarketView(listOf(catalog), library.market))
-        for (name in listOf("珍珠奶茶", "重庆小面", "咖喱鸡排饭")) {
+        for (name in listOf("珍珠奶茶", "重庆小面", "咖喱鸡排饭", "九宫格火锅", "羊肉串", "披萨")) {
             val row = picker.shown(MarketTab.BROWSE, name).single { it.item?.name == name }
             assertFalse(name, row.offline)
             assertNotNull(name, row.offer)
@@ -286,7 +287,7 @@ class MarketReleaseTest {
         assertEquals(DishCard.Face("楼下拿铁", menu.dishes.first().id, foodId = coffee), DishCard.face(key))
         assertNull(first.tray(coffee))
 
-        val offline = importOffline(archive, 2L)
+        val offline = importOffline(archive, 3L)
         val picker = MarketPicker(MarketView(offline.sources(), first.market, missing))
         assertEquals(missing, picker.missing.map { it.id }.toSet())
         assertEquals(first.market, phone.open().market)
@@ -306,7 +307,7 @@ class MarketReleaseTest {
         val update = input("SHIYUN_MARKET_UPDATE_ZIP")
         val phone = store()
         val first = phone.open()
-        val downloads = importOffline(archive, 2L)
+        val downloads = importOffline(archive, 3L)
         val shelf = MarketPicker(MarketView(downloads.sources(), first.market)).shown(MarketTab.BROWSE, "拿铁")
         val installed = downloads.installCoffee(phone, MarketBatch(shelf, setOf(coffee)))
         assertEquals(featured.keys + coffee, installed.market.keys)
@@ -322,7 +323,7 @@ class MarketReleaseTest {
         assertEquals(installed.market, local.market)
         val checkBreakfast = saveBreakfast(local)
         checkBreakfast(local)
-        val offline = importOffline(update, 3L)
+        val offline = importOffline(update, 4L)
         val updates = MarketPicker(MarketView(offline.sources(), local.market)).updates
         assertEquals(coffee, updates.single().id)
         val batch = MarketBatch(updates, local.market.keys)

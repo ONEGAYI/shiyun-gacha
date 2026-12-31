@@ -1,7 +1,7 @@
 {
   "format": 1,
   "files": {
-    "shiyun-index.json": "b36732609b692bb066e979d60b545aad7eb3d0ec73c6b516a5886715ae77ec2a",
+    "shiyun-index.json": "9a8938db66a35624d7fcb02a7a643cd13620bf71e62c025a6d88a09dea481ddd",
     "thumb-shaomai.webp": "7630d503690cd06754024a7944f89a04cf99935de457f9e634f05cfafe8421b1",
     "thumb-har_gow.webp": "6cb4f3d617d9f27bf99aaa2340e32b3f169e6d6286d8a3ca4999d6dd26e4a155",
     "thumb-lava_bun.webp": "2ebcf8b4e49dccff2d829dd8e7f7977a2c7b7e213f3f210ad6423cd68e9e48d3",
@@ -117,6 +117,22 @@
     "thumb-lemon_tea.webp": "b50cadff56064cd1290cbd0c5ac2528098650a6d10a54a587e782046474ac7a9",
     "thumb-milk.webp": "4e370fd6ff986a310c967a0a93a56f61b9499964f0d375ec2ab27042d95e6d0b",
     "thumb-orange_juice.webp": "14f1ba76e37e89cca203ca0ef6a388af4bf31cd7c2516f1c9298481cc9775af4",
-    "thumb-mango_pomelo.webp": "2e929b7a1d977c8696dac8afe7db1a8459d01cfd8174713bdd537e6cb9508b92"
+    "thumb-mango_pomelo.webp": "2e929b7a1d977c8696dac8afe7db1a8459d01cfd8174713bdd537e6cb9508b92",
+    "thumb-malatang.webp": "513101e6e2761252bdade6a47918b784939c1db472a1c880a6ede75e81e5630b",
+    "thumb-maocai.webp": "340c42c149df18ae01d968b1ebbcf91ee0cde769b0589dfc70b9a486d49e5979",
+    "thumb-mala_pot.webp": "103c7f8b3b0cad5b230a18e702c46cab8d0f36fada17390e2476b33153aa37d0",
+    "thumb-chuanchuan.webp": "4df19d223269ba9e6ed00fb639824268140a2f9311a56f9ae2db5feb10ac6928",
+    "thumb-nine_grid_hotpot.webp": "06b4ee83e8dfc5679eb1c5466e2d48050ebacc6262cbe6b4a94f7788eeccb0b7",
+    "thumb-lamb_skewers.webp": "ca768ced1f52a00ca91fb784b0244a4c535bb33ea0e1badc2a810cd8dfbdbbfc",
+    "thumb-grilled_wings.webp": "89044409e2162d1cb11df76bb5ac6ceec9c7e5fec816b6392c08d88d2dcb7b70",
+    "thumb-grilled_eggplant.webp": "862001a1e0916f745f4a004b5ddb4a7e53a77046cdf261965f0897a12a87c1fd",
+    "thumb-grilled_oysters.webp": "ec1134585faee5ebd9edcac29ade021279e05e0ca2b12fb66c9d8af0cebade37",
+    "thumb-crayfish.webp": "dfea0f62c25e231521bc7a915a8373ff601330dbeecc74bb79a066db9a35b595",
+    "thumb-fried_skewers.webp": "a29879ba97e3dbf065df2c3fea7a2a3c5995666b524fbd0121272202e707ca56",
+    "thumb-steak.webp": "c6b426d1d07501c76925803b985bae69ac8feef4691c0bc6ee8f2b1733a2ae5f",
+    "thumb-spaghetti.webp": "c807ca6e483eac39d7ed1fc389b1dc8369925851cbd78dd73b4d8d321fd39163",
+    "thumb-pizza.webp": "ac74a72d1c40645058484038e1bbb4d2c0d78f5055fd3906759e6edd499d246b",
+    "thumb-baked_rice.webp": "660b73398171cbc5d935929bbd97defa8e6ac6475e3f67072971d0775d851bd0",
+    "thumb-mushroom_soup.webp": "330e6e091e8320586586f6176b42ec0c6a4b5b455635c84d29601f6f5d70836c"
   }
 }
