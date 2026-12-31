@@ -13,10 +13,20 @@ from zipfile import ZipFile
 import distribution as dist
 
 
-def pack(name="@shiyun/base", version="1.2.0"):
+# 包版本刻意彼此不同，也不跟随应用版本。
+PACKS = {
+    "base": ("食运家常", "1.3.0"),
+    "drinks-soups": ("饮品与汤", "1.0.0"),
+    "western": ("西餐", "1.0.1"),
+}
+ATTACHMENTS = {slug: f"shiyun-{slug}-{version}.sypack" for slug, (_, version) in PACKS.items()}
+STAGED = ["family-unsigned.apk", *ATTACHMENTS.values(), "shiyun-pack-kit-v1.2.3.zip", "notes.md"]
+
+
+def pack(name="@shiyun/base", version="1.2.0", **fields):
     f = io.BytesIO()
-    with ZipFile(f,"w") as z:
-        z.writestr("manifest.json",json.dumps({"id":name,"version":version}))
+    with ZipFile(f, "w") as z:
+        z.writestr("manifest.json", json.dumps({"format": 1, "id": name, "version": version, **fields}))
     return f.getvalue()
 
 
@@ -92,18 +102,21 @@ class DistributionTests(unittest.TestCase):
         build = root / "app/build"
         cloud = root / "build/distribution"
         apk = build / "outputs/apk/probe/app-probe-unsigned.apk"
-        base = build / "packs/base.sypack"
+        packs = {slug: build / f"packs/{slug}.sypack" for slug in PACKS}
         apk.parent.mkdir(parents=True)
-        base.parent.mkdir(parents=True)
-        base.write_bytes(pack())
+        (build / "packs").mkdir()
         with ZipFile(apk, "w") as archive:
-            archive.writestr("assets/packs/base.sypack", base.read_bytes())
+            for slug, source in packs.items():
+                source.write_bytes(pack(f"@shiyun/{slug}", PACKS[slug][1]))
+                archive.writestr(f"assets/packs/{source.name}", source.read_bytes())
             # 有残留时逐条列出；stage 是旁路诊断，不额外阻断或重打 APK。
             archive.writestr("assets/fold/frames/001.jpg", b"legacy")
 
+        self.validated = []
+
         def generate(script, *args):
             if script == "tools/pack/cli.py":
-                self.assertEqual(("validate", base), args)
+                self.validated.append(args)
             elif script == "tools/release/notes.py":
                 self.assertEqual(("extract", "--tag", "v1.2.3", "--output"), args[:-1])
                 args[-1].write_text("家庭版\n", encoding="utf-8")
@@ -119,10 +132,10 @@ class DistributionTests(unittest.TestCase):
         align = self.enterContext(patch.object(subprocess, "run"))
         badging = f"package: name='{dist.APP_ID}' versionName='1.2.3' versionCode='15'"
         aapt = self.enterContext(patch.object(subprocess, "check_output", return_value=badging))
-        return root, apk, base, cloud, align, aapt
+        return root, apk, packs, cloud, align, aapt
 
-    def test_local_and_cloud_stage_the_same_four_files_to_separate_directories(self):
-        root, apk, base, cloud, align, aapt = self.stage_fixture()
+    def test_local_and_cloud_stage_the_same_six_files_to_separate_directories(self):
+        root, apk, packs, cloud, align, aapt = self.stage_fixture()
         local = root / "本地 预演"
         reports = root / "build/reports"
         detail = reports / "apk-size.json"
@@ -133,7 +146,11 @@ class DistributionTests(unittest.TestCase):
             self.assertFalse(data["passed"])
             self.assertEqual("family-unsigned.apk", data["current"]["apk"])
             self.assertEqual(apk.stat().st_size, data["current"]["apk_bytes"])
-            self.assertEqual(base.stat().st_size, data["current"]["groups"]["base_pack"]["stored_bytes"])
+            self.assertCountEqual([("validate", source) for source in packs.values()], self.validated)
+            self.validated.clear()
+            for slug, source in packs.items():
+                group = slug.replace("-", "_") + "_pack"
+                self.assertEqual(source.stat().st_size, data["current"]["groups"][group]["stored_bytes"])
             self.assertIn("assets/fold/frames/", summary.read_text(encoding="utf-8"))
 
         with redirect_stdout(io.StringIO()):
@@ -148,17 +165,64 @@ class DistributionTests(unittest.TestCase):
         align.assert_called_with([sdk / ("zipalign" + ext), "-c", "-P", "16", "4", apk], check=True)
         self.assertEqual([sdk / ("aapt" + ext), "dump", "badging", apk], aapt.call_args.args[0])
         for folder, repo in [(cloud, "ci/fork"), (local, "ONEGAYI/shiyun-gacha")]:
-            self.assertCountEqual([p.name for p in folder.iterdir()], [
-                "family-unsigned.apk", "shiyun-base-1.2.0.sypack", "shiyun-pack-kit-v1.2.3.zip", "notes.md"])
+            self.assertCountEqual([p.name for p in folder.iterdir()], STAGED)
             self.assertEqual(apk.read_bytes(), (folder / "family-unsigned.apk").read_bytes())
-            self.assertEqual(base.read_bytes(), (folder / "shiyun-base-1.2.0.sypack").read_bytes())
             text = (folder / "notes.md").read_text(encoding="utf-8")
             self.assertTrue(text.startswith("家庭版\n"))
             self.assertIn("shiyun-v1.2.3.apk", text)
-            self.assertIn("shiyun-base-1.2.0.sypack", text)
+            for slug, name in ATTACHMENTS.items():
+                self.assertEqual(packs[slug].read_bytes(), (folder / name).read_bytes())
+                self.assertIn(name, text)
+                self.assertIn(PACKS[slug][0], text)
+            self.assertIn("从手机导入资源包", text)
             self.assertIn("shiyun-pack-kit-v1.2.3.zip", text)
             self.assertNotRegex(text, r"\.probe\b|试演版|本机测试版")
             self.assertIn(f"https://github.com/{repo}/blob/v1.2.3/docs/pack-developer.md", text)
+
+    def test_manual_ci_stages_all_five_assets_without_release_notes(self):
+        _, _, _, cloud, _, _ = self.stage_fixture()
+        with redirect_stdout(io.StringIO()):
+            dist.stage("1.2.3", 15, "")
+        self.assertCountEqual([p.name for p in cloud.iterdir()], [n for n in STAGED if n != "notes.md"])
+
+    def reject_archive(self, apk, entries):
+        with ZipFile(apk, "w") as archive:
+            for slug, data in entries:
+                archive.writestr(f"assets/packs/{slug}.sypack", data)
+        with TemporaryDirectory() as folder:
+            output = Path(folder) / "candidate"
+            with self.assertRaises(ValueError):
+                dist.stage("1.2.3", 15, "v1.2.3", output=output)
+            self.assertFalse(output.exists())
+
+    def test_stage_rejects_incomplete_or_ambiguous_apk_before_copying(self):
+        _, apk, packs, _, _, _ = self.stage_fixture()
+        files = {slug: p.read_bytes() for slug, p in packs.items()}
+        for slug in files:
+            with self.subTest(missing=slug):
+                self.reject_archive(apk, [(key, data) for key, data in files.items() if key != slug])
+        with self.subTest(extra="extra"):
+            self.reject_archive(apk, [*files.items(), ("extra", pack("@shiyun/extra"))])
+        with self.subTest(duplicate="western"), self.assertWarns(UserWarning):
+            self.reject_archive(apk, [*files.items(), ("western", files["western"])])
+
+    def test_stage_checks_each_identity_version_independence_and_exact_bytes(self):
+        _, apk, packs, _, _, _ = self.stage_fixture()
+        files = {slug: p.read_bytes() for slug, p in packs.items()}
+        for slug, source in packs.items():
+            cases = [
+                ("错包", pack("@other/pack")),
+                ("错版本", pack(f"@shiyun/{slug}", "1.0-rc")),
+                ("不能单装", pack(f"@shiyun/{slug}", dependencies={"@other/pack": "1.0.0"})),
+            ]
+            for reason, changed in cases:
+                with self.subTest(slug=slug, reason=reason):
+                    source.write_bytes(changed)
+                    self.reject_archive(apk, (files | {slug: changed}).items())
+            with self.subTest(slug=slug, reason="同版本不同内容"):
+                source.write_bytes(pack(f"@shiyun/{slug}", PACKS[slug][1], description="changed"))
+                self.reject_archive(apk, files.items())
+            source.write_bytes(files[slug])
 
     def test_stage_warns_when_report_directory_unavailable_without_changing_delivery(self):
         root, apk, _, cloud, _, _ = self.stage_fixture()
@@ -168,7 +232,7 @@ class DistributionTests(unittest.TestCase):
             dist.stage("1.2.3", 15, "v1.2.3")
         self.assertIn("体积报告", warning.getvalue())
         self.assertEqual("occupied", (root / "build/reports").read_text())
-        self.assertEqual(4, len(list(cloud.iterdir())))
+        self.assertCountEqual([p.name for p in cloud.iterdir()], STAGED)
         self.assertEqual(apk.read_bytes(), (cloud / "family-unsigned.apk").read_bytes())
 
     def test_stage_never_puts_reports_in_a_custom_delivery_directory(self):
@@ -176,6 +240,5 @@ class DistributionTests(unittest.TestCase):
         output = root / "build/reports"
         with redirect_stderr(io.StringIO()) as warning, redirect_stdout(io.StringIO()):
             dist.stage("1.2.3", 15, "v1.2.3", output=output)
-        self.assertCountEqual([p.name for p in output.iterdir()], [
-            "family-unsigned.apk", "shiyun-base-1.2.0.sypack", "shiyun-pack-kit-v1.2.3.zip", "notes.md"])
+        self.assertCountEqual([p.name for p in output.iterdir()], STAGED)
         self.assertIn("体积报告", warning.getvalue())

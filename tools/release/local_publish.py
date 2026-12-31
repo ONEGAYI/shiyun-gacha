@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from distribution import ROOT, VERSION
+from distribution import OFFICIAL_PACKS, ROOT, VERSION
 
 
 REPO = "ONEGAYI/shiyun-gacha"
@@ -103,10 +103,15 @@ def preflight(tag: str, commit: str) -> None:
 
 def _delivery(tag, output):
     names = {path.name for path in output.iterdir()}
-    base = next((n for n in names if re.fullmatch(rf"shiyun-base-{VERSION}\.sypack", n)), None)
-    assets = (f"shiyun-{tag}.apk", base, f"shiyun-pack-kit-{tag}.zip")
-    if not base or names != {"notes.md", *assets}:
-        raise ValueError(f"发布目录只能有 notes.md、{tag} 正式 APK、一份官方包和对应制作套件")
+    packs = []
+    for slug, label in OFFICIAL_PACKS.items():
+        matches = [n for n in names if re.fullmatch(rf"shiyun-{slug}-{VERSION}\.sypack", n)]
+        if len(matches) != 1:
+            raise ValueError(f"发布目录必须有且只有一份「{label}」：shiyun-{slug}-X.Y.Z.sypack")
+        packs.append(matches[0])
+    assets = (f"shiyun-{tag}.apk", *packs, f"shiyun-pack-kit-{tag}.zip")
+    if names != {"notes.md", *assets}:
+        raise ValueError(f"发布目录只能有 notes.md、{tag} 正式 APK、三份官方包和对应制作套件")
     for name in names:
         path = output / name
         if path.is_symlink() or not path.is_file() or not path.stat().st_size:

@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "id": "@shiyun/western",
+  "name": "西餐",
+  "version": "1.0.0",
+  "authors": ["食运制作组"],
+  "description": "汉堡、薯条、日式叉烧拉面和炸鸡，可单点，也可搭配成一餐。"
+}

@@ -127,6 +127,8 @@ jobs:
         if: env.FULL_BUILD == 'true'
         env:
           SHIYUN_BASE_PACK: ${{ github.workspace }}/app/build/packs/base.sypack
+          SHIYUN_DRINKS_SOUPS_PACK: ${{ github.workspace }}/app/build/packs/drinks-soups.sypack
+          SHIYUN_WESTERN_PACK: ${{ github.workspace }}/app/build/packs/western.sypack
           SHIYUN_EGG_PATTERN: ${{ github.workspace }}/build/patterns/shiyun-red.sypack
           SHIYUN_BAKED: ${{ github.workspace }}/app/build/generated
         run: |

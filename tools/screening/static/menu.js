@@ -74,7 +74,7 @@ function browse(root,{axes,items}){
   const heading=el("h1")
   const count=el("span","food-count")
   count.setAttribute("role","status")
-  heading.append(el("span","food-title","食运家常"),count)
+  heading.append(el("span","food-title","官方菜单"),count)
   const tabs=el("div","filters")
   const search=el("div","search")
   const query=el("input")

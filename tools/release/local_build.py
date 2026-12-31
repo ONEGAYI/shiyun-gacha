@@ -49,6 +49,8 @@ def build(tag: str, output: Path, offline: bool) -> None:
     with TemporaryDirectory(prefix="shiyun-patterns-") as patterns:
         run(*python, "tools/pack/egg_patterns.py", patterns)
         env = dict(env, SHIYUN_BASE_PACK=str(dist.BUILD / "packs/base.sypack"),
+                   SHIYUN_DRINKS_SOUPS_PACK=str(dist.BUILD / "packs/drinks-soups.sypack"),
+                   SHIYUN_WESTERN_PACK=str(dist.BUILD / "packs/western.sypack"),
                    SHIYUN_EGG_PATTERN=str(Path(patterns) / "shiyun-red.sypack"),
                    SHIYUN_BAKED=str(dist.BUILD / "generated"))
         run(*python, "-m", "unittest", "discover", "-s", "tools/pack", "-p", "test_*.py", "-v")

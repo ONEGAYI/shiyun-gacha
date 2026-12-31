@@ -75,8 +75,10 @@ class BasePackTest(unittest.TestCase):
         rows = json.loads((ART / "catalog.json").read_text(encoding="utf-8"))["foods"]
         menu = {r["name"]: r for r in rows}
         groups = {
-            "主菜": "青椒肉丝 农家小炒肉 鱼香肉丝 糖醋里脊 红烧排骨 宫保鸡丁 可乐鸡翅 土豆炖牛腩 酸菜鱼 油焖大虾",
-            "配菜": "番茄炒蛋 麻婆豆腐 肉末茄子 酸辣土豆丝",
+            "主菜": ("青椒肉丝 农家小炒肉 鱼香肉丝 糖醋里脊 红烧排骨 宫保鸡丁 可乐鸡翅 土豆炖牛腩 酸菜鱼 油焖大虾 "
+                   "辣子鸡 黄焖鸡 土豆烧鸡 白切鸡 黑椒牛柳 小炒黄牛肉 葱爆牛肉 水煮鱼 清蒸鲈鱼 红烧鱼 虾仁滑蛋"),
+            "配菜": ("番茄炒蛋 麻婆豆腐 肉末茄子 酸辣土豆丝 青椒炒蛋 韭菜炒蛋 苦瓜炒蛋 家常豆腐 地三鲜 "
+                   "干煸四季豆 手撕包菜 蒜蓉生菜 清炒西兰花 香菇油菜 干锅花菜 醋溜白菜"),
             "主食": "蛋炒饭 扬州炒饭 腊肠炒饭 干炒牛河 肉丝炒米粉 鸡蛋炒面 肉丝炒面 白米饭",
             "汤羹": "紫菜蛋花汤",
         }
@@ -97,6 +99,37 @@ class BasePackTest(unittest.TestCase):
         self.assertIn("stewed", menu["土豆炖牛腩"]["tags"])
         self.assertIn("sweet_sour", menu["糖醋里脊"]["tags"])
         self.assertIn("hot_sour", menu["酸辣土豆丝"]["tags"])
+        for name in ("虾仁滑蛋", "青椒炒蛋", "韭菜炒蛋", "苦瓜炒蛋"):
+            self.assertIn("蛋品", menu[name]["categories"])
+            self.assertTrue({"egg_milk", "stir_fried"} <= set(menu[name]["tags"]), name)
+        for name, method in (("水煮鱼", "boiled"), ("清蒸鲈鱼", "steamed"), ("红烧鱼", "braised")):
+            self.assertTrue({"seafood", method} <= set(menu[name]["tags"]), name)
+        self.assertIn("beans", menu["家常豆腐"]["tags"])
+        self.assertIn("produce", menu["清炒西兰花"]["tags"])
+
+    def test_themes_own_their_food_without_splitting_staples(self):
+        rows = json.loads((ART / "catalog.json").read_text(encoding="utf-8"))["foods"]
+        groups = {key: {r["id"] for r in rows if r.get("pack", "base") == key}
+                  for key in ("base", "drinks-soups", "western")}
+        self.assertEqual({"soy_milk", "coffee", "yogurt", "hulatang", "seaweed_egg_soup", "cola", "ice_cream"},
+                         groups["drinks-soups"])
+        self.assertEqual({"burger", "french_fries", "ramen", "fried_chicken"}, groups["western"])
+        self.assertTrue({"congee", "wontons", "soy_cruller", "egg"} <= groups["base"])
+        self.assertEqual(len(rows), sum(map(len, groups.values())))
+        by_id = {r["id"]: r for r in rows}
+        for key, name, group, tags in (
+            ("burger", "汉堡", "主食", {"meat", "wheat"}),
+            ("french_fries", "薯条", "配菜", {"fried", "produce"}),
+            ("ramen", "拉面", "主食", {"boiled", "wheat"}),
+            ("fried_chicken", "炸鸡", "主菜", {"fried", "meat"}),
+            ("cola", "可乐", "饮品", {"cold", "sugar"}),
+            ("ice_cream", "冰淇淋", "点心", {"cold", "egg_milk"}),
+        ):
+            row = by_id[key]
+            self.assertEqual((name, key), (row["name"], row["model"]))
+            self.assertIn(group, row["categories"])
+            self.assertTrue(tags <= set(row["tags"]), name)
+            self.assertTrue(row["aliases"] and row["description"].strip(), name)
 
     def test_official_rows_have_no_missing_labels_or_duplicate_ids(self):
         source = json.loads((ART / "catalog.json").read_text(encoding="utf-8"))
@@ -113,7 +146,9 @@ class BasePackTest(unittest.TestCase):
         self.assertEqual("炖煮", facets["method"]["tags"].get("stewed"))
         self.assertEqual("酸甜", facets["flavor"]["tags"].get("sweet_sour"))
         self.assertEqual("酸辣", facets["flavor"]["tags"].get("hot_sour"))
-        self.assertEqual(24, sum(len(f["tags"]) for f in facets.values()))
+        self.assertEqual("冷制", facets["method"]["tags"].get("cold"))
+        self.assertEqual("糖", facets["ingredient"]["tags"].get("sugar"))
+        self.assertEqual(26, sum(len(f["tags"]) for f in facets.values()))
         for row in rows:
             self.assertTrue(row["categories"])
             tags = set(row["tags"])
@@ -136,12 +171,30 @@ class BasePackTest(unittest.TestCase):
 
         source = json.loads((ART / "catalog.json").read_text(encoding="utf-8"))
         root = Path(os.environ["SHIYUN_BAKED"])
-        with zipfile.ZipFile(os.environ["SHIYUN_BASE_PACK"]) as pack:
-            folders = [path.removesuffix("food.json") for path in pack.namelist() if path.endswith("/food.json")]
-            self.assertEqual(["assets/shiyun/food/" + item["id"] + "/" for item in source["foods"]], folders)
-            for row, folder in zip(source["foods"], folders):
+        from contextlib import ExitStack
+        base = Path(os.environ["SHIYUN_BASE_PACK"])
+        with ExitStack() as stack:
+            packs = {}
+            for name in ("base", "drinks-soups", "western"):
+                key = "SHIYUN_" + name.upper().replace("-", "_") + "_PACK"
+                path = Path(os.environ.get(key, base.with_name(name + ".sypack")))
+                pack = packs[name] = stack.enter_context(zipfile.ZipFile(path))
+                self.assertEqual("@shiyun/" + name, json.loads(pack.read("manifest.json"))["id"])
+                expected = ["assets/shiyun/food/" + item["id"] + "/" for item in source["foods"]
+                            if item.get("pack", "base") == name]
+                folders = [p.removesuffix("food.json") for p in pack.namelist() if p.endswith("/food.json")]
+                self.assertEqual(expected, folders, name)
+                self.assertEqual(set(expected), {"/".join(p.split("/")[:4]) + "/" for p in pack.namelist()
+                                                 if p.startswith("assets/shiyun/food/")})
+            for row in source["foods"]:
+                pack = packs[row.get("pack", "base")]
+                folder = "assets/shiyun/food/" + row["id"] + "/"
                 key = row["model"]
                 food = json.loads(pack.read(folder + "food.json"))
+                self.assertEqual(["shiyun:tag/" + key for key in row["tags"]], food["tags"])
+                for tag in food["tags"]:
+                    entry = json.loads(pack.read("assets/" + tag.replace(":", "/") + ".json"))
+                    self.assertIn("assets/" + entry["facet"].replace(":", "/") + ".json", pack.namelist())
                 for field in ("name", "categories", "aliases", "description"):
                     self.assertEqual(row.get(field), food.get(field), (key, field))
                 mesh = "dinner-bowl" if key == "braise" else "feast-trays"

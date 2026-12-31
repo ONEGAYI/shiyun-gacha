@@ -1,12 +1,16 @@
 """正式片名和官方菜单来自稳定路径和手机菜谱，不改变用户文件。"""
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 import history
-from package_room import publish
+import room_server
+from menu_catalog import CATALOG, menu_assets
+from package_room import MODULES, publish
 
 
 class MenuTests(unittest.TestCase):
@@ -22,7 +26,6 @@ class MenuTests(unittest.TestCase):
         self.assertEqual("V22.3", history.describe("v22_3-animatic/test.mp4", 3)["version"])
 
     def test_managed_copies_keep_the_meal_after_reopening(self):
-        from unittest.mock import patch
         from vault import Vault
         with tempfile.TemporaryDirectory() as tmp, patch("vault._probe", return_value={"duration": 10}):
             root = Path(tmp)
@@ -40,7 +43,6 @@ class MenuTests(unittest.TestCase):
                                   [(f.get("series"), f["version"]) for f in copies])
 
     def test_stale_local_art_cannot_break_the_shelf_or_be_published(self):
-        from menu_catalog import menu_assets
         with tempfile.TemporaryDirectory() as tmp:
             pack = Path(tmp) / "stale.sypack"
             with zipfile.ZipFile(pack, "w") as z:
@@ -57,10 +59,8 @@ class MenuTests(unittest.TestCase):
                     self.assertFalse((dest / "Shiyun-Screening.pyz").exists())
 
     def test_phone_catalog_and_stills_only(self):
-        from menu_catalog import menu_assets
         data = json.loads(menu_assets(None)["menu.json"])
         self.assertEqual(["类别", "口味", "做法", "食材"], [a["name"] for a in data["axes"]])
-        from menu_catalog import CATALOG
         foods = json.loads(CATALOG.read_text(encoding="utf-8"))["foods"]
         self.assertEqual([f["name"] for f in foods], [x["name"] for x in data["items"]])
         egg = next(x for x in data["items"] if x["id"] == "shiyun:food/egg")
@@ -79,3 +79,96 @@ class MenuTests(unittest.TestCase):
                 for item in info["items"]:
                     self.assertEqual(z.read("static/" + item["image"]), b"preview")
                 self.assertFalse(any(n.endswith((".tray", ".sypack")) for n in z.namelist()))
+
+
+class ThemeMenuTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.packs = root / "app/build/packs"
+        self.packs.mkdir(parents=True)
+        self.dest = root / "out"
+        self.base = self.packs / "base.sypack"
+        self.western = self.packs / "western.sypack"
+        self.drinks = self.packs / "drinks-soups.sypack"
+        catalog = root / "catalog.json"
+        catalog.write_text(json.dumps({
+            "facets": {"method": {"name": "做法", "tags": {"boiled": "水煮"}}},
+            "foods": [
+                dict(id="coffee", name="咖啡", categories=["饮品"], tags=[], pack="drinks-soups"),
+                dict(id="egg", name="茶叶蛋", categories=["蛋品"], tags=["boiled"]),
+                dict(id="ramen", name="拉面", categories=["主食"], tags=["boiled"], pack="western"),
+                dict(id="cola", name="可乐", categories=["饮品"], tags=[], pack="drinks-soups"),
+            ],
+        }), encoding="utf-8")
+        self.enterContext(patch("menu_catalog.CATALOG", catalog))
+        self.enterContext(patch.object(room_server, "__file__", str(root / "tools/screening/room_server.py")))
+
+    def write_pack(self, path, *keys):
+        with zipfile.ZipFile(path, "w") as z:
+            for key in keys:
+                z.writestr(f"assets/shiyun/food/{key}/preview.webp", f"{path.stem}:{key}".encode())
+                z.writestr(f"assets/shiyun/food/{key}/model.tray", b"model")
+            z.writestr("assets/shiyun/food/extra/preview.webp", b"other")
+            z.writestr("refs/photo.jpg", b"photo")
+            z.writestr("cache/index.json", b"cache")
+
+    def test_source_and_offline_bundle_use_the_declared_packs_in_catalog_order(self):
+        self.write_pack(self.base, "egg", "coffee")  # 旧小图不能顶替主题包
+        self.write_pack(self.western, "ramen")
+        self.write_pack(self.drinks, "cola", "coffee")
+        (self.packs / "unrelated.sypack").write_bytes(b"not a zip")
+        source = room_server.assets()
+        data = json.loads(source["menu.json"])
+        self.assertEqual(["咖啡", "茶叶蛋", "拉面", "可乐"], [i["name"] for i in data["items"]])
+        self.assertEqual(["饮品", "蛋品", "主食"], data["axes"][0]["choices"])
+        self.assertEqual(["水煮"], data["items"][2]["labels"]["method"])
+        photos = {
+            "food/coffee.webp": b"drinks-soups:coffee",
+            "food/egg.webp": b"base:egg",
+            "food/ramen.webp": b"western:ramen",
+            "food/cola.webp": b"drinks-soups:cola",
+        }
+        self.assertEqual(list(photos), [i.get("image") for i in data["items"]])
+        self.assertEqual(photos, {k: source[k] for k in photos})
+        expected = {"__main__.py", *MODULES} | {"static/" + p for p in (*room_server.STATIC, *photos, "menu.json")}
+        for entry in (self.base, self.packs):
+            with self.subTest(entry=entry):
+                archive = publish(self.dest, entry)
+                with zipfile.ZipFile(archive) as z:
+                    self.assertCountEqual(expected, z.namelist())
+                with patch.object(sys, "argv", [str(archive)]):
+                    offline = room_server.assets()
+                self.assertEqual(source, {k: v for k, v in offline.items() if k not in room_server.STATIC})
+
+    def test_complete_single_file_still_works_with_a_themed_catalog(self):
+        self.write_pack(self.base, "egg", "coffee", "cola", "ramen")
+        with zipfile.ZipFile(publish(self.dest, self.base)) as z:
+            self.assertEqual(b"base:cola", z.read("static/food/cola.webp"))
+            self.assertEqual(b"base:ramen", z.read("static/food/ramen.webp"))
+
+    def test_missing_or_stale_theme_keeps_all_text_and_does_not_replace_the_last_bundle(self):
+        text = room_server.assets()
+        self.assertEqual({"menu.json"}, set(text))
+        items = json.loads(text["menu.json"])["items"]
+        self.assertEqual(4, len(items))
+        self.assertFalse(any("image" in i for i in items))
+        previous = publish(self.dest)
+        saved = previous.read_bytes()
+        self.write_pack(self.base, "egg")
+        self.write_pack(self.drinks, "coffee", "cola")
+        for issue, error in (("缺包", FileNotFoundError), ("缺图", KeyError),
+                             ("空图", zipfile.BadZipFile), ("坏包", zipfile.BadZipFile)):
+            with self.subTest(issue=issue):
+                if issue == "缺图":
+                    self.write_pack(self.western)
+                elif issue == "空图":
+                    with zipfile.ZipFile(self.western, "w") as z:
+                        z.writestr("assets/shiyun/food/ramen/preview.webp", b"")
+                elif issue == "坏包":
+                    self.western.write_bytes(b"broken")
+                with self.assertLogs(level="WARNING") as log:
+                    self.assertEqual(text, room_server.assets())
+                self.assertIn(self.western.name, log.output[0])
+                with self.assertRaisesRegex(error, r"western\.sypack"):
+                    publish(self.dest, self.base)
+                self.assertEqual(saved, previous.read_bytes())

@@ -16,7 +16,7 @@ internal sealed interface PackPage {
     data object ListPacks : PackPage
     data object Picking : PackPage
     class Reading(val job: Job) : PackPage
-    class Preview(val review: PackReview) : PackPage
+    class Preview(val review: PackReview, val fromFamilyAssets: Boolean = false) : PackPage
     data object Installing : PackPage
     data object Applying : PackPage
     data object Installed : PackPage
@@ -126,20 +126,22 @@ internal class PackTransferState : ViewModel() {
         previewArchive(store, input)
     }
 
-    suspend fun previewBundled(store: PackStore) {
-        if (page != PackPage.ListPacks || dirty || loadError != null) return
-        previewArchive(store, store.bundled ?: return)
+    suspend fun previewBundled(store: PackStore, pack: BundledPack = BundledPack.BASE) {
+        if (page != PackPage.ListPacks || dirty || loadError != null || library?.damage != null) return
+        val source = store.bundles[pack] ?: return
+        notice = null
+        previewArchive(store, source.open, source.expectedId)
     }
 
-    private suspend fun previewArchive(store: PackStore, input: () -> InputStream?) {
-        read { stage ->
+    private suspend fun previewArchive(store: PackStore, input: () -> InputStream?, bundledId: String? = null) {
+        read(fromFamilyAssets = bundledId != null) { stage ->
             val stream = input() ?: throw PackError("没有读到文件，请选择本机的 .sypack 文件")
             // 管道可能一直卡在 read。让同一 IO 作用域的子任务负责关流，取消时不必等下一块。
             val closer = launch(start = CoroutineStart.UNDISPATCHED) {
                 try { awaitCancellation() } finally { stream.close() }
             }
             try {
-                stage(store.preview(stream, compareUpdates = true) { ensureActive() })
+                stage(store.preview(stream, compareUpdates = true, expectedId = bundledId) { ensureActive() })
             } finally {
                 closer.cancel()
             }
@@ -152,7 +154,9 @@ internal class PackTransferState : ViewModel() {
         read { stage -> stage(store.previewPrevious(current, id) { ensureActive() }) }
     }
 
-    private suspend fun read(prepare: CoroutineScope.((PackReview) -> Unit) -> Unit) {
+    private suspend fun read(
+        fromFamilyAssets: Boolean = false, prepare: CoroutineScope.((PackReview) -> Unit) -> Unit,
+    ) {
         val reading = PackPage.Reading(currentCoroutineContext().job)
         page = reading
         var staging: PackReview? = null
@@ -162,7 +166,7 @@ internal class PackTransferState : ViewModel() {
                 prepare { staging = it }
             }
             if (page === reading) {
-                page = PackPage.Preview(checkNotNull(staging))
+                page = PackPage.Preview(checkNotNull(staging), fromFamilyAssets)
                 staging = null
             }
         } catch (e: CancellationException) {
@@ -186,6 +190,10 @@ internal class PackTransferState : ViewModel() {
                 null
             } else if (shown.review.comparison != null) {
                 notice = (if (shown.review.rollback) "已回退 · " else "已替换 · ") + shown.review.pack.manifest.name
+                PackPage.ListPacks
+            } else if (shown.fromFamilyAssets && position != null) {
+                // 补齐主题包后留在列表，方便接着换基础包。
+                notice = "已启用 · " + shown.review.pack.manifest.name
                 PackPage.ListPacks
             } else if (position == null || shown.review.pack.foods.isEmpty()) {
                 notice = if (position == null) "已安装，暂未启用" else "资源包已启用"
@@ -244,7 +252,8 @@ internal fun rememberPackTransfer(
         }
         PackPage.ListPacks -> PackManager(state, home, { state.dismiss(page) }, pick,
             reload = { state.viewModelScope.launch { state.load(store) } },
-            bundled = store.bundled?.let { { state.viewModelScope.launch { state.previewBundled(store) }; Unit } },
+            bundles = store.bundles.keys,
+            importBundle = { pack -> state.viewModelScope.launch { state.previewBundled(store, pack) } },
             apply = { state.viewModelScope.launch { state.applyChanges(store) } },
             previous = { id -> state.viewModelScope.launch { state.previewPrevious(store, id) } },
             adjust = { menu -> state.dismiss(page); adjust(menu) },

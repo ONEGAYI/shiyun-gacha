@@ -61,6 +61,24 @@ class ApkSizeTests(unittest.TestCase):
         self.assertGreater(result["overhead_bytes"], 0)
         self.assertEqual(len(original), result["stored_bytes"] + result["overhead_bytes"])
 
+    def test_theme_packs_are_separate_from_the_base_even_against_a_single_pack_apk(self):
+        old = self.apk(("assets/packs/base.sypack", b"old base"), name="旧单包.apk")
+        new = self.apk(("assets/packs/base.sypack", b"home"),
+                       ("assets/packs/drinks-soups.sypack", b"tea"),
+                       ("assets/packs/western.sypack", b"burger"),
+                       ("assets/packs/extra.sypack", b"other"))
+        data = apk_size.report(new, old)
+        self.assertTrue(data["passed"])
+        for key, size, before in [("base_pack", 4, 8), ("drinks_soups_pack", 3, 0),
+                                  ("western_pack", 6, 0), ("other", 5, 0)]:
+            self.assertEqual(size, data["current"]["groups"][key]["stored_bytes"])
+            self.assertEqual(before, data["baseline"]["groups"][key]["stored_bytes"])
+        self.assertEqual(18, data["current"]["stored_bytes"])
+        table = apk_size.markdown(data)
+        self.assertRegex(table, r"食运家常[^\n]*\| -4 \|")
+        self.assertRegex(table, r"饮品与汤[^\n]*\| \+3 \|")
+        self.assertRegex(table, r"西餐[^\n]*\| \+6 \|")
+
     def test_three_meals_separate_old_frames_from_audio_and_reusable_art(self):
         apk = self.apk(("assets/sparrow/frames/000.jpg", b"aaa"),
                        ("assets/sparrow/frames/001.jpg", b"bb"),

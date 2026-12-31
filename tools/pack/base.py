@@ -1,4 +1,4 @@
-"""从本次构建的食器和字模制作食运家常；最终由通用 shiyun-pack build 写入和验包。"""
+"""按目录归属装配各个官方包，再交给通用 shiyun-pack build 写入和验包。"""
 import argparse
 import csv
 from io import BytesIO
@@ -20,6 +20,7 @@ from tray_model import Slot, encode, validate
 
 HERE = Path(__file__).resolve().parent
 ART = HERE.parents[1] / "art" / "pack"
+PACKS = {"base": "manifest.json", "drinks-soups": "drinks-soups.json", "western": "western.json"}
 sys.path.insert(0, str(HERE.parent / "breakfast"))
 
 
@@ -67,19 +68,38 @@ def prepare(generated, root):
              for p in (generated / batch / "assets/feast/mesh").glob("*.tray")}
     require(rows and len(models) == len(rows) == len({r["id"] for r in rows}), "餐品 ID 和模型键必须唯一")
     require(baked == models, f"缺少食器 {sorted(models-baked)}，未注册 {sorted(baked-models)}")
-    shutil.copyfile(ART / "manifest.json", root / "manifest.json")
-    scope = root / "assets/shiyun"
-    tags = set()
+    # 统一目录只存一份。归属由制片者指定，不能靠“粥汤”“饮品”等可交叉分类推断。
+    groups = {key: [] for key in PACKS}
+    for row in rows:
+        key = row.get("pack", "base")
+        require(key in groups, f"{row['id']} 指向未知官方包：{key}")
+        groups[key].append(row)
+
+    # 每个包在停用其他包后也能按标签筛选。相同 ID 的分栏与标签始终来自同一份原件。
+    tags = {}
     for axis, facet in source["facets"].items():
-        write_json(scope / "facet" / (axis + ".json"), {"name": facet["name"]})
         for tag, label in facet["tags"].items():
             require(tag not in tags, f"重复的标签 {tag}")
-            tags.add(tag)
-            write_json(scope / "tag" / (tag + ".json"), {"name": label, "facet": "shiyun:facet/" + axis})
+            tags[tag] = {"name": label, "facet": "shiyun:facet/" + axis}
+    for name, items in groups.items():
+        require(items, f"官方包没有餐品：{name}")
+        target = root / name
+        target.mkdir()
+        manifest = ART / PACKS[name]
+        require(json.loads(manifest.read_text(encoding="utf-8"))["id"] == "@shiyun/" + name,
+                f"官方包 ID 与文件名不符：{name}")
+        shutil.copyfile(manifest, target / "manifest.json")
+        scope = target / "assets/shiyun"
+        for axis, facet in source["facets"].items():
+            write_json(scope / "facet" / (axis + ".json"), {"name": facet["name"]})
+        used = {tag for row in items for tag in row["tags"]}
+        for tag, definition in tags.items():
+            if name == "base" or tag in used:
+                write_json(scope / "tag" / (tag + ".json"), definition)
     for row in rows:
         key = row["model"]
-        folder = scope / "food" / row["id"]
-        require(set(row["tags"]) <= tags, f"{key} 引用了未定义的标签")
+        require(set(row["tags"]) <= tags.keys(), f"{key} 引用了未定义的标签")
+        folder = root / row.get("pack", "base") / "assets/shiyun/food" / row["id"]
         food = {"name": row["name"], "categories": row["categories"],
                 "tags": ["shiyun:tag/" + tag for tag in row["tags"]]}
         for field in ("aliases", "description"):
@@ -94,17 +114,18 @@ def prepare(generated, root):
         # 图片签备用；手机菜单有模型时从当前赢家逐槽重拍。
         thumbnail(data).save(folder / "preview.webp", lossless=True)
         shutil.copyfile(generated / ink / "assets/feast/ink" / (key + ".png"), folder / "lettering.png")
-    return rows
+    return groups
 
 
-def inventory(package, rows, report):
+def inventory(package, rows, report, *, append=False):
     report.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(package) as pack, report.open("w", encoding="utf-8", newline="") as out:
+    with zipfile.ZipFile(package) as pack, report.open("a" if append else "w", encoding="utf-8", newline="") as out:
         costs = food_cost.measure(pack, rows)
         triangles = {}
         writer = csv.writer(out)
-        writer.writerow("key food_id name categories kind vertices triangles atlas_bytes model_bytes "
-                        "preview_bytes title_bytes slots packed_bytes".split())
+        if not append:
+            writer.writerow("key food_id name categories kind vertices triangles atlas_bytes model_bytes "
+                            "preview_bytes title_bytes slots packed_bytes pack".split())
         for row in rows:
             folder = "assets/shiyun/food/" + row["id"] + "/"
             food = json.loads(pack.read(folder + "food.json"))
@@ -116,10 +137,10 @@ def inventory(package, rows, report):
                              kind.decode(), n, m//3, 0 if slots else tail, len(model),
                              pack.getinfo(folder + "preview.webp").file_size,
                              pack.getinfo(folder + "lettering.png").file_size,
-                             " ".join(s.name + "=" + s.layout for s in slots), costs[row["id"]]])
+                             " ".join(s.name + "=" + s.layout for s in slots), costs[row["id"]], row.get("pack", "base")])
     food_cost.check_faces(triangles)
     food_cost.check(costs, package.stat().st_size)
-    print(f"{len(rows)} 道餐品，清单：{report}")
+    print(f"{package.name}：{len(rows)} 道餐品，{package.stat().st_size} B")
 
 
 def build(generated, package, report):
@@ -127,14 +148,23 @@ def build(generated, package, report):
     with tempfile.TemporaryDirectory(dir=package.parent) as temp:
         root = Path(temp) / "source"
         root.mkdir()
-        rows = prepare(generated, root)
-        order = Path(temp) / "foods.txt"
-        order.write_text("".join("shiyun:food/" + row["id"] + "\n" for row in rows), encoding="utf-8")
-        staged = Path(temp) / package.name
-        subprocess.run([sys.executable, "-B", HERE / "cli.py", "build", root,
-                        "--food-order", order, "-o", staged], check=True)
-        inventory(staged, rows, report)
-        staged.replace(package)
+        groups = prepare(generated, root)
+        staged_report = Path(temp) / "catalog.csv"
+        outputs = []
+        for name, rows in groups.items():
+            order = Path(temp) / "foods.txt"
+            order.write_text("".join("shiyun:food/" + row["id"] + "\n" for row in rows), encoding="utf-8")
+            target = package if name == "base" else package.with_name(name + ".sypack")
+            staged = Path(temp) / target.name
+            subprocess.run([sys.executable, "-B", HERE / "cli.py", "build", root / name,
+                            "--food-order", order, "-o", staged], check=True)
+            inventory(staged, rows, staged_report, append=bool(outputs))
+            outputs.append((staged, target))
+        # 任何一包未通过都不能提前覆盖上一次的成品或总表。
+        report.parent.mkdir(parents=True, exist_ok=True)
+        for staged, target in outputs:
+            staged.replace(target)
+        staged_report.replace(report)
 
 
 if __name__ == "__main__":

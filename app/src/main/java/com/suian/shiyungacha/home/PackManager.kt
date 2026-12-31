@@ -32,7 +32,8 @@ import kotlin.math.roundToInt
 @Composable
 internal fun PackManager(
     state: PackTransferState, home: HomeControl, close: () -> Unit, pick: () -> Unit,
-    reload: () -> Unit, bundled: (() -> Unit)?, apply: () -> Unit, previous: (String) -> Unit, adjust: (MealMenu) -> Unit,
+    reload: () -> Unit, bundles: Set<BundledPack>, importBundle: (BundledPack) -> Unit,
+    apply: () -> Unit, previous: (String) -> Unit, adjust: (MealMenu) -> Unit,
 ) {
     val library = state.library
     val order = state.order
@@ -86,8 +87,13 @@ internal fun PackManager(
             if (removed.isNotEmpty()) Text("待卸载：" + removed.joinToString("、") {
                 library.installed.getValue(it).manifest.name
             }, color = Pantry.seal, fontSize = 15.sp)
+            val canImportBundles = !state.dirty && bundles.isNotEmpty() && library.damage == null
             if (library.installed.isNotEmpty() || library.damage == null) {
-                SettingNote(when {
+                val migration = if (canImportBundles && BundledPack.DRINKS_SOUPS in bundles)
+                    library.drinksMigrationNote(state.fromMenu) else null
+                SettingNote(migration ?: when {
+                    library.installed.isEmpty() && bundles.isNotEmpty() ->
+                        "可导入随附包，或从手机选择 .sypack 文件。新菜选进菜单并保存后才能抽到。"
                     library.installed.isEmpty() -> "选择手机里的 .sypack 文件。新菜要选进菜单并保存后才能抽到。"
                     order.enabled.size > 1 -> "拖动左侧把手调整顺序。多个包有同一路径的文件时，优先用上方的。"
                     else -> "点包名查看菜品和文件来源。停用资源包不会删除菜单里的菜。"
@@ -103,10 +109,32 @@ internal fun PackManager(
                         { state.arrange(order.place(id, 0)) })
                 }
             }
-            if (!state.dirty && bundled != null && library.damage == null)
-                PantryLink("导入随附基础包", Pantry.jade, action = bundled)
+            if (canImportBundles) {
+                PackGroup("随附资源包", bundles.size)
+                bundles.forEach { pack ->
+                    PantryButton("导入随附${pack.title}", Modifier.fillMaxWidth().padding(top = 6.dp)) { importBundle(pack) }
+                }
+            }
         }
     }
+}
+
+/** 旧菜单保留导出时的「食运家常」来源，补包时应指出这五道菜现在由谁提供。 */
+internal fun PackLibrary.drinksMigrationNote(fromMenu: Boolean = false): String? {
+    val base = installed[BundledPack.BASE.id]
+    if (base == null && !fromMenu) return null
+    val drinks = BundledPack.DRINKS_SOUPS.id
+    if (base != null && !PackSchema.meets(base.manifest.version, "1.3.0")) {
+        return when (drinks) {
+            in order.enabled -> "「饮品与汤」已启用，可以继续替换旧版基础包。"
+            in order.disabled -> "饮品和汤已单独成包。请先启用「饮品与汤」并应用更改，再替换基础包。"
+            else -> "饮品和汤已单独成包。请先导入并启用「饮品与汤」，再替换基础包。"
+        }
+    }
+    if (drinks in order.enabled) return null
+    val moved = "单杯豆浆、咖啡、鲜果燕麦酸奶杯、胡辣汤和紫菜蛋花汤已从「食运家常」移到「饮品与汤」。"
+    return if (drinks in order.disabled) moved + "可在「已停用」里启用这个包，再点「应用更改」。"
+    else moved + "可在下方导入并启用这个包。"
 }
 
 @Composable

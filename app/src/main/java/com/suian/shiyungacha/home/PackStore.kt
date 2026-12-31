@@ -139,11 +139,27 @@ private class PackIndex(private val folder: File) {
     }
 }
 
-internal class PackStore(
+internal class PackStore private constructor(
     private val folder: File,
-    val bundled: (() -> InputStream)? = null,
-    private val verifyImage: (String, ByteArray) -> Unit = PackImage::verify,
+    val bundles: Map<BundledPack, BundledSource>,
+    private val verifyImage: (String, ByteArray) -> Unit,
 ) {
+    constructor(
+        folder: File, bundled: (() -> InputStream)? = null,
+        verifyImage: (String, ByteArray) -> Unit = PackImage::verify,
+    ) : this(folder, bundled?.let { mapOf(BundledPack.BASE to BundledSource(null, it)) }.orEmpty(), verifyImage)
+
+    val bundled get() = bundles[BundledPack.BASE]?.open
+
+    companion object {
+        fun family(
+            folder: File, openAsset: (String) -> InputStream,
+            verifyImage: (String, ByteArray) -> Unit = PackImage::verify,
+        ) = PackStore(folder, BundledPack.entries.associateWith { pack ->
+            BundledSource(pack.id) { openAsset(pack.path) }
+        }, verifyImage)
+    }
+
     private val index = PackIndex(folder)
     @Volatile var published: PackLibrary? = null
         private set
@@ -176,25 +192,38 @@ internal class PackStore(
     @Synchronized
     fun open(): PackLibrary {
         val loaded = published ?: loadInstalled()
-        if (bundled == null || index.seeded || loaded.damage != null) {
+        if (bundles.isEmpty() || index.seeded || loaded.damage != null) {
             published = loaded
             return loaded
         }
         try {
-            return seed(loaded, bundled)
-        } catch (_: java.io.IOException) {
+            return seed(loaded)
+        } catch (error: java.io.IOException) {
             // 已读出的安装索引仍可用；不写交付标记，设置页可在同一进程重试。
             published = loaded
-            throw PackError("随附基础包安装失败，仍用原菜品库。请检查存储空间后重新读取")
+            val reason = (error as? PackError)?.message ?: "请检查存储空间后重新读取"
+            throw PackError("随附资源包安装失败，仍用原菜品库。$reason")
         }
     }
 
-    // 与导入共用限额和校验。首次版本在已有包下方；同 ID 版本只允许用户主动比较后替换。
-    private fun seed(loaded: PackLibrary, source: () -> InputStream): PackLibrary =
-        source().use { stage(it, loaded, compareUpdates = true) }.use { review ->
-            if (review.pack.manifest.id in loaded.installed) publish(loaded, markSeeded = true)
-            else commit(review, loaded.packs.size, markSeeded = true)
+    // 先校验全部新包，再一次切换索引。同 ID 的已装包（含停用项）只能由用户主动替换。
+    private fun seed(loaded: PackLibrary): PackLibrary {
+        val staged = mutableListOf<PackReview>()
+        try {
+            for (source in bundles.values) {
+                if (source.expectedId in loaded.installed) continue
+                source.open().use {
+                    staged += stage(it, loaded, compareUpdates = true, expectedId = source.expectedId)
+                }
+            }
+            val additions = staged.map { it.pack }.filterNot { it.manifest.id in loaded.installed }
+            return commit(additions) { copies ->
+                publish(PackLibrary(loaded.packs + copies, loaded.disabled, loaded.previous), markSeeded = true)
+            }
+        } finally {
+            staged.forEach { it.close() }
         }
+    }
 
     private fun loadInstalled(): PackLibrary {
         if (!folder.isDirectory && !folder.mkdirs()) throw PackError("无法打开资源包目录，请检查存储空间")
@@ -212,13 +241,17 @@ internal class PackStore(
     }
 
     /** 只有能展示新旧对照的入口才可请求替换预览。旧的首次安装入口仍拒绝同 ID。 */
-    fun preview(input: InputStream, compareUpdates: Boolean = false, checkActive: () -> Unit = {}): PackReview {
+    fun preview(input: InputStream, compareUpdates: Boolean = false, checkActive: () -> Unit = {}) =
+        preview(input, compareUpdates, expectedId = null, checkActive)
+
+    fun preview(input: InputStream, compareUpdates: Boolean, expectedId: String?, checkActive: () -> Unit): PackReview {
         checkActive()
-        return stage(input, open(), compareUpdates, checkActive)
+        return stage(input, open(), compareUpdates, expectedId, checkActive)
     }
 
     private fun stage(
-        input: InputStream, current: PackLibrary, compareUpdates: Boolean, checkActive: () -> Unit = {},
+        input: InputStream, current: PackLibrary, compareUpdates: Boolean, expectedId: String?,
+        checkActive: () -> Unit = {},
     ): PackReview {
         checkActive()
         val temp = File.createTempFile("import-", ".part", folder)
@@ -241,6 +274,8 @@ internal class PackStore(
             checkActive()
             val pack = PackArchive.read(temp, verifyImage, checkActive)
             checkActive()
+            if (expectedId != null && pack.manifest.id != expectedId)
+                throw PackError("随附包 ID 不符，应为 $expectedId，实际为 ${pack.manifest.id}")
             if (!compareUpdates && pack.manifest.id in current.installed)
                 throw PackError("已安装 " + pack.manifest.id + "，请在资源包设置中比较后替换")
             return PackReview(pack, current)
@@ -269,18 +304,20 @@ internal class PackStore(
         // 替换和回退都会把原版变成上一版；不能拿损坏的副本覆盖已有备份。
         review.base.installed[pack.manifest.id]?.let(::validate)
         if (review.rollback) return publish(review.base.inserting(pack, position))
-        return commit(review, position)
+        return commit(listOf(pack)) { publish(review.base.inserting(it.single(), position)) }
     }
 
-    private fun commit(review: PackReview, position: Int?, markSeeded: Boolean = index.seeded): PackLibrary {
-        val pack = review.pack
-        val target = File(folder, "pack-" + UUID.randomUUID() + ".sypack")
-        val next = review.base.inserting(pack.copy(file = target), position)
-        Files.move(pack.file.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+    private fun commit(staged: List<ResourcePack>, finish: (List<ResourcePack>) -> PackLibrary): PackLibrary {
+        val copies = mutableListOf<ResourcePack>()
         try {
-            return publish(next, markSeeded)
+            for (pack in staged) {
+                val target = File(folder, "pack-" + UUID.randomUUID() + ".sypack")
+                Files.move(pack.file.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                copies += pack.copy(file = target)
+            }
+            return finish(copies)
         } catch (failure: Throwable) {
-            target.delete()
+            copies.forEach { it.file.delete() }
             throw failure
         }
     }
@@ -290,7 +327,7 @@ internal class PackStore(
         checkCurrent(base)
         val next = base.arranged(order)
         // 旧副本损坏时推迟首次交付，直到用户明确移除；本次仍只有一个索引提交点。
-        if (bundled != null && !index.seeded && next.damage == null) return seed(next, bundled)
+        if (bundles.isNotEmpty() && !index.seeded && next.damage == null) return seed(next)
         return publish(next)
     }
 

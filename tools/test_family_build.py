@@ -198,7 +198,9 @@ class FamilyBuild(unittest.TestCase):
         self.assert_feast(model, "Probe")
         self.assertIn("build/generated/base-pack/assets", model["assets"])
         self.assertTrue(model["syncPack"])
-        self.assertIn("build/packs/base.sypack", model["staging"])
+        self.assertEqual({"build/packs/base.sypack", "build/packs/drinks-soups.sypack",
+                          "build/packs/western.sypack"},
+                         {path for path in model["staging"] if path.endswith(".sypack")})
         self.assertFalse(any(path.startswith(root + "/") for path in model["staging"] for root in model["assets"]))
         self.assertNotIn("testProbeUnitTest", model["packConsumers"])
         for name in ("mergeProbeAssets", "generateProbeLintVitalReportModel", "lintVitalAnalyzeProbe"):

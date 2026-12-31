@@ -32,6 +32,14 @@ python -B tools/ci/doc_links.py
 
 这个入口直接用两张首页原画编译资源 ID，输出在 `app/build/code-check/`，不能组装 APK。需要真实模型、摄影表或资源包的 JUnit 测试标记为 `BakedAssets`，仅此入口排除。修改制片、模型或打包流程后，用下方本机预演或手动完整 CI 检查实包、全部单测、Lint 和未签名 APK。普通构建和发版不加这个开关。
 
+本机预演和完整 CI 都用 `:app:prepareBasePack` 一次生成三份[官方资源包](base-pack.md)。Python 和 Android 实包测试读取同一批 `app/build/packs/` 下的成品：
+
+| 官方包 | [清单原件](../art/pack/) | 成品文件 | 实包测试变量 |
+| --- | --- | --- | --- |
+| 食运家常 | `manifest.json` | `base.sypack` | `SHIYUN_BASE_PACK` |
+| 饮品与汤 | `drinks-soups.json` | `drinks-soups.sypack` | `SHIYUN_DRINKS_SOUPS_PACK` |
+| 西餐 | `western.json` | `western.sypack` | `SHIYUN_WESTERN_PACK` |
+
 ## 维护者首次准备
 
 - 按 [README 构建环境](../README.md#在电脑上一键构建) 准备工具与依赖。另装 `python -m pip install PyYAML==6.0.3`。使用 JDK 17，设置 `JAVA_HOME` 和 `ANDROID_HOME`，SDK Build Tools 36.0.0 必须可用。默认使用本机 OptiX；仅无显卡时指定 `SHIYUN_RENDER_DEVICE=CPU`。不改变帧数、分辨率或采样数。
@@ -58,7 +66,7 @@ python -B tools/ci/doc_links.py
    - 没装包也能先抽，装好后原格自动恢复。
    ~~~
 
-2. 修改 [app/version.properties](../app/version.properties)：`versionName` 与最新版本段一致，`versionCode` 是递增正整数。如果官方资源包内容变化，同步更新 [art/pack/manifest.json](../art/pack/manifest.json) 中独立的包版本。它不必等于应用版本。
+2. 修改 [app/version.properties](../app/version.properties)：`versionName` 与最新版本段一致，`versionCode` 是递增正整数。三份官方包各自计版，内容变化的包要递增对应清单里的 `version`。包版本不必与应用或其他包一致。
 3. 提交前在仓库根目录检查格式并预看正文，例中的版本号要换成计划发布的版本。正文保留原有 Markdown，发版时再附安装、换包、制作指南；不把开发中或历史版本的条目发出去。
 
    ~~~powershell
@@ -76,7 +84,9 @@ git worktree add --detach ../release-1.2.3 refs/tags/v1.2.3
 cd ../release-1.2.3
 ~~~
 
-只想看本机结果，执行 `python -B tools/release/local.py v1.2.3`。输出在 `build/distribution/`，包括未签名的 `family-unsigned.apk`、官方包、开发者套件和 `notes.md`。不覆盖已有预演目录。预演不是发布的必需步骤，正式发布不拿旧预演目录上传。`--offline` 只限制 Gradle 依赖解析，首次必须备齐缓存，正式发版仍须联网。
+只想看本机结果，执行 `python -B tools/release/local.py v1.2.3`。输出在 `build/distribution/`，包括未签名的 `family-unsigned.apk`、三份官方包、开发者套件和 `notes.md`。不覆盖已有预演目录。预演不是发布的必需步骤，正式发布不拿旧预演目录上传。`--offline` 只限制 Gradle 依赖解析，首次必须备齐缓存，正式发版仍须联网。
+
+本机和云端共用[暂存检查](../tools/release/distribution.py)：逐包校验格式、包 ID、版本和能否单装，再与 APK 中 `assets/packs/` 下的同名文件逐字节比对。缺包、多包、同名重复或内容不一致时都不能交给签名步骤。
 
 ## 正式发布，只选一条路
 
@@ -97,7 +107,7 @@ git push origin refs/tags/v1.2.3
 python -B tools/release/local.py v1.2.3 --publish --keystore "E:/keys/shiyun-release.p12"
 ~~~
 
-使用 Windows 加密凭据时，在**同一条命令**末尾加 `--credential "E:/keys/shiyun-release.credential.xml"`，不要把两种方式各跑一次。命令明确指定哪个文件才会使用它，不自动搜索个人目录。上传使用本次独立暂存的三份附件和完整说明，退出后释放临时目录。
+使用 Windows 加密凭据时，在**同一条命令**末尾加 `--credential "E:/keys/shiyun-release.credential.xml"`，不要把两种方式各跑一次。命令明确指定哪个文件才会使用它，不自动搜索个人目录。上传使用本次独立暂存的五份附件和完整说明，退出后释放临时目录。
 
 ### 备用：在云端手动执行
 
@@ -123,15 +133,19 @@ gh workflow run release.yml --ref v1.2.3
 
 ## 包体计量
 
-正式构建保留双 ABI、三餐和完整的官方基础包，启用 R8 和资源缩减。暂存完成后，在 `build/reports/apk-size.md` 查看未签名 APK 的分类与异常路径。比较已发布版本或核对 80 MiB 上限，用[体积对账命令](apk-size.md)检查同口径的签名包。报告和 R8 映射表不属于三份公开附件；发布时另存 `app/build/outputs/mapping/probe/mapping.txt`，便于定位崩溃。
+正式构建保留双 ABI、三餐和三份官方包，启用 R8 和资源缩减。暂存完成后，在 `build/reports/apk-size.md` 查看未签名 APK 的分类与异常路径。比较已发布版本或核对 80 MiB 上限，用[体积对账命令](apk-size.md)检查同口径的签名包。报告和 R8 映射表不公开上传；发布时另存 `app/build/outputs/mapping/probe/mapping.txt`，便于定位崩溃。
 
 ## 发布后与中断恢复
 
-在 [Releases](https://github.com/ONEGAYI/shiyun-gacha/releases) 核对标题、说明和以下三个附件。GitHub 自动显示的两种源码归档不计入附件。
+在 [Releases](https://github.com/ONEGAYI/shiyun-gacha/releases) 核对标题、说明和以下五个附件。`notes.md` 用作发布正文，不作附件。GitHub 自动显示的两种源码归档也不计入附件。
 
-- `shiyun-vX.Y.Z.apk`：日常只装这一个。正式版 ID 是 `com.suian.shiyungacha`。
-- `shiyun-base-<包版本>.sypack`：与同次 APK 的内置包逐字节一致，无需单独签名。
+- `shiyun-vX.Y.Z.apk`：内置以下三包，日常只装这一个。正式版 ID 是 `com.suian.shiyungacha`。
+- `shiyun-base-<包版本>.sypack`：食运家常，`@shiyun/base`。
+- `shiyun-drinks-soups-<包版本>.sypack`：饮品与汤，`@shiyun/drinks-soups`。
+- `shiyun-western-<包版本>.sypack`：西餐，`@shiyun/western`。
 - `shiyun-pack-kit-vX.Y.Z.zip`：解压后从 README.md 开始，制作一个示例验证。
+
+三份 `.sypack` 不单独签名。发布页打不开时，可请家人转发原始 APK 或所需的包。手机上点「设置 → 资源包 → 从手机导入资源包」，无需解压、联网或使用代理。断网重开仍可读取已存菜单并抽取。
 
 **上传中断或返回不明**：先检查同名正式版和草稿（包括仅有部分附件的草稿）。已有正式版就核对内容，不再重发；如有草稿，由维护者核对后处理。只有确认未发布、无草稿、无活动任务、标签未移动，才重新选一条发布路径。不要用 `--clobber`。若源码有问题，修复后走新版本，不强推原标签。
 

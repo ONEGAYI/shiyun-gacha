@@ -19,6 +19,12 @@ def steps(job):
     return "\n".join(s.get("run","") for s in job["steps"])
 
 
+def bash_path():
+    if os.name == "nt":  # 避免调到 Windows 自带的 WSL 启动器
+        return Path(shutil.which("git")).parent.parent / "usr/bin/bash.exe"
+    return Path("/bin/bash")
+
+
 class WorkflowTests(unittest.TestCase):
     def test_checks_are_shared_and_read_only(self):
         ci = workflow("ci.yml")
@@ -118,6 +124,17 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual("steps.scope.outputs.docs_only != 'true'", graph["if"])
                 self.assertLess(pipeline.index(warmup), pipeline.index(graph))
 
+    def test_full_ci_supplies_all_three_packs_to_python_and_android_tests(self):
+        pipeline = workflow("ci.yml")["jobs"]["build"]["steps"]
+        full = [s for s in pipeline if s.get("if") == "env.FULL_BUILD == 'true'"]
+        for marker in ("unittest discover -s tools/pack", ":app:testProbeUnitTest"):
+            real = next(s for s in full if marker in s.get("run", ""))
+            for key, slug in [("SHIYUN_BASE_PACK", "base"), ("SHIYUN_DRINKS_SOUPS_PACK", "drinks-soups"),
+                              ("SHIYUN_WESTERN_PACK", "western")]:
+                with self.subTest(marker=marker, key=key):
+                    self.assertEqual("${{ github.workspace }}/app/build/packs/" + slug + ".sypack",
+                                     real["env"].get(key))
+
     def test_cache_is_only_for_daily_dependencies(self):
         ci = workflow("ci.yml")
         pipeline = ci["jobs"]["build"]["steps"]
@@ -176,9 +193,7 @@ class WorkflowTests(unittest.TestCase):
           esac
         }
         """
-        bash = Path("/bin/bash")
-        if os.name == "nt":  # 避免调到 Windows 自带的 WSL 启动器
-            bash = Path(shutil.which("git")).parent.parent / "usr/bin/bash.exe"
+        bash = bash_path()
         head, tag_sha, moved = "a" * 40, "b" * 40, "c" * 40
         with TemporaryDirectory() as cwd:
             def run(ref="refs/tags/v1.2.3", target=f"commit:{head}", peeled="", releases="", status=0,
@@ -247,3 +262,54 @@ class WorkflowTests(unittest.TestCase):
                 for step in job.get("steps",[]):
                     if "uses" in step and not step["uses"].startswith("./"):
                         self.assertRegex(step["uses"],r"^actions/[\w-]+@[0-9a-f]{40}$")
+
+    def test_cloud_handoff_and_publication_require_exactly_one_of_each_official_pack(self):
+        # 只跑复制和上传两段 Bash；gh 仅回显实参，不读取令牌、不签名、不联网。
+        jobs = workflow("release.yml")["jobs"]
+        copy = next(s["run"] for s in jobs["sign"]["steps"] if "candidate/notes.md" in s.get("run", ""))
+        publish = jobs["publish"]["steps"][-1]
+        self.assertEqual("signed", publish["working-directory"])
+        bash = bash_path()
+        env = {key: os.environ[key] for key in ("SYSTEMROOT", "TMP", "TEMP") if key in os.environ}
+        env.update(PATH=str(bash.parent), GITHUB_REPOSITORY="test/repo", TAG="v1.2.3")
+
+        def run(cwd, script):
+            return subprocess.run([bash, "--noprofile", "--norc", "-c", "gh() { printf '%s\\n' \"$@\"; }\n" + script],
+                                  cwd=cwd, env=env, capture_output=True, encoding="utf-8")
+
+        root = Path(self.enterContext(TemporaryDirectory()))
+        candidate, signed = root / "candidate", root / "signed"
+        candidate.mkdir()
+        signed.mkdir()
+        apk = "shiyun-v1.2.3.apk"
+        base, drinks, western = "shiyun-base-1.3.0.sypack", "shiyun-drinks-soups-1.0.1.sypack", "shiyun-western-1.0.0.sypack"
+        kit = "shiyun-pack-kit-v1.2.3.zip"
+        files = [base, drinks, western, kit, "notes.md"]
+        for name in [*files, "family-unsigned.apk", "diagnostics.txt"]:
+            (candidate / name).write_bytes(name.encode())
+        (signed / apk).write_bytes(b"verified")
+        result = run(root, copy)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertCountEqual([apk, *files], [f.name for f in signed.iterdir()])
+        for name in files:
+            self.assertEqual(name.encode(), (signed / name).read_bytes())
+        result = run(signed, publish["run"])
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(["release", "create", "v1.2.3", "--repo", "test/repo", "--verify-tag", "--title",
+                          "食运降临 v1.2.3", "--notes-file", "notes.md", apk, base, drinks, western, kit],
+                         result.stdout.splitlines())
+        for remove, add in [(drinks, None), (western, "shiyun-western-1.0-rc.sypack"),
+                            (None, "shiyun-drinks-soups-1.0.0.sypack"), (None, "shiyun-extra-1.0.0.sypack"),
+                            (western, western)]:
+            with self.subTest(remove=remove, add=add):
+                if remove:
+                    (signed / remove).unlink()
+                if add:
+                    (signed / add).write_bytes(b"" if add == remove else b"extra")
+                result = run(signed, publish["run"])
+                self.assertNotEqual(0, result.returncode)
+                self.assertNotIn("release", result.stdout)
+                if add:
+                    (signed / add).unlink()
+                if remove:
+                    (signed / remove).write_bytes(remove.encode())

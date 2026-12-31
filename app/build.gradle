@@ -297,33 +297,36 @@ def controlsTask = tasks.register('prepareFeastControls', Sync) {
     into controls
 }
 
-// 只依赖本次构建的食器与字模；运行时和作者一样拿到一份校验过的普通 ZIP。
+// 只同步通过校验的官方包，不把临时文件或旧产物打进应用。
 def officialAssets = layout.buildDirectory.dir('generated/base-pack/assets')
-def officialFile = layout.buildDirectory.file('packs/base.sypack')
+def officialFiles = ['base', 'drinks-soups', 'western'].collect { name ->
+    layout.buildDirectory.file("packs/${name}.sypack")
+}
 android.sourceSets.probe.assets.srcDir(officialAssets)
 def bakePack = tasks.register('buildBasePack', Exec) {
     group = 'art'
     dependsOn mesh, stampTask, 'prepareDinnerBowl'
     workingDir rootProject.projectDir
     def python = providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python')
-    def archive = officialFile.get().asFile
+    def archive = officialFiles.first().get().asFile
     def report = layout.buildDirectory.file('reports/base-pack/catalog.csv').get().asFile
     inputs.property('python', python)
     inputs.files(rootProject.files('art/pack/catalog.json', 'art/pack/manifest.json',
+        'art/pack/drinks-soups.json', 'art/pack/western.json',
         'tools/pack/base.py', 'tools/pack/food_cost.py', 'tools/pack/cli.py', 'tools/pack/sypack.py', 'tools/pack/tray_model.py',
         'tools/breakfast/catalog_stills.py', 'tools/breakfast/mobile_trays.py')).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(trays).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(signs).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(layout.buildDirectory.dir('generated/dinner-bowl/assets')).withPathSensitivity(PathSensitivity.RELATIVE)
-    outputs.files(archive, report)
+    outputs.files(officialFiles, report)
     environment 'PYTHONUTF8', '1'
     commandLine python, '-B', 'tools/pack/base.py', layout.buildDirectory.dir('generated').get().asFile, archive, report
 }
-// 制作目录、未完成的 ZIP 和清点表永远在资产源集外。即使上次中断也只收这一份成品。
+// 所有包都验收后才执行 Sync，撤下的主题不会因上次构建残留而进入 APK。
 def packTask = tasks.register('prepareBasePack', Sync) {
     group = 'art'
     dependsOn bakePack
-    from(officialFile) { into 'packs' }
+    from(officialFiles) { into 'packs' }
     into officialAssets
 }
 tasks.matching {

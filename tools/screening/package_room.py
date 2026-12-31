@@ -2,7 +2,7 @@
 import argparse
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from zipfile import ZipFile, ZIP_DEFLATED
+from zipfile import BadZipFile, ZipFile, ZIP_DEFLATED
 
 from menu_catalog import menu_assets
 from room_server import STATIC
@@ -38,6 +38,10 @@ def publish(dest, menu_pack=None):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder",type=Path,help="放置样片室的目录（同名应用与启动命令将更新）")
-    parser.add_argument("--menu-pack",type=Path,help="随包加入官方菜单小图，省略则使用文字版")
+    parser.add_argument("--menu-pack",type=Path,metavar="PATH",
+                        help="官方包目录、base.sypack（自动读取同目录主题包）或含全部小图的旧单包；省略则使用文字菜单")
     args = parser.parse_args()
-    print(publish(args.folder, args.menu_pack))
+    try:
+        print(publish(args.folder, args.menu_pack))
+    except (BadZipFile, KeyError, OSError) as error:
+        parser.error(f"样片室打包失败：{error}")

@@ -128,6 +128,8 @@ class BuildTests(LocalFixture):
                 for marker in ["tools/pack", ":app:testProbeUnitTest"]:
                     env = next(call.kwargs["env"] for call in calls if marker in call.args[0])
                     self.assertEqual(dist.BUILD / "packs/base.sypack", Path(env["SHIYUN_BASE_PACK"]))
+                    self.assertEqual(dist.BUILD / "packs/drinks-soups.sypack", Path(env["SHIYUN_DRINKS_SOUPS_PACK"]))
+                    self.assertEqual(dist.BUILD / "packs/western.sypack", Path(env["SHIYUN_WESTERN_PACK"]))
                     self.assertEqual(dist.BUILD / "generated", Path(env["SHIYUN_BAKED"]))
                     self.assertEqual(patterns / "shiyun-red.sypack", Path(env["SHIYUN_EGG_PATTERN"]))
 
