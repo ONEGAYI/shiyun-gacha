@@ -18,6 +18,83 @@ class DiningTableTest {
         listOf(MenuCategory("main", "主食"), MenuCategory("drink", "饮品")),
         listOf(toast, tea))
 
+    @Test fun changeVariantAndDishUseLiveOptionsButKeepTheOtherSeatsOriginalPrice() {
+        val temperature = DishFacet("temp", "温度", mapOf("cold" to "冰", "hot" to "热"), draw = true)
+        val drink = tea.copy(priceFen = 300, defaultVariantId = "a", variants = listOf(
+            DishVariant("a", setOf("cold")), DishVariant("b", setOf("hot"), 0, VariantAppearance(photo = "hot.jpg"))))
+        val first = menu.copy(dishes = listOf(bun.copy(priceFen = 900), drink), facets = listOf(temperature))
+        val limit = plan.copy(budgetFen = 1200)
+        val rules = TableRules(RepeatRule.NEVER)
+        val initial = DiningTable.serve(MealLedger(file), first, limit, rules, Quality.AUTO)!!
+        val revised = first.copy(dishes = listOf(bun.copy(priceFen = 800), toast.copy(priceFen = 1100),
+            drink.copy(priceFen = 350)))
+        val table = DiningTable.resume(MealLedger(file), revised, rules, Quality.AUTO)!!
+        val state = table.state
+        assertEquals(initial.state.wall, state.wall)
+        assertEquals("冰，¥3", state.lines[1].detail)
+        assertEquals("预计合计 ¥12", table.bill.estimate)
+        assertEquals("预算余额 ¥0", table.bill.balance)
+        assertFalse(state.canSwap(0))
+        assertFalse(state.canSwap(1))
+        assertTrue(state.canChangeVariant(1))
+
+        val blocked = File(temp.root, "ledger.new")
+        assertTrue(blocked.mkdir())
+        assertFalse(table.changeVariant(1))
+        assertEquals("冰，¥3", state.lines[1].detail)
+        assertEquals("预算余额 ¥0", table.bill.balance)
+        assertTrue(blocked.delete())
+        assertTrue(table.changeVariant(1))
+        assertEquals("热，免费", state.lines[1].detail)
+        assertEquals("hot.jpg", DishCard.photo(state.wall[1]))
+        assertEquals(tea.id, DishCard.id(state.wall[1]))
+        assertEquals("预计合计 ¥9", table.bill.estimate)
+        assertFalse(state.canChangeVariant(1)) // 冰茶现价 3.50，原格主食仍计 9 元。
+        assertFalse(table.changeVariant(1))
+        assertTrue(table.swap(0))
+        val pending = MealLedger(file).order(menu.id)!!
+        assertEquals(listOf(toast.id, tea.id), pending.seats.map { it.dishId })
+        assertEquals("预算余额 ¥1", table.bill.balance)
+        assertTrue(table.redraw())
+        assertEquals("预计合计 ¥11.50", table.bill.estimate)
+        assertTrue(table.restore())
+        assertEquals(pending, MealLedger(file).order(menu.id))
+        assertEquals("热，免费", state.lines[1].detail)
+        assertTrue(table.confirm(actualFen = 1030))
+        assertEquals("实付 ¥10.30", table.bill.actual)
+        assertEquals("预计合计 ¥11", table.bill.estimate)
+        assertEquals(1030L, MealLedger(file).record(table.stamp!!)!!.actualFen)
+        assertFalse(state.canSwap(0))
+        assertFalse(table.changeVariant(1))
+        assertTrue(table.undoConfirm())
+        assertTrue(state.canSwap(0))
+        assertTrue(table.confirm())
+        assertEquals(1100L, MealLedger(file).record(table.stamp!!)!!.actualFen)
+    }
+
+    @Test fun aMissingPriceDoesNotTurnTheSubtotalIntoAnEstimateOrForceAnActualPayment() {
+        val temperature = DishFacet("temp", "温度", mapOf("cold" to "冰", "hot" to "热"), draw = true)
+        val drink = tea.copy(defaultVariantId = "a", variants = listOf(
+            DishVariant("a", setOf("cold")), DishVariant("b", setOf("hot"))))
+        val mixed = menu.copy(dishes = listOf(bun.copy(priceFen = 900), drink), facets = listOf(temperature))
+        val table = DiningTable.serve(MealLedger(file), mixed, plan, TableRules(), Quality.AUTO)!!
+        val before = table.state.wall
+        assertTrue(table.changeVariant(1))
+        assertEquals(before, table.state.wall)
+        assertEquals("热，未标价", table.state.lines[1].detail)
+        assertEquals("未标价", table.state.lines[1].price)
+        assertEquals("预计合计 未知", table.bill.estimate)
+        assertNull(table.bill.balance)
+        assertTrue(table.confirm())
+        assertFalse(table.state.canChangeVariant(1))
+        assertNull(MealLedger(file).record(table.stamp!!)!!.actualFen)
+        assertTrue(table.undoConfirm())
+        assertTrue(table.state.canChangeVariant(1))
+        assertTrue(table.confirm(actualFen = 0))
+        assertEquals(0L, MealLedger(file).record(table.stamp!!)!!.actualFen)
+        assertEquals("实付 ¥0", table.bill.actual)
+    }
+
     @Test fun sameArtDoesNotBlockAnotherDishOrTransferHistoryWhenTheArtChanges() {
         val second = bun.copy(id = "veggie", name = "菜包")
         val third = bun.copy(id = "sweet", name = "豆沙包")

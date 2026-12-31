@@ -13,8 +13,32 @@ internal data class JournalMeal(
     val stamp: Long,
     val time: LocalDateTime,
     val pool: String?,
-    val dishes: List<JournalDish>
-)
+    val dishes: List<JournalDish>,
+    private val order: TableOrder? = null,
+    val actualFen: Long? = null,
+) {
+    // 预计合计只认原桌，不能拿更正后的份数或今天的菜单反推。
+    val estimatedFen get() = order?.estimatedFen
+    val showAmounts = actualFen != null || order?.seats?.any { it.priceFen != null || it.variantLabel != null } == true
+    private val lines by lazy { order?.receiptLines()?.toList().orEmpty() }
+
+    fun summary() = dishes.indices.joinToString("、") { i ->
+        val dish = dishes[i]
+        val seat = if (showAmounts) lines.getOrNull(i)?.first else null
+        val label = seat?.takeIf { it.name == dish.name }?.variantLabel
+        dish.name + label?.let { "（$it）" }.orEmpty() + if (dish.quantity == 1) "" else "×${dish.quantity}"
+    }
+
+    fun detail(index: Int): String? {
+        if (!showAmounts) return null
+        val (seat, quantity) = lines.getOrNull(index) ?: return null
+        val current = dishes[index]
+        val original = if (seat.name == current.name && quantity == current.quantity) null else
+            "原记 ${seat.name}" + if (quantity == 1) "" else "×$quantity"
+        val price = seat.priceFen?.let { "${formatFen(it)} / 份" } ?: "未标价"
+        return listOfNotNull(original, seat.variantLabel, price).joinToString(" · ")
+    }
+}
 
 /** 以确认时的快照建索引。日期倒序，同日按时间戳正序，夏令时回拨也不改变先后。 */
 internal class JournalIndex(meals: List<JournalMeal>) {

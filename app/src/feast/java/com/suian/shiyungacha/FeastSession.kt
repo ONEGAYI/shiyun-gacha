@@ -34,12 +34,19 @@ internal class FeastSession(
         selected = index
         counts.indices.forEach { counts[it] = portions[it] }
     }
-    private var swappable: BooleanArray? = null
-    fun canSwap(index: Int) = index in wall.indices && (swappable?.get(index)
+    // 同一单品的几份可以共用签面，但规格、单价和可换条件都按格读取。
+    var lines: List<WallLine> = emptyList()
+        private set
+    fun canSwap(index: Int) = index in wall.indices && (lines.getOrNull(index)?.canSwap
         ?: groups[groupAt(index)].dishes.any { it != wall[index] })
+    fun canChangeVariant(index: Int) = lines.getOrNull(index)?.canChangeVariant == true
 
     /** 家庭墙只展示已持久化的整餐。保留前一帧索引供换出中的盘子绘制菜名。 */
-    fun present(seats: List<OrderSeat>, canSwap: (Int) -> Boolean) {
+    fun present(
+        seats: List<OrderSeat>,
+        canChangeVariant: (Int) -> Boolean = { false },
+        canSwap: (Int) -> Boolean,
+    ) {
         val foods = seats.map { seat ->
             Food(DishCard.key(seat), seat.name)
         }
@@ -49,7 +56,9 @@ internal class FeastSession(
         counts.clear()
         counts.addAll(List(seats.size) { 1 })
         current = FeastMenu(foods.distinctBy { it.key }, groups, listOf("本餐"), listOf(counts.toList()), 0)
-        swappable = BooleanArray(seats.size, canSwap)
+        lines = seats.mapIndexed { index, seat ->
+            WallLine(seat, canSwap.invoke(index), canChangeVariant.invoke(index))
+        }
     }
     val size get()=counts.sum()
     val changed get()=counts!=plans[selected]

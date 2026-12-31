@@ -8,14 +8,19 @@ private const val LOOSE = "pantry.loose."
 private const val INPUT = "pantry.input"
 private const val UNFINISHED = "pantry.unfinished"
 
-/** 菜品由 MenuCodec 统一读写。仅草稿保留「复制」和已触碰字段，二者都不随菜单分享。
+/** 菜品由 MenuCodec 统一读写。仅草稿保留「复制」、已触碰字段与未输入完的金额。
  * 手动套用预设也算触碰，但不是自定义：再换外观时要保留，日后仍能收到预设更新。 */
 internal data class DishInput(
     val dish: MenuDish, val copied: Boolean = false, val touched: Set<String> = emptySet(),
+    // 统一价的键为空串，其余按规格 ID 保存，删改其他行不会错位。
+    val priceTexts: Map<String, String> = emptyMap(),
 ) {
+    fun matchesSaved(menu: MealMenu) = priceTexts.isEmpty() && dish in menu.dishes
+
     fun pack() = MenuCodec.dish(dish).apply {
         if (copied) put("copied", true)
         if (touched.isNotEmpty()) put("touched", JSONArray(touched))
+        if (priceTexts.isNotEmpty()) put("priceTexts", JSONObject(priceTexts))
     }.toString()
 }
 
@@ -26,7 +31,10 @@ private fun unpack(data: String, id: String? = null): DishInput {
     if (!row.has("categories") && row.has("groups")) row.put("categories", row.getJSONArray("groups"))
     val keys = row.optJSONArray("touched")
     val touched = if (keys == null) emptySet() else (0 until keys.length()).mapTo(linkedSetOf()) { keys.getString(it) }
-    return DishInput(MenuCodec.dish(row), row.optBoolean("copied"), touched)
+    val prices = row.optJSONObject("priceTexts")?.let { raw ->
+        raw.keys().asSequence().associateWith { raw.getString(it) }
+    }
+    return DishInput(MenuCodec.dish(row), row.optBoolean("copied"), touched, prices.orEmpty())
 }
 
 internal fun EditBasket.looseDishes() = fields.filterKeys { it.startsWith(LOOSE) }
@@ -80,7 +88,7 @@ private fun EditBasket.startInput(row: DishInput): EditBasket {
     if (restored != null) waiting.remove(restored)
     if (hasInput) {
         val current = dishInput()
-        if (current.dish !in menu.dishes) waiting.add(current)
+        if (!current.matchesSaved(menu)) waiting.add(current)
     }
     return withPending(waiting).storeInput(restored ?: row)
 }
@@ -92,8 +100,17 @@ internal fun EditBasket.clearInput(): EditBasket {
     return if (previous == null) cleared else cleared.storeInput(previous)
 }
 
-internal fun EditBasket.copyDish(dish: MenuDish) =
-    startInput(DishInput(dish.copy(id = "", adoption = dish.adoption ?: DishAdoption()), copied = true))
+internal fun EditBasket.copyDish(dish: MenuDish) = copyDish(DishInput(dish))
+
+internal fun EditBasket.copyDish(input: DishInput): EditBasket {
+    val dish = input.dish
+    val ids = dish.variants.associate { it.id to UUID.randomUUID().toString() }
+    val copy = dish.copy(id = "", adoption = dish.adoption ?: DishAdoption(),
+        variants = dish.variants.map { it.copy(id = ids.getValue(it.id)) },
+        defaultVariantId = dish.defaultVariantId?.let(ids::get))
+    return startInput(DishInput(copy, copied = true,
+        priceTexts = input.priceTexts.mapKeys { (id, _) -> ids[id] ?: id }))
+}
 
 internal fun EditBasket.writeDish(dish: MenuDish): EditBasket {
     if (dish.id.isNotEmpty() && editingId != dish.id) return startInput(DishInput(dish))
@@ -111,20 +128,28 @@ internal fun EditBasket.typeDishName(value: String): EditBasket {
     return storeInput(input.copy(dish = input.dish.ownName(value.singleLineName()), touched = input.touched + "name"))
 }
 
+private fun EditBasket.storedInput(key: String, value: String) = when {
+    key == INPUT -> dishInput()
+    key.isPending() -> unpack(value)
+    key.startsWith(LOOSE) -> unpack(value, key.removePrefix(LOOSE))
+    else -> null
+}
+
 /** 只转换草稿中三处暂存的菜，不碰已选列表、当前输入文字及其他编辑状态。 */
 internal fun EditBasket.mapStoredDishes(transform: (MenuDish) -> MenuDish): EditBasket =
+    mapStoredDishes(emptySet(), transform)
+
+/** 明确批改过统一价时，即使新旧值都是 null，也要用这次操作替代没输完的金额。 */
+internal fun EditBasket.mapStoredDishes(repriced: Set<String>, transform: (MenuDish) -> MenuDish): EditBasket =
     copy(fields = fields.mapValues { (key, value) ->
-        val row = when {
-            key == INPUT -> dishInput()
-            key.isPending() -> unpack(value)
-            key.startsWith(LOOSE) -> unpack(value, key.removePrefix(LOOSE))
-            else -> return@mapValues value
-        }
+        val row = storedInput(key, value) ?: return@mapValues value
         val next = transform(row.dish)
-        if (next == row.dish) return@mapValues value
+        val prices = if (row.dish.id in repriced || next.priceFen != row.dish.priceFen)
+            row.priceTexts - "" else row.priceTexts
+        if (next == row.dish && prices == row.priceTexts) return@mapValues value
         // 标签管理也能改动未提交的新菜。与页内操作一样，清空或替换的字段不能被下个外观回填。
         val touched = if (row.dish.id.isEmpty()) row.touched + menu.changedFields(row.dish, next) else row.touched
-        row.copy(dish = if (key == INPUT) next.copy(name = "") else next, touched = touched).pack()
+        row.copy(dish = if (key == INPUT) next.copy(name = "") else next, touched = touched, priceTexts = prices).pack()
     })
 
 internal fun EditBasket.followPacks(library: PackLibrary): EditBasket =
@@ -160,7 +185,9 @@ internal fun EditBasket.toggleDish(dish: MenuDish): EditBasket {
 internal fun EditBasket.acceptDish(): EditBasket? = acceptDish(null)
 
 internal fun EditBasket.acceptDish(library: PackLibrary?, another: Boolean = false): EditBasket? {
-    val input = inputDish()
+    val row = dishInput()
+    if (row.formError(menu) != null) return null
+    val input = row.dish
     val name = input.name.singleLineName().trim()
     if (!name.hasVisibleName() || menu.hasDishName(name, editingId)) return null
     val old = menu.dishes.find { it.id == editingId }
@@ -197,6 +224,9 @@ internal fun EditBasket.references(id: String) = buildMap {
 /** choices 缺行是尚未决定；显式 null 才是移除。修正全部引用后一次交回草稿。 */
 internal fun EditBasket.removeCategory(id: String, choices: Map<Int, String?>): EditBasket? {
     if (id == UNGROUPED || menu.categories.none { it.id == id }) return null
+    fun inVariant(dish: MenuDish) = dish.variants.any { id in it.tagIds }
+    if (menu.dishes.any(::inVariant) ||
+        fields.any { (key, value) -> storedInput(key, value)?.dish?.let(::inVariant) == true }) return null
     // 旧的份数迁移不能表达标签条件的替换，必须先在搭配中解除引用。
     if ((menu.presets + plan).any { id in it.whole.refs || it.parts.values.any { rule -> id in rule.refs } })
         return null

@@ -15,8 +15,21 @@ internal class DeskTap(private val title: String, val x: Float, val y: Float, va
 
 internal enum class WallMode { LOCKED, PENDING, CONFIRMED }
 
-internal fun FeastSession.receiptDescription(index: Int) =
-    "已定，第${index + 1}份，${groups[groupAt(index)].label}，${byId.getValue(wall[index]).title}"
+internal class WallLine(val seat: OrderSeat, val canSwap: Boolean, val canChangeVariant: Boolean) {
+    val price = when (val amount = seat.priceFen) {
+        null -> "未标价"
+        0L -> "免费"
+        else -> formatFen(amount)
+    }
+    val detail = listOfNotNull(seat.variantLabel, price).joinToString("，")
+}
+
+internal fun FeastSession.receiptDescription(index: Int): String {
+    val line = lines[index]
+    val seat = line.seat
+    val base = "已定，第${index + 1}份，${seat.category}，${seat.name}"
+    return if (seat.variantLabel == null && seat.priceFen == null) base else "$base，${line.detail}"
+}
 
 /** 操作只看引擎已经落盘的记录和当前镜头，不再单独维护“已定”标志。 */
 internal fun wallMode(page: Page, swapIndex: Int, receipt: Long?) = when {

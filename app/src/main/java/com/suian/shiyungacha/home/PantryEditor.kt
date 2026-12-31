@@ -100,7 +100,7 @@ internal fun PantryEditor(
     }
     when (drawer) {
         Drawer.MENUS -> MenuEditorList(menu, menus, selectedId, saved, adding, actions, transfer, close,
-            { drawer = Drawer.RENAME }, tags, hasUpdates, updates)
+            { drawer = Drawer.RENAME }, tags, hasUpdates, updates) { close(); home.show(ExtraSheet.Prices) }
         Drawer.RENAME -> MenuEditorName("菜单名称", menu.name, { drawer = Drawer.MENUS }) { input ->
             val next = menu.renameMenu(input, menus)
             if (next != null) {

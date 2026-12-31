@@ -24,7 +24,7 @@ internal class FeastArt(private val context:Context, private val library:PackLib
     private val red=0xff922615.toInt()
     private val heavy=Typeface.create("sans-serif-medium",Typeface.NORMAL)
     private val labels=mutableMapOf<String,Bitmap>()
-    private val categoryPaint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize=14f }
+    private val detailPaint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize=13f }
     private val lacquer=context.assets.open("feast/lacquer.jpg").use {
         checkNotNull(BitmapFactory.decodeStream(it))
     }
@@ -333,35 +333,138 @@ internal class FeastArt(private val context:Context, private val library:PackLib
         canvas.restore()
     }
 
-    private fun caption(key:String,x:Float,y:Float,i:Int,a:Float,enabled:Boolean){
+    // 金额不截掉末位。只在超长数字时收窄字宽，规格等长标签仍可点盘子看全。
+    private fun amount(s:String,x:Float,y:Float,size:Float,w:Float,col:Int,
+                       align:Paint.Align=Paint.Align.CENTER) {
+        p.typeface=Typeface.DEFAULT
+        p.textSize=size
+        val width=p.measureText(s)
+        if(width>w){
+            c.save()
+            c.scale(w/width,1f,x,y)
+        }
+        txt(s,x,y,size,col,align=align)
+        if(width>w)c.restore()
+    }
+
+    private fun particulars(row:WallLine,x:Float,y:Float,a:Float) {
+        val variant=row.seat.variantLabel
+        val room=154f-detailPaint.measureText(row.price)-8f
+        val name=if(variant==null || room<14f) "" else
+            TextUtils.ellipsize(variant,detailPaint,room,TextUtils.TruncateAt.END).toString()
+        val value=if(name.isEmpty())row.price else "$name  ${row.price}"
+        amount(value,x,y,13f,154f,alpha(gold,a))
+    }
+
+    private fun caption(place:Serving.Place,enabled:Boolean){
+        val (i,seat,item,incoming)=place
+        if(item==null)return
+        val key=item.key
+        val a=item.pose.land
         if(a<.002f)return
-        val sy=y+7*(1-a)
+        val x=seat.x
+        val sy=seat.caption+7*(1-a)
         val label=state.byId.getValue(key).title
         val tw=min(148f,label.length*20f)
         brush(key,x,sy+1,tw,alpha(0x81061718.toInt(),a),20f)
         brush(key,x,sy,tw,alpha(cream,a),20f)
-        val yy=sy+29
-        val description="第${i+1}份，$label"
-        if(desk.mode==WallMode.CONFIRMED){
-            val group=state.groups[state.groupAt(i)].label
-            val category=TextUtils.ellipsize(group,categoryPaint,138f,TextUtils.TruncateAt.END)
-            txt(category.toString(),x,yy,14f,gold)
-            if(sy in clipTop..clipBottom)desk.action(state.receiptDescription(i),x,sy+12f,148f,54f)
+        // 换出时还要显示原格的规格，即使两盘使用的是同一张图。
+        val row=if(i==desk.swapIndex && !incoming)desk.oldLine else state.lines.getOrNull(i)
+        val yy=sy+if(row==null)29f else 36f
+        // 规格字行属于详情。把换菜热区的额外高度留在按钮下方，触及桌边时再向内收。
+        val center=swapCenter(if(row==null)yy else yy+14f,clipTop,clipBottom,27f)
+        val confirmed=desk.mode==WallMode.CONFIRMED
+        var description="第${i+1}份，$label"
+        if(row!=null) {
+            particulars(row,x,sy+16f,a)
+            description+="，${row.detail}"
+            if(enabled || confirmed){
+                val top=max(clipTop,seat.foot-seat.width*.5f)
+                val bottom=when {
+                    confirmed -> min(clipBottom,yy+10f)
+                    yy>clipBottom -> clipBottom
+                    else -> center-27f
+                }
+                val name=if(confirmed)state.receiptDescription(i) else description
+                if(bottom-top>=54f)desk.action("查看详情，$name",x,(top+bottom)/2,152f,bottom-top){desk.details(i)}
+            }
+        }
+        if(confirmed){
+            val category=TextUtils.ellipsize(state.groups[state.groupAt(i)].label,detailPaint,148f,TextUtils.TruncateAt.END)
+            txt(category.toString(),x,yy,13f,cream)
             return
         }
-        val possible=state.canSwap(i)
+        val possible=row?.canSwap ?: state.canSwap(i)
+        val variant=row?.canChangeVariant==true
+        val sx=if(variant)x-38f else x
+        val width=if(variant)70f else 79f
+        val height=if(row==null)25f else 21f
         val intensity=if(possible)a else a*.38f
         val col=alpha(0xffffd497.toInt(),intensity)
-        rect(x,yy,79f,25f,13f,alpha(0x4a061b20,a))
-        rect(x,yy,79f,25f,13f,alpha(gold,.65f*intensity),.7f)
-        arc(x-22,yy,5f,-68f,287f,col,1.1f)
-        line(x-26,yy-4,x-27,yy,col,1.1f)
-        line(x-26,yy-4,x-22,yy-4,col,1.1f)
-        txt("换一道",x+6,yy,12f,col,true)
+        rect(sx,yy,width,height,13f,alpha(0x4a061b20,a))
+        rect(sx,yy,width,height,13f,alpha(gold,.65f*intensity),.7f)
+        arc(sx-22,yy,5f,-68f,287f,col,1.1f)
+        line(sx-26,yy-4,sx-27,yy,col,1.1f)
+        line(sx-26,yy-4,sx-22,yy-4,col,1.1f)
+        txt("换一道",sx+6,yy,12f,col,true)
+        if(variant){
+            rect(x+38f,yy,width,height,13f,alpha(gold,a))
+            txt("换规格",x+38f,yy,12f,alpha(jade,a),true)
+        }
         if(enabled && yy in clipTop..clipBottom){
-            val center=swapCenter(yy,clipTop,clipBottom,27f)
-            if(possible)desk.action("换一道，$description",x,center,119f,54f){desk.swap(i)}
-            else desk.action("$description，暂无替换",x,center,119f,54f)
+            val hit=if(variant)74f else 119f
+            if(possible)desk.action("换一道，$description",sx,center,hit,54f){desk.swap(i)}
+            else desk.action("$description，暂无替换",sx,center,hit,54f)
+            if(variant)desk.action("换规格，$description",x+38f,center,hit,54f){desk.changeVariant(i)}
+        }
+    }
+
+    private fun heading(title:Float,opening:Boolean,transition:Float){
+        shade(0f,124f,alpha(0xff0a222b.toInt(),title*.72f),0x000a222b)
+        val count="共 ${state.wall.size} 份"
+        val bill=desk.bill
+        if(bill==null){
+            fx.seal(c,180f,52f,126f,title)
+            brush("wall",180f,91f+(1-title)*9,128f,alpha(cream,title),30f)
+            if(!opening){
+                back("放弃")
+                txt(count,302f,53f,13f,gold,true)
+            }
+            return
+        }
+        fx.seal(c,180f,18f,104f,title)
+        brush("wall",180f,46f+(1-title)*9,104f,alpha(cream,title),24f)
+        val confirmed=desk.mode==WallMode.CONFIRMED
+        if(!opening){
+            back("返回",31f)
+            if(desk.canRestore){
+                rect(301f,31f,97f,32f,16f,0x66122e2e)
+                rect(301f,31f,96f,31f,16f,alpha(gold,.68f),.8f)
+                txt("恢复上一桌",301f,31f,13f,cream,true)
+                desk.action("恢复上一桌",301f,31f,102f,54f){desk.restore()}
+            }else if(confirmed){
+                rect(302f,31f,66f,31f,6f,cinnabar)
+                rect(302f,31f,60f,25f,4f,gold,.8f)
+                txt("已 定",302f,31f,15f,cream,true)
+            }else txt(count,302f,31f,13f,gold,true)
+        }
+        if(transition<=0f)return
+        val secondary=listOfNotNull(count.takeIf { confirmed || desk.canRestore },bill.balance).joinToString("   ·   ")
+        val w=if(confirmed)166f else 220f
+        rect(180f,86f,332f,46f,10f,alpha(0x68061819,transition))
+        amount(bill.estimate,25f,if(secondary.isEmpty())86f else 76f,16f,w,alpha(cream,transition),Paint.Align.LEFT)
+        if(secondary.isNotEmpty())amount(secondary,25f,97f,13f,w,alpha(gold,transition),Paint.Align.LEFT)
+        if(confirmed){
+            amount(bill.actual,335f,86f,16f,138f,gold,Paint.Align.RIGHT)
+        }else{
+            val action=if(bill.estimatedFen==null)"填实付" else "改实付"
+            rect(297f,86f,80f,31f,16f,alpha(gold,transition*.85f),.8f)
+            txt(action,297f,86f,14f,alpha(gold,transition),true)
+            if(desk.mode==WallMode.PENDING)desk.action(action,297f,86f,94f,54f){desk.editPayment()}
+        }
+        if(!opening){
+            val summary=listOfNotNull(count,bill.estimate,bill.balance,bill.actual.takeIf { confirmed }).joinToString("，")
+            desk.action(summary,if(confirmed)180f else 131f,86f,if(confirmed)330f else 228f,54f)
         }
     }
 
@@ -393,7 +496,7 @@ internal class FeastArt(private val context:Context, private val library:PackLib
         // 先见漆面，再见嵌铜。笼屉还在近景时不让餐位悬在雾里。
         val etched=ease((a-.68f)/.32f)
         for(place in shot.places){
-            val (i,seat,item,incoming)=place
+            val (_,seat,item,incoming)=place
             inlay(seat,etched)
             if(item==null)continue
             val pose=item.pose
@@ -401,31 +504,10 @@ internal class FeastArt(private val context:Context, private val library:PackLib
                 desk.landed(place)
                 fx.landing(c,pose.x,pose.y,pose.width,pose.land)
             }
-            caption(item.key,seat.x,seat.caption,i,pose.land,interactive)
+            caption(place,interactive)
         }
         c.restore()
-        if(title>0){
-            shade(0f,124f,alpha(0xff0a222b.toInt(),title*.72f),0x000a222b)
-            fx.seal(c,180f,52f,126f,title)
-            brush("wall",180f,91f+(1-title)*9,128f,alpha(cream,title),30f)
-            if(!opening) {
-                back(if(desk.host.integrated)"返回" else "放弃")
-                if(desk.canRestore){
-                    rect(301f,53f,97f,32f,16f,0x66122e2e)
-                    rect(301f,53f,96f,31f,16f,alpha(gold,.68f),.8f)
-                    txt("恢复上一桌",301f,53f,13f,cream,true)
-                    desk.action("恢复上一桌",301f,53f,102f,54f){desk.restore()}
-                }
-                val confirmed=desk.mode==WallMode.CONFIRMED
-                val countY=if(confirmed || desk.canRestore)91f else 53f
-                txt("共 ${state.wall.size} 份",302f,countY,13f,gold,true)
-                if(confirmed){
-                    rect(302f,53f,66f,31f,6f,cinnabar)
-                    rect(302f,53f,60f,25f,4f,gold,.8f)
-                    txt("已 定",302f,53f,15f,cream,true)
-                }
-            }
-        }
+        if(title>0)heading(title,opening,transition)
         if(transition>0){
             val dy=(1-transition)*105f
             c.save()

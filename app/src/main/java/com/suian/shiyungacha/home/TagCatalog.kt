@@ -1,15 +1,31 @@
 package com.suian.shiyungacha
 
 /** 同一道菜可能在保存版、草稿、编辑框中分别带着不同的标签。 */
-internal data class TagDish(
-    val key: Pair<String, String>,
-    val name: String,
-    val ids: Set<String>,
-    val source: String,
-    private val dish: MenuDish,
-) {
+internal class TagDish(private val menu: MealMenu, val dish: MenuDish, val source: String) {
+    val key = menu.id to dish.id
+    val name = dish.name.ifBlank { "未填菜名" }
+    val common = menu.tagsOf(dish)
+    // 合集只用于查找引用，不能据此批量标注或判断单选。
+    val ids: Set<String> = if (dish.variants.isEmpty()) common else dish.variants.flatMapTo(common.toMutableSet()) { it.tagIds }
+    private val options by lazy { menu.optionsFor(dish) }
+
+    fun locate(problem: String) = "${menu.meal.title} · ${menu.name} · $source\n$problem"
+
+    fun variantLabels(group: DishFacet, tag: String?): List<String> =
+        if (dish.variants.isEmpty()) emptyList() else options.mapIndexedNotNull { index, option ->
+            val row = option.variant ?: return@mapIndexedNotNull null
+            val matches = if (tag == null) row.tagIds.any { it in group.tags } else tag in row.tagIds
+            if (matches) "规格 ${index + 1} · ${option.label}" else null
+        }
+
+    fun singleProblem(group: DishFacet, kept: String? = null): String? {
+        if (dish.variants.isEmpty()) return null
+        val selected = kept ?: group.tags.keys.firstOrNull { it != UNGROUPED && it in common }
+        return group.singleVariantProblem(dish, selected)?.let(::locate)
+    }
+
     // 整组删除也会清空旧菜单中尚未匹配到新标签 ID 的原始值，确认页须一并列出。
-    fun labels(group: DishFacet): Set<String> {
+    fun commonLabels(group: DishFacet): Set<String> {
         val old = when (group.id) {
             PickerAxis.GROUP.id -> dish.groups - group.tags.keys - UNGROUPED
             PickerAxis.FLAVOR.id -> dish.flavors - PickerAxis.FLAVOR.legacy.values.toSet()
@@ -17,9 +33,13 @@ internal data class TagDish(
             PickerAxis.INGREDIENT.id -> dish.ingredients - PickerAxis.INGREDIENT.legacy.values.toSet()
             else -> emptySet()
         }
-        return ids.mapNotNullTo(linkedSetOf(), group.tags::get) + old
+        return common.mapNotNullTo(linkedSetOf(), group.tags::get) + old
     }
+
+    fun labels(group: DishFacet) = commonLabels(group) + ids.mapNotNull(group.tags::get)
 }
+
+internal data class TagRemoval(val book: FamilyLobby?, val problem: String?)
 
 /** 只认上次删除成功后实际写入的那份快照。写盘失败可重试，后续变更不能被旧操作覆盖。 */
 internal class TagUndo(val label: String, private val before: FamilyLobby, private val after: FamilyLobby) {
@@ -42,7 +62,7 @@ internal class TagCatalog(val book: FamilyLobby, private val panel: Measure? = n
     val dishes: List<TagDish> by lazy {
         buildList {
             fun row(menu: MealMenu, dish: MenuDish, source: String) {
-                add(TagDish(menu.id to dish.id, dish.name.ifBlank { "未填菜名" }, menu.tagsOf(dish), source, dish))
+                add(TagDish(menu, dish, source))
             }
             book.menus.forEach { menu -> menu.dishes.forEach { row(menu, it, "已保存") } }
             for (draft in book.drafts.values) {
@@ -201,12 +221,20 @@ internal class TagCatalog(val book: FamilyLobby, private val panel: Measure? = n
         return apply(groups) { if (it.id == menuId) it.withOptions(groupId, enabled, draw) else it }
     }
 
+    fun batchProblem(group: DishFacet, tag: String, selected: Set<Pair<String, String>>, add: Boolean): String? {
+        if (!add || !group.single || selected.isEmpty()) return null
+        return dishes.firstNotNullOfOrNull { row ->
+            if (row.key in selected && tag !in row.common) row.singleProblem(group, tag) else null
+        }
+    }
+
     fun batch(
         groupId: String, tag: String, selected: Set<Pair<String, String>>, add: Boolean,
     ): FamilyLobby? {
         val group = groups.find { it.id == groupId && tag in it.tags } ?: return null
         if (tag == UNGROUPED || selected.isEmpty() || selected.any { it.second.isEmpty() }) return null
         if (!dishes.mapTo(hashSetOf()) { it.key }.containsAll(selected)) return null
+        if (batchProblem(group, tag, selected, add) != null) return null
         val targetMenus = selected.mapTo(hashSetOf()) { it.first }
         val category = groupId == PickerAxis.GROUP.id && add
         val name = group.tags.getValue(tag)
@@ -220,13 +248,17 @@ internal class TagCatalog(val book: FamilyLobby, private val panel: Measure? = n
         }
     }
 
-    fun conflicts(group: DishFacet) = dishes.filter { row -> row.ids.count { it in group.tags } > 1 }
+    fun conflicts(group: DishFacet) = dishes.filter { row ->
+        row.common.count { it in group.tags } > 1 || row.singleProblem(group) != null
+    }
 
     fun selection(groupId: String, single: Boolean, resolve: Boolean = false): FamilyLobby? {
         val group = groups.find { it.id == groupId }?.copy(single = single) ?: return null
         val next = groups.map { if (it.id == groupId) group else it }
-        if (!single || conflicts(group).isEmpty()) return apply(next)
-        if (!resolve) return null
+        if (!single) return apply(next)
+        val conflicts = conflicts(group)
+        if (conflicts.isEmpty()) return apply(next)
+        if (!resolve || conflicts.any { it.singleProblem(group) != null }) return null
         return apply(next, rewrite = { menu, dish ->
             val ids = menu.tagsOf(dish)
             if (ids.count { it in group.tags } <= 1) dish
@@ -234,43 +266,66 @@ internal class TagCatalog(val book: FamilyLobby, private val panel: Measure? = n
         })
     }
 
-    private fun removeGroup(group: DishFacet): FamilyLobby {
-        val remaining = groups.filterNot { it.id == group.id }
-        return apply(remaining, rewrite = { _, dish ->
-            val stripped = when (group.id) {
-                PickerAxis.GROUP.id -> dish.copy(groups = emptySet())
-                PickerAxis.FLAVOR.id -> dish.copy(flavors = emptySet())
-                PickerAxis.METHOD.id -> dish.copy(methods = emptySet())
-                PickerAxis.INGREDIENT.id -> dish.copy(ingredients = emptySet())
-                else -> dish
-            }.copy(tagIds = dish.tagIds - group.tags.keys)
-            if (dish == stripped) dish else stripped.personalTag(group.id)
-        })
+    private fun MenuDish.withoutGroup(group: DishFacet): MenuDish {
+        val stripped = when (group.id) {
+            PickerAxis.GROUP.id -> copy(groups = emptySet())
+            PickerAxis.FLAVOR.id -> copy(flavors = emptySet())
+            PickerAxis.METHOD.id -> copy(methods = emptySet())
+            PickerAxis.INGREDIENT.id -> copy(ingredients = emptySet())
+            else -> this
+        }.copy(tagIds = tagIds - group.tags.keys)
+        return if (this == stripped) this else stripped.personalTag(group.id)
     }
 
-    /** 替换只改菜品；合并还会移除旧定义。份数、排除和共用条件不能擅自改成另一个意思。 */
-    fun remove(groupId: String, tag: String? = null, target: String? = null, keep: Boolean = false): FamilyLobby? {
+    fun remove(groupId: String, tag: String? = null, target: String? = null, keep: Boolean = false) =
+        previewRemoval(groupId, tag, target, keep)?.book
+
+    /** 确认页展示和提交同一份快照。替换保留旧定义；删除和合并不能丢失搭配约束或规格。 */
+    fun previewRemoval(groupId: String, tag: String?, target: String?, keep: Boolean): TagRemoval? {
         val group = groups.find { it.id == groupId } ?: return null
         if (keep && target == null) return null
         if (!keep && references(groupId, tag).isNotEmpty()) return null
-        if (tag == null) return if (target == null) removeGroup(group) else null
-        if (tag == UNGROUPED || tag !in group.tags) return null
-        if (target != null && (target == tag || target == UNGROUPED || target !in group.tags)) return null
-        val next = if (keep) groups else groups.map { if (it.id == groupId) it.copy(tags = it.tags - tag) else it }
+        if (tag != null && (tag == UNGROUPED || tag !in group.tags)) return null
+        if (target != null && (tag == null || target == tag || target == UNGROUPED || target !in group.tags)) return null
+        val next = when {
+            tag == null -> groups.filterNot { it.id == groupId }
+            keep -> groups
+            else -> groups.map { if (it.id == groupId) it.copy(tags = it.tags - tag) else it }
+        }
         val category = groupId == PickerAxis.GROUP.id
         if (category && target != null && categoryTaken(group.tags.getValue(target), target)) return null
-        val replacing = if (category && keep) dishes.filter { tag in it.ids }.mapTo(hashSetOf()) { it.key.first } else null
-        return apply(next, rewrite = { menu, dish ->
+        val replacing = if (category && keep && tag != null)
+            dishes.filter { tag in it.ids }.mapTo(hashSetOf()) { it.key.first } else null
+        val removed = when {
+            tag != null -> setOf(tag)
+            category -> group.tags.keys + copies.flatMap { menu -> menu.categories.map { it.id } }
+            else -> group.tags.keys
+        }
+        var problem: String? = null
+        val result = apply(next, rewrite = { menu, dish ->
             val ids = menu.tagsOf(dish)
-            if (tag !in ids) dish else {
-                val after = if (target == null) ids - tag else (ids - tag) + target
-                menu.withTags(dish, after).personalTag(groupId)
+            val common = when {
+                tag == null -> dish.withoutGroup(group)
+                tag !in ids -> dish
+                else -> {
+                    val after = if (target == null) ids - tag else (ids - tag) + target
+                    menu.withTags(dish, after).personalTag(groupId)
+                }
             }
+            val updated = common.rewriteVariantTags(removed, target)
+            if (updated !== common && problem == null) {
+                menu.rewriteProblem(dish, updated)?.let { error ->
+                    problem = dishes.first { it.key.first == menu.id && it.dish == dish }.locate(error)
+                }
+            }
+            updated
         }) { menu ->
-            if (!category || menu.categories.none { it.id == tag } || (replacing != null && menu.id !in replacing))
+            if (!category || tag == null || menu.categories.none { it.id == tag } ||
+                (replacing != null && menu.id !in replacing))
                 return@apply menu
             val left = if (keep) menu else menu.copy(categories = menu.categories.filterNot { it.id == tag })
             if (target == null) left else left.includingCategory(target, group.tags.getValue(target))
         }
+        return TagRemoval(result.takeIf { problem == null }, problem)
     }
 }

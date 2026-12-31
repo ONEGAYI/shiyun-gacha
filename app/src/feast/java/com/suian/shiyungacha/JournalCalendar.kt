@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -33,6 +34,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,9 +59,7 @@ private val PageSaver = listSaver<JournalPage, String>(
 private fun List<JournalMeal>.portions() = sumOf { meal -> meal.dishes.sumOf { it.quantity } }
 private fun LocalDate.weekday() = "周" + Week[dayOfWeek.value - 1]
 private fun LocalDate.label() = "${monthValue}月${dayOfMonth}日"
-private fun List<JournalMeal>.summary() = joinToString("  /  ") { meal ->
-    meal.dishes.joinToString("、") { it.name + if (it.quantity == 1) "" else "×${it.quantity}" }
-}
+private fun List<JournalMeal>.summary() = joinToString("  /  ") { it.summary() }
 
 @Composable
 internal fun JournalCalendar(
@@ -411,7 +411,7 @@ private fun MealReceipt(meal: JournalMeal, actions: @Composable () -> Unit) {
             drawLine(Hairline, Offset(0f, center.y), Offset(size.width, center.y), 1.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
         }
-        meal.dishes.forEach { item ->
+        meal.dishes.forEachIndexed { i, item ->
             Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                 item.category?.let {
                     Text(it, color = Umber, fontSize = 14.sp,
@@ -419,10 +419,22 @@ private fun MealReceipt(meal: JournalMeal, actions: @Composable () -> Unit) {
                             .padding(horizontal = 6.dp, vertical = 3.dp))
                     Spacer(Modifier.width(10.dp))
                 }
-                Text(item.name, fontSize = 18.sp, lineHeight = 25.sp, color = Pine,
-                    modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                Column(Modifier.weight(1f)) {
+                    Text(item.name, fontSize = 18.sp, lineHeight = 25.sp, color = Pine, fontWeight = FontWeight.Medium)
+                    meal.detail(i)?.let { Text(it, color = Umber, fontSize = 14.sp, lineHeight = 20.sp) }
+                }
                 if (item.quantity > 1) Text("  ×${item.quantity}", color = VermilionInk,
                     fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+        }
+        if (meal.showAmounts) {
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("预计合计  ${meal.estimatedFen?.let(::formatFen) ?: "未知"}", fontSize = 15.sp, color = Umber,
+                    modifier = Modifier.weight(1f))
+                Text("实付  ${meal.actualFen?.let(::formatFen) ?: "未填"}", fontSize = 17.sp, color = VermilionInk,
+                    fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    modifier = Modifier.weight(1f))
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -456,10 +468,14 @@ private fun CorrectionEditor(
             close()
         } else error = "没能保存，请重试"
     }
+    fun update(next: JournalCorrection) {
+        change(next)
+        error = if (next.saveDraft(ledger)) null else "草稿未保存，返回时将重试"
+    }
     val keyboardUp = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val leave = {
         if (keyboardUp && keyboard != null) keyboard.hide()
-        else finish(ledger.draft(stamp) == edit.rows || ledger.saveDraft(stamp, edit.rows))
+        else finish(edit.saveDraft(ledger))
     }
     BackHandler { leave() }
     Column(Modifier.fillMaxSize().background(Pine).safeDrawingPadding().imePadding()) {
@@ -476,26 +492,30 @@ private fun CorrectionEditor(
             val time = edit.meal.time
             Text("${time.toLocalDate().label()}   ${time.format(ClockLabel)}   ·   ${edit.meal.pool.orEmpty()}",
                 fontSize = 16.sp, color = Umber)
+            Text("定餐时预计合计  ${edit.meal.estimatedFen?.let(::formatFen) ?: "未知"}", fontSize = 15.sp,
+                color = Umber, modifier = Modifier.padding(top = 10.dp))
+            ReceiptField("实付（元，可留空）", edit.actualInput, edit.invalidAmount, KeyboardType.Decimal) {
+                update(edit.copy(actualInput = it))
+            }
+            if (edit.invalidAmount) Text("请输入有效的非负金额，最多两位小数", color = VermilionInk,
+                fontSize = 14.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             edit.rows.forEachIndexed { i, dish ->
-                fun update(row: JournalDish) {
-                    val next = edit.replace(i, row)
-                    change(next)
-                    error = if (ledger.saveDraft(stamp, next.rows)) null else "草稿未保存，返回时将重试"
-                }
+                fun revise(row: JournalDish) = update(edit.replace(i, row))
                 Column(Modifier.fillMaxWidth().padding(top = 12.dp).background(Color.White, RoundedCornerShape(16.dp))
                     .border(1.dp, Hairline, RoundedCornerShape(16.dp)).padding(12.dp)) {
-                    Text("原记 · ${edit.meal.dishes[i].name}", color = VermilionInk, fontSize = 15.sp)
-                    ReceiptField("菜名", dish.name) { update(dish.copy(name = it)) }
-                    ReceiptField("分类", dish.category.orEmpty()) { update(dish.copy(category = it)) }
+                    Text("当前 · ${edit.meal.dishes[i].name}", color = VermilionInk, fontSize = 15.sp)
+                    edit.meal.detail(i)?.let { Text(it, color = Umber, fontSize = 14.sp, lineHeight = 20.sp) }
+                    ReceiptField("菜名", dish.name) { revise(dish.copy(name = it)) }
+                    ReceiptField("分类", dish.category.orEmpty()) { revise(dish.copy(category = it)) }
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("份数", color = Umber, fontSize = 16.sp, modifier = Modifier.weight(1f))
                         JournalButton("−", Modifier.width(48.dp).semantics { contentDescription = "减少份数" },
-                            Leaf, Parchment, dish.quantity > 1) { update(dish.copy(quantity = dish.quantity - 1)) }
+                            Leaf, Parchment, dish.quantity > 1) { revise(dish.copy(quantity = dish.quantity - 1)) }
                         Text(dish.quantity.toString(), fontSize = 18.sp, color = Pine,
                             modifier = Modifier.padding(horizontal = 14.dp))
                         JournalButton("＋", Modifier.width(48.dp).semantics { contentDescription = "增加份数" },
                             Leaf, Parchment, dish.quantity < edit.maxQuantity(i)) {
-                            update(dish.copy(quantity = dish.quantity + 1))
+                            revise(dish.copy(quantity = dish.quantity + 1))
                         }
                     }
                 }
@@ -506,7 +526,7 @@ private fun CorrectionEditor(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 JournalButton("取消更正", Modifier.weight(1f), Leaf) { finish(ledger.cancelDraft(stamp)) }
                 JournalButton("保存更正", Modifier.weight(1.3f), Parchment, VermilionInk, edit.valid) {
-                    finish(ledger.correct(stamp, edit.rows))
+                    finish(edit.save(ledger))
                 }
             }
         }
@@ -514,10 +534,14 @@ private fun CorrectionEditor(
 }
 
 @Composable
-private fun ReceiptField(label: String, value: String, change: (String) -> Unit) {
+private fun ReceiptField(
+    label: String, value: String, isError: Boolean = !value.hasVisibleName(),
+    keyboardType: KeyboardType = KeyboardType.Text, change: (String) -> Unit,
+) {
     OutlinedTextField(value, onValueChange = change, singleLine = true,
         modifier = Modifier.fillMaxWidth().padding(top = 5.dp), label = { Text(label) },
-        isError = !value.hasVisibleName(), shape = RoundedCornerShape(10.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        isError = isError, shape = RoundedCornerShape(10.dp),
         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Leaf, focusedLabelColor = Pine,
             unfocusedBorderColor = Umber.copy(alpha = .45f), cursorColor = VermilionInk))
 }

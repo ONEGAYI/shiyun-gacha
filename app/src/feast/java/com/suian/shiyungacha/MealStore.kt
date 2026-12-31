@@ -30,6 +30,8 @@ internal class MealStore(private val file: File) {
                     correction = row.optJSONArray("correction")?.dishes(),
                     draft = row.optJSONArray("draft")?.dishes(),
                     removed = row.getBoolean("removed"),
+                    actualFen = row.money("actualFen"),
+                    draftActual = row.optional("draftActual"),
                 )
                 record.correction?.let { require(it.size == record.original.size) }
                 record.draft?.let { require(it.size == record.original.size) }
@@ -50,10 +52,11 @@ internal class MealStore(private val file: File) {
             .put("pending", snapshot.pending.values.json { it.json() })
             .put("meals", snapshot.meals.entries.json { (stamp, record) ->
                 val row = JSONObject().put("stamp", stamp).put("removed", record.removed)
+                    .put("actualFen", record.actualFen)
                 if (record.order != null) row.put("order", record.order.json())
                 else row.put("pool", record.pool).put("legacy", record.original.json())
                 record.correction?.let { row.put("correction", it.json()) }
-                record.draft?.let { row.put("draft", it.json()) }
+                record.draft?.let { row.put("draft", it.json()).put("draftActual", record.draftActual) }
                 row
             })
         val next = File(file.parentFile, file.name + ".new")
@@ -70,7 +73,8 @@ internal class MealStore(private val file: File) {
         .put("seats", seats.json { s ->
             JSONObject().put("group", s.groupId).put("category", s.category)
                 .put("dish", s.dishId).put("name", s.name).put("model", s.model).put("photo", s.photo)
-                .put("foodId", s.foodId).apply {
+                .put("foodId", s.foodId).put("variantId", s.variantId)
+                .put("variantLabel", s.variantLabel).put("priceFen", s.priceFen).apply {
                     if (s.sharedTags.isNotEmpty()) put("sharedTags", JSONArray(s.sharedTags))
                 }
         })
@@ -86,7 +90,8 @@ internal class MealStore(private val file: File) {
             OrderSeat(seat.optional("group"), seat.getString("category"), seat.getString("dish"),
                 seat.getString("name"), model, seat.optional("photo"),
                 seat.optional("foodId") ?: LegacyFoods.foodId(model),
-                if (shared == null) emptySet() else (0 until shared.length()).mapTo(linkedSetOf(), shared::getString))
+                if (shared == null) emptySet() else (0 until shared.length()).mapTo(linkedSetOf(), shared::getString),
+                seat.optional("variantId"), seat.optional("variantLabel"), seat.money("priceFen"))
         }
         return if (has("plan")) TableOrder(menu, pool, meal, MenuCodec.plan(getJSONObject("plan")), seats, token)
         else TableOrder(menu, pool, meal, getString("preset"), seats, token)

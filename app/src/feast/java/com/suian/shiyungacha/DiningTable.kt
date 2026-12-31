@@ -2,6 +2,16 @@ package com.suian.shiyungacha
 
 import kotlin.random.Random
 
+/** 预计和余额只看开出的原桌。实付属于食记，不能倒算单价或影响还能换什么。 */
+internal class WallBill(order: TableOrder, actualFen: Long?) {
+    val estimatedFen = order.estimatedFen
+    val estimate = "预计合计 " + (estimatedFen?.let(::formatFen) ?: "未知")
+    val balance = order.plan.budgetFen?.let { budget ->
+        "预算余额 " + (estimatedFen?.let { formatFen(budget - it) } ?: "未知")
+    }
+    val actual = actualFen?.let { "实付 ${formatFen(it)}" } ?: "实付未填"
+}
+
 /** 一次开席的事务入口。原桌是快照，换菜或另抽时才从当前已保存菜单选候选。 */
 internal class DiningTable private constructor(
     private val ledger: MealLedger,
@@ -38,14 +48,19 @@ internal class DiningTable private constructor(
     val meal get() = current.meal
     var stamp: Long? = null
         private set
+    lateinit var bill: WallBill
+        private set
     val canRestore get() = previous != null && stamp == null
     private var drawing = current.forDrawing(menu)
     private var recipe = Recipe(menu, drawing.plan, rules)
 
     init { present() }
 
-    private fun present() {
-        state.present(current.seats) { index ->
+    private fun present(record: MealRecord? = stamp?.let(ledger::record)) {
+        bill = WallBill(current, record?.actualFen)
+        state.present(record?.display() ?: current.seats, canChangeVariant = { index ->
+            stamp == null && recipe.canChangeVariant(drawing, index)
+        }) { index ->
             stamp == null && recipe.alternatives(drawing, index, true).isNotEmpty()
         }
     }
@@ -76,6 +91,12 @@ internal class DiningTable private constructor(
         return publish(next, null)
     }
 
+    fun changeVariant(index: Int): Boolean {
+        if (stamp != null || !state.canChangeVariant(index)) return false
+        val next = recipe.changeVariant(drawing, index, Random.Default) ?: return false
+        return publish(next, null)
+    }
+
     fun redraw(allowRepeat: Boolean = false): Boolean {
         if (stamp != null) return false
         val next = recipe.draw(allowRepeat, ledger.recent(menu, rules)) ?: return false
@@ -91,9 +112,9 @@ internal class DiningTable private constructor(
         if (stamp == null) requestAdjustment(Adjustment(menu.id, drawing.plan))
     }
 
-    fun confirm(): Boolean {
+    fun confirm(actualFen: Long? = bill.estimatedFen): Boolean {
         if (stamp != null) return false
-        stamp = ledger.confirm(current) ?: return false
+        stamp = ledger.confirm(current, actualFen) ?: return false
         reveal = false
         previous = null
         present()
@@ -112,7 +133,7 @@ internal class DiningTable private constructor(
         val confirmed = stamp ?: return current == ledger.order(menu.id)
         val record = ledger.record(confirmed) ?: return false
         if (record.order != current) return false
-        state.present(record.display()) { false }
+        present(record)
         return true
     }
 }

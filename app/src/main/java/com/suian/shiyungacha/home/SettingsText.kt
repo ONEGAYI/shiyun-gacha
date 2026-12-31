@@ -1,21 +1,46 @@
 package com.suian.shiyungacha
 
-/** 示范沿用本菜单的标签名。预设已被改名、删掉或仅属于其他菜单时，不举失效的例子。 */
-internal fun DishFacet.drawingHint(): String {
-    if (!enabled) return "会同时开启标注和筛选。"
-    if (tags.isEmpty()) return "先给这组添加标签，再用来搭配。"
+/** 菜单里只有三种有效用途，选择一次就能同时设置两个存档字段。 */
+internal enum class TagUse(val title: String, val enabled: Boolean, val draw: Boolean) {
+    FIND("只用来找菜", true, false),
+    DRAW("找菜和抽菜都能用", true, true),
+    OFF("在本菜单停用", false, false),
+}
+
+internal val DishFacet.tagUse: TagUse get() = when {
+    !enabled -> TagUse.OFF
+    draw -> TagUse.DRAW
+    else -> TagUse.FIND
+}
+
+/** 两种用途尽量用同一个例子。只用本菜单里仍存在的标签和现在的名字。 */
+internal fun TagUse.hint(group: DishFacet): String {
+    if (this == TagUse.OFF) return "选菜时隐藏这组，已打的标签会保留。"
+    val tags = group.tags - UNGROUPED
+    if (tags.isEmpty()) return if (this == TagUse.FIND) "添加标签后，就能给菜打标签、按标签筛选。"
+        else "添加标签后，还能在「这餐怎么搭」里指定抽哪些菜。"
     fun short(id: String) = tags[id]?.takeIf { it.length <= 6 }
     val main = short("主食")
     val drink = short("饮品")
-    val drinkUnit = if (drink == "饮品") "杯" else "份"
-    val light = short("shiyun:tag/light")
-    return when {
-        id == PickerAxis.GROUP.id && main != null && drink != null ->
-            "在「这餐怎么搭」里指定份数，如 1 份${main}和 1 $drinkUnit$drink。"
-        name == "店铺" || name == "餐厅" -> "在「这餐怎么搭」里，可限定整餐都来自同一家店。"
-        id == PickerAxis.FLAVOR.id && light != null -> "在「这餐怎么搭」里，可指定只抽标有「$light」的菜。"
-        else -> "在「这餐怎么搭」里，可用这组标签限定整餐或其中一份。"
+    val example = when (group.id) {
+        PickerAxis.GROUP.id -> main
+        PickerAxis.FLAVOR.id -> short("shiyun:tag/light")
+        else -> null
+    } ?: tags.values.firstOrNull { it.length <= 6 }
+    if (this == TagUse.FIND) {
+        val label = example?.let { "「$it」" }.orEmpty()
+        return "给菜打上${label}标签，方便筛选。抽菜时不看这组标签。"
     }
+    val action = when {
+        group.id == PickerAxis.GROUP.id && main != null && drink != null -> {
+            val unit = if (drink == "饮品") "杯" else "份"
+            "选 1 份${main}和 1 $unit$drink"
+        }
+        group.name == "店铺" || group.name == "餐厅" -> "指定整餐都从同一家店抽"
+        example != null -> "指定只抽标有「$example」的菜"
+        else -> "指定只抽带某个标签的菜"
+    }
+    return "还能在「这餐怎么搭」里$action。"
 }
 
 internal fun RepeatRule.explanation() = when (this) {

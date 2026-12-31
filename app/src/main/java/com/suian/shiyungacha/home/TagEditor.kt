@@ -44,18 +44,23 @@ internal fun EditBasket.enableDishGroup(id: String): EditBasket = copy(menu = me
     facets = menu.editorGroups().map { if (it.id == id) it.copy(enabled = true) else it }
 ))
 
-internal fun EditBasket.addDishTag(groupId: String, value: String): EditBasket? {
+internal fun EditBasket.addDishTag(
+    groupId: String, value: String, onProblem: (String) -> Unit = {},
+): EditBasket? {
     val groups = menu.editorGroups()
     val group = groups.find { it.id == groupId && it.enabled } ?: return null
     val tag = group.newTag(value) ?: return null
     val updated = groups.map { if (it.id == groupId) it.copy(tags = it.tags + tag) else it }
-    return copy(menu = menu.copy(facets = updated)).toggleDishTag(groupId, tag.first)
+    return copy(menu = menu.copy(facets = updated)).editDishTag(groupId, tag.first, onProblem)
 }
 
-/** 统一处理内联、批量和合并操作。主动清空也是个人选择，保留原预设和比较基准。 */
+/** 批量操作先整批检查，内联操作在这里检查。主动清空也是个人选择，保留原预设和比较基准。 */
 internal fun MealMenu.setDishTag(
-    dish: MenuDish, group: DishFacet, tag: String, add: Boolean,
+    dish: MenuDish, group: DishFacet, tag: String, add: Boolean, onProblem: (String) -> Unit = {},
 ): MenuDish {
+    if (group.single && add && tag != UNGROUPED) {
+        group.singleVariantProblem(dish, tag)?.let { onProblem(it); return dish }
+    }
     val before = tagsOf(dish)
     val after = when {
         !add -> before - tag
@@ -72,10 +77,15 @@ internal fun MenuDish.personalTag(groupId: String): MenuDish {
     return copy(adoption = original.copy(personal = original.personal + groupId))
 }
 
-internal fun EditBasket.toggleDishTag(groupId: String, tag: String): EditBasket {
-    val group = menu.editorGroups().find { it.id == groupId && it.enabled && tag in it.tags } ?: return this
+internal fun EditBasket.toggleDishTag(groupId: String, tag: String, onProblem: (String) -> Unit = {}) =
+    editDishTag(groupId, tag, onProblem) ?: this
+
+private fun EditBasket.editDishTag(groupId: String, tag: String, onProblem: (String) -> Unit): EditBasket? {
+    val group = menu.editorGroups().find { it.id == groupId && it.enabled && tag in it.tags } ?: return null
+    val dish = inputDish()
+    val add = tag !in menu.tagsOf(dish)
     val next = if (groupId == PickerAxis.GROUP.id && tag != UNGROUPED)
         menu.includingCategory(tag, group.tags.getValue(tag)) else menu
-    val dish = inputDish()
-    return copy(menu = next).writeDish(next.setDishTag(dish, group, tag, tag !in next.tagsOf(dish)))
+    val changed = next.setDishTag(dish, group, tag, add, onProblem)
+    return if (changed === dish) null else copy(menu = next).writeDish(changed)
 }

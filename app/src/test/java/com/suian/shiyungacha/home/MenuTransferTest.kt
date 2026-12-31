@@ -191,4 +191,40 @@ class MenuTransferTest {
         state.pick(empty) { assertEquals("食运-周末.zip", it) }
         assertTrue(state.export { assertEquals(empty, it) })
     }
+
+    @Test fun exportAsksOncePerFileAndRetryCannotChangeTheChoiceOrDropTheBudget() = runBlocking {
+        val priced = meal.copy(dishes = listOf(MenuDish("drink", "豆浆", priceFen = 305L, variants = listOf(
+            DishVariant("ice", setOf("cold"), appearance = VariantAppearance(photo = "a.jpg")),
+            DishVariant("steam", setOf("hot"), priceFen = 0L),
+        ), defaultVariantId = "steam")), facets = listOf(DishFacet("temp", "温度", mapOf("hot" to "热", "cold" to "冰"))),
+            presets = listOf(meal.defaultCombination.copy(budgetFen = 0L)))
+        assertTrue(priced.exportSummary.contains("2 种规格"))
+        assertTrue(priced.exportSummary.contains("含 1 张照片"))
+        val state = MenuTransferState()
+        for (include in listOf(true, false)) {
+            state.pick(priced) { fail("要先决定是否附带价格") }
+            val choice = state.page as TransferPage.PriceChoice
+            assertFalse(choice.includePrices)
+            choice.includePrices = include
+            state.continueExport(choice) { assertEquals("食运-周末.zip", it) }
+            state.continueExport(choice) { fail("同一份选择不能开两次文件管理器") }
+            assertFalse(state.export { throw java.io.IOException() })
+            val retry = state.page as TransferPage.Failure
+            choice.includePrices = !include
+            state.retry(retry) {}
+            assertTrue(state.export { copy ->
+                val dish = copy.dishes.single()
+                assertEquals(if (include) 305L else null, dish.priceFen)
+                assertEquals(if (include) 0L else null, dish.variants.last().priceFen)
+                assertEquals(0L, copy.defaultCombination.budgetFen)
+                assertEquals("steam", dish.defaultVariantId)
+            })
+        }
+        val rowOnly = priced.copy(dishes = listOf(priced.dishes.single().copy(priceFen = null)))
+        state.pick(rowOnly) { fail("只填了免费规格也要先问") }
+        val cancelled = state.page as TransferPage.PriceChoice
+        state.dismiss(cancelled)
+        state.continueExport(cancelled) { fail("取消不能写文件") }
+        assertNull(state.page)
+    }
 }

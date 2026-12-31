@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.sp
 internal fun MenuEditorList(
     menu: MealMenu, menus: List<MealMenu>, selectedId: String?, saved: Boolean, adding: Boolean,
     actions: PickerActions, transfer: MenuTransfer, close: () -> Unit, rename: () -> Unit,
-    tags: () -> Unit, pending: Boolean, updates: () -> Unit,
+    tags: () -> Unit, pending: Boolean, updates: () -> Unit, prices: () -> Unit,
 ) {
     Sheet("菜单管理", close, {
         MenuLine()
@@ -64,9 +64,17 @@ internal fun MenuEditorList(
             MenuSplit()
             MenuTool("餐品更新", Symbol.Again, updates, pending)
         }
+        if (menu.dishes.isNotEmpty()) {
+            MenuLine()
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = prices),
+                verticalAlignment = Alignment.CenterVertically) {
+                SettingLabel("批量标价", "按标签找菜，逐道填价或统一设置。", Modifier.weight(1f))
+                MenuArrow()
+            }
+        }
         if (!adding) {
             MenuSection("菜单文件")
-            MenuFileAction("导出菜单", menu.exportSummary, menu.dishes.any { it.photo != null }) {
+            MenuFileAction("导出菜单", menu.exportSummary, menu.sharedPhotoNames.isNotEmpty()) {
                 close(); transfer.export(menu)
             }
             MenuFileAction("导入菜单") { close(); transfer.importMenu() }
@@ -169,7 +177,10 @@ internal fun PantryChosen(
                             else -> library.foods.getValue(dish.foodId).name.takeUnless { it == dish.name }?.plus("外观")
                         }
                         val groups = PickerAxis.GROUP.values(dish).mapNotNull { categories?.get(it) }
-                        ChosenDish(dish, (groups + listOfNotNull(face)).joinToString(" · "), compact, edit, duplicate, remove)
+                        val summary = if (dish.variants.isEmpty()) dish.priceFen?.let(::formatFen)
+                            else "${dish.variants.size} 种规格"
+                        ChosenDish(dish, (groups + listOfNotNull(face, summary)).joinToString(" · "),
+                            compact, edit, duplicate, remove)
                         MenuLine()
                     }
                 }

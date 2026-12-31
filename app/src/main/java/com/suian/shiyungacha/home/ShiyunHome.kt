@@ -200,6 +200,7 @@ private fun FamilyMarket(
     when (home.sheet) {
         ExtraSheet.Settings -> SettingsSheet(home, packs) { home.show(null); report() }
         ExtraSheet.Archive -> ArchiveSheet(home)
+        ExtraSheet.Prices -> if (edit != null) BatchPriceSheet(edit, home::change) { home.show(null) }
         null -> Unit
     }
     home.notice?.let { note ->

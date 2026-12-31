@@ -44,14 +44,22 @@ private fun MealMenu.fileName(): String {
 internal val MealMenu.exportSummary: String
     get() {
         if (dishes.isEmpty()) return "还没选菜，也可以导出分类和常用搭配。"
-        val photos = dishes.mapNotNull { it.photo }.distinct().size
-        val note = if (photos == 0) "" else " · 含 $photos 张照片"
-        return "导出 ${dishes.size} 道菜 · ${presets.size} 套搭配$note"
+        val photos = sharedPhotoNames.size
+        val variants = dishes.sumOf { it.variants.size }
+        return buildList {
+            add("导出 ${dishes.size} 道菜")
+            if (variants > 0) add("$variants 种规格")
+            add("${presets.size} 套搭配")
+            if (photos > 0) add("含 $photos 张照片")
+        }.joinToString(" · ")
     }
 
 internal class MenuTransfer(val export: (MealMenu) -> Unit, val importMenu: () -> Unit)
 
 internal sealed interface TransferPage {
+    class PriceChoice(val source: MealMenu) : TransferPage {
+        var includePrices by mutableStateOf(false)
+    }
     class Picking(val source: MealMenu?) : TransferPage
     class Busy(val label: String, val reading: Job? = null) : TransferPage
     class Failure(val message: String, val source: MealMenu?) : TransferPage
@@ -67,6 +75,18 @@ internal class MenuTransferState : ViewModel() {
 
     fun pick(source: MealMenu?, launch: (String?) -> Unit) {
         if (page != null) return
+        if (source != null && source.hasSharedPrices) page = TransferPage.PriceChoice(source)
+        else launchPicker(source, launch)
+    }
+
+    fun continueExport(choice: TransferPage.PriceChoice, launch: (String?) -> Unit) {
+        if (page !== choice) return
+        // 在离开应用前冻结要分享的内容。文件管理器返回、重试时都不再读原菜单或开关。
+        val snapshot = if (choice.includePrices) choice.source else choice.source.withoutPrices()
+        launchPicker(snapshot, launch)
+    }
+
+    private fun launchPicker(source: MealMenu?, launch: (String?) -> Unit) {
         page = TransferPage.Picking(source)
         try {
             launch(source?.fileName())
@@ -80,8 +100,7 @@ internal class MenuTransferState : ViewModel() {
 
     fun retry(failure: TransferPage.Failure, launch: (String?) -> Unit) {
         if (page !== failure) return
-        page = null
-        pick(failure.source, launch)
+        launchPicker(failure.source, launch)
     }
 
     fun cancelPick() {
@@ -171,9 +190,10 @@ internal fun rememberMenuTransfer(
     val save = rememberLauncherForActivityResult(remember { CreateDocument("application/zip") }) { result ->
         picked(result) { uri ->
             state.viewModelScope.launch {
-                if (state.export { MenuFiles.export(context, uri, it, library) }) {
-                    Toast.makeText(context, "菜单已导出", Toast.LENGTH_SHORT).show()
+                val saved = state.export { snapshot ->
+                    MenuFiles.export(context, uri, snapshot, library, includePrices = snapshot.hasSharedPrices)
                 }
+                if (saved) Toast.makeText(context, "菜单已导出", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -191,6 +211,22 @@ internal fun rememberMenuTransfer(
         }
     }
     when (val page = state.page) {
+        is TransferPage.PriceChoice -> {
+            val close = { state.dismiss(page) }
+            Sheet("导出菜单", close, {
+                TransferButtons(close, "选择保存位置") { state.continueExport(page, launch) }
+            }) {
+                Text(page.source.name, style = ink(20, Pantry.ink), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(page.source.exportSummary, Modifier.padding(vertical = 8.dp), color = Pantry.hint, fontSize = 15.sp)
+                PantryRule()
+                SettingToggle("附带价格", page.includePrices, "包括单品统一价和规格价，不含实付和食记。") {
+                    page.includePrices = it
+                }
+                if (page.source.presets.any { it.budgetFen != null }) {
+                    SettingNote("常用搭配的预算会保留。不附带价格时，家人可以先不限预算抽，或补价后按预算抽。")
+                }
+            }
+        }
         is TransferPage.Busy -> TransferProgress(page) { state.dismiss(page) }
         is TransferPage.Failure -> {
             val close = { state.dismiss(page) }
@@ -267,11 +303,12 @@ private fun ImportPreview(
         }
         if (photos.isNotEmpty()) {
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                menu.dishes.filter { it.photo != null }.distinctBy { it.photo }.take(3).forEach { dish ->
-                    photos[dish.photo]?.let { PhotoSample(it, dish.name) }
+                menu.sharedPhotos.entries.take(3).forEach { (key, name) ->
+                    photos[key]?.let { PhotoSample(it, name) }
                 }
             }
         }
+        VariantPreview(menu)
         PreviewPart("${menu.categories.size} 个分类",
             menu.categories.joinToString("、", limit = 8, truncated = "…") { it.name })
         val groups = menu.facets.filterNot { it.id == PickerAxis.GROUP.id }
@@ -286,6 +323,34 @@ private fun ImportPreview(
         Text("默认：${menu.selected ?: "任选一份"}", Modifier.padding(vertical = 6.dp), color = Pantry.hint,
             fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
+}
+
+@Composable
+private fun VariantPreview(menu: MealMenu) {
+    val variants = menu.dishes.sumOf { it.variants.size }
+    val budget = menu.presets.any { it.budgetFen != null }
+    if (variants == 0 && !budget && !menu.hasSharedPrices) return
+    val missing = menu.dishes.any { dish ->
+        dish.priceFen == null && (dish.variants.isEmpty() || dish.variants.any { it.priceFen == null })
+    }
+    val prices = when {
+        !menu.hasSharedPrices -> "未附价格"
+        missing -> "部分未标价"
+        else -> "含价格"
+    }
+    val sample = remember(menu) {
+        menu.dishes.asSequence().filter { it.variants.isNotEmpty() || it.priceFen != null }
+            .flatMap { menu.optionsFor(it).asSequence() }.joinToString("、", limit = 4, truncated = "…") { choice ->
+                buildString {
+                    append(choice.dish.name)
+                    choice.label?.let { append(" $it") }
+                    if (choice.variant != null && choice.variant.id == choice.dish.defaultVariantId) append("（默认）")
+                    choice.priceFen?.let { append(if (it == 0L) " 免费" else " ${formatFen(it)}") }
+                }
+            }
+    }
+    PreviewPart(if (variants == 0) prices else "$variants 种规格 · $prices", sample)
+    if (budget && missing) SettingNote("预算已保留。未标价的菜可以先不限预算抽，或补价后按预算抽。")
 }
 
 @Composable

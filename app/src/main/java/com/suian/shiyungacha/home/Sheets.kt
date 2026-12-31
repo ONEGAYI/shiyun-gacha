@@ -162,6 +162,12 @@ internal fun SettingNote(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
+internal fun SettingRadioMark(chosen: Boolean) {
+    Box(Modifier.size(19.dp).border(1.dp, if (chosen) Pantry.jade else Pantry.hint, CircleShape)
+        .padding(4.dp).background(if (chosen) Pantry.jade else Color.Transparent, CircleShape))
+}
+
+@Composable
 internal fun SettingToggle(
     title: String, on: Boolean, description: String? = null, change: (Boolean) -> Unit,
 ) {
@@ -227,8 +233,7 @@ internal fun SettingsSheet(home: HomeControl, packs: PackTransferState?, report:
                         Row(Modifier.weight(1f).heightIn(min = 50.dp)
                             .selectable(chosen, role = Role.RadioButton) { change(rules.copy(repeat = rule)) }
                             .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(19.dp).border(1.dp, if (chosen) Pantry.jade else Pantry.hint, CircleShape)
-                                .padding(4.dp).background(if (chosen) Pantry.jade else Color.Transparent, CircleShape))
+                            SettingRadioMark(chosen)
                             Spacer(Modifier.width(6.dp))
                             Text(label, fontSize = 15.sp, color = if (chosen) Pantry.jade else Pantry.ink,
                                 fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal)

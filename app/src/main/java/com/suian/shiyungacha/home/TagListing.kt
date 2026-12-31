@@ -90,11 +90,8 @@ internal fun TagListing(
                     val options = groups.getValue(id)
                     val matches = if (term.isBlank()) emptyList() else options.tags.values.filter { it.contains(term, true) }
                     if (matches.isNotEmpty()) matches.joinToString("、")
-                    else listOf(if (options.single) "单选" else "多选", when {
-                        local[id]?.enabled != true -> "本菜单未启用"
-                        local[id]?.draw == true -> "可按标签搭配"
-                        else -> "本菜单已启用"
-                    }).joinToString(" · ")
+                    else listOfNotNull(if (options.single) "单选" else "多选", local[id]?.tagUse?.title)
+                        .joinToString(" · ")
                 } else null
                 Row(Modifier.fillMaxWidth().heightIn(min = if (group == null) 68.dp else 54.dp)
                     .clickable(enabled = !sorting, role = Role.Button) {

@@ -5,8 +5,11 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 // Android 的 JSONObject 会覆盖重复键、宽松转换数值，且在得到对象之前就会递归。
-// v3 另用布尔值表示标签组设置，最深到 menu.plans[].parts.<行>.all[] 或预设字段基准。
-internal class ArchiveJson(bytes: ByteArray, private val maxFields: Int, private val maxItems: Int) {
+// v4 的规格外观来源仍放在 references，最深到 menu.dishes[].variants[].appearance.foodId。
+internal class ArchiveJson(
+    bytes: ByteArray, private val maxFields: Int, private val maxItems: Int,
+    private val longFields: Set<String> = emptySet(),
+) {
     private val text = bytes.decodeToString(throwOnInvalidSequence = true)
     private var pos = 0
     private var nodes = 0
@@ -42,7 +45,7 @@ internal class ArchiveJson(bytes: ByteArray, private val maxFields: Int, private
         }
     }
 
-    private fun value(depth: Int): Any {
+    private fun value(depth: Int, field: String = ""): Any {
         require(depth <= 7 && ++nodes <= 128 * 1024)
         return when {
             take('{') -> JSONObject().apply {
@@ -50,7 +53,7 @@ internal class ArchiveJson(bytes: ByteArray, private val maxFields: Int, private
                     do {
                         val key = string()
                         require(length() < maxFields && !has(key) && take(':'))
-                        put(key, value(depth + 1))
+                        put(key, value(depth + 1, key))
                     } while (take(','))
                     require(take('}'))
                 }
@@ -70,8 +73,12 @@ internal class ArchiveJson(bytes: ByteArray, private val maxFields: Int, private
             else -> {
                 val start = pos
                 while (pos < text.length && text[pos] in '0'..'9') pos++
-                require(pos - start in 1..10 && (pos == start + 1 || text[start] != '0'))
-                text.substring(start, pos).toInt()
+                require(pos - start in 1..19 && (pos == start + 1 || text[start] != '0'))
+                val number = text.substring(start, pos).toLong()
+                if (number <= Int.MAX_VALUE) number.toInt() else {
+                    require(field in longFields)
+                    number
+                }
             }
         }
     }

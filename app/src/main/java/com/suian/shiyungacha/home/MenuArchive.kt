@@ -43,6 +43,8 @@ internal object MenuArchive {
     }
 
     private val MenuDish.needsReference get() = foodId != null || adoption?.source != null
+    private val MealMenu.requiresV4 get() = presets.any { it.budgetFen != null } ||
+        dishes.any { it.priceFen != null || it.variants.isNotEmpty() || it.defaultVariantId != null }
 
     private class Budget {
         private var total = 0L
@@ -105,7 +107,8 @@ internal object MenuArchive {
         }
         name(menu.id, 128)
         name(menu.name, MENU_FILE_NAME_LIMIT)
-        ensure(version == 3 || !menu.hasSharedFields, "旧版菜单不支持标签组、条件搭配或独立预设")
+        ensure(version >= 4 || !menu.requiresV4, "旧版菜单不支持规格、价格或预算")
+        ensure(version >= 3 || !menu.hasSharedFields, "旧版菜单不支持标签组、条件搭配或独立预设")
         ensure(menu.categories.size <= MAX_CATEGORIES && menu.presets.size <= 128 && menu.dishes.size <= MAX_DISHES,
             "每套菜单最多可传 512 道菜、128 个分类和 128 套搭配")
         val categories = mutableSetOf<String>()
@@ -116,7 +119,7 @@ internal object MenuArchive {
             ensure(categories.add(category.id) && labels.add(category.name), "菜单里有重复的分类")
             ensure((category.id == UNGROUPED) == (category.name == UNGROUPED), "未分类的设置有误")
         }
-        if (version == 3) validateLabels(menu, ::name)
+        if (version >= 3) validateLabels(menu, ::name)
         val ids = mutableSetOf<String>()
         val selected = mutableSetOf<String>()
         for (dish in menu.dishes) {
@@ -124,6 +127,18 @@ internal object MenuArchive {
             name(dish.name)
             ensure(ids.add(dish.id), "菜单里有重复的菜品编号")
             ensure(categories.containsAll(dish.groups), "菜品用到了不存在的分类")
+            if (version >= 4) {
+                menu.variantError(dish)?.let { throw MenuFileError("「${dish.name}」：$it") }
+                ensure((dish.priceFen ?: 0L) >= 0, "每份价格不能为负数")
+                for (variant in dish.variants) {
+                    name(variant.id, 128)
+                    ensure((variant.priceFen ?: 0L) >= 0, "规格价格不能为负数")
+                    val face = variant.appearance ?: continue
+                    if (face.foodId != null) ensure(PackSchema.food.matches(face.foodId), "规格的餐品 ID 无效")
+                    ensure(face.reference == null || face.foodId != null && face.reference.preset == null,
+                        "规格的外观来源无效")
+                }
+            }
             for (tags in listOf(dish.flavors, dish.methods, dish.ingredients)) {
                 ensure(tags.size <= 16, "单道菜的标签过多")
                 tags.forEach { name(it, 128) }
@@ -131,7 +146,7 @@ internal object MenuArchive {
             if (version != 1) {
                 val id = dish.foodId
                 if (id != null) {
-                    ensure(PackSchema.food.matches(id) && (version == 3 || selected.add(id)),
+                    ensure(PackSchema.food.matches(id) && (version >= 3 || selected.add(id)),
                         "菜单里的餐品 ID 无效或重复")
                     ensure(dish.photo == null, "一道菜只能选一种签面")
                 }
@@ -151,7 +166,8 @@ internal object MenuArchive {
             name(plan.name)
             ensure(plans.add(plan.name), "菜单里有重名的搭配")
             plan.counts.keys.forEach { name(it, 128) }
-            if (version == 3) ensure(menu.supports(plan), "搭配引用的分类或标签不可用")
+            ensure((plan.budgetFen ?: 0L) >= 0, "整餐预算不能为负数")
+            if (version >= 3) ensure(menu.supports(plan), "搭配引用的分类或标签不可用")
             else ensure(categories.containsAll(plan.counts.keys), "搭配用到了不存在的分类")
             ensure(plan.counts.values.all { it > 0 }, "搭配里的分类份数应大于零")
             ensure(plan.counts.values.sumOf { it.toLong() } <= MAX_PORTIONS,
@@ -165,14 +181,31 @@ internal object MenuArchive {
         writeArchive(output, menu, null, photo)
 
     fun write(output: OutputStream, menu: MealMenu, library: PackLibrary, photo: (String) -> ByteArray) =
-        writeArchive(output, menu.forSharing(), library, photo)
+        write(output, menu, library, includePrices = false, photo = photo)
 
-    private fun referenceJson(reference: MenuReference, dish: MenuDish, version: Int) =
-        reference.json().apply {
-            put("foodId", dish.foodId)
-            // 同一餐品可以同时借给几道菜，题字与来源提示仍须逐行核对。
-            if (version == 3) put("item", dish.id)
-        }
+    fun write(output: OutputStream, menu: MealMenu, library: PackLibrary,
+              includePrices: Boolean, photo: (String) -> ByteArray) {
+        val selected = if (includePrices) menu else menu.withoutPrices()
+        writeArchive(output, selected.forSharing(), library, photo)
+    }
+
+    private fun referenceJson(
+        reference: MenuReference, dish: MenuDish, version: Int, variant: DishVariant? = null,
+    ) = reference.json().apply {
+        put("foodId", if (variant == null) dish.foodId else variant.appearance?.foodId)
+        // 同一餐品可以同时借给几道菜、几种规格，题字与来源提示仍须逐行核对。
+        if (version >= 3) put("item", dish.id)
+        if (variant != null) put("variant", variant.id)
+    }
+
+    private fun variantKey(item: String, index: Int) = "$item-v${index + 1}"
+
+    /** 进出文件均重排身份。默认规格用旧行 ID 定位，不把顺序当成用户的选择。 */
+    private fun MenuDish.renumber(item: String, key: (Int) -> String): MenuDish {
+        val rows = variants.mapIndexed { index, row -> row.copy(id = key(index)) }
+        val chosen = defaultVariantId?.let { id -> rows[variants.indexOfFirst { it.id == id }].id }
+        return copy(id = item, variants = rows, defaultVariantId = chosen)
+    }
 
     private fun menuJson(menu: MealMenu, version: Int): JSONObject {
         val data = MenuCodec.menu(menu, legacyZip = version == 1)
@@ -188,6 +221,7 @@ internal object MenuArchive {
         val ids = menu.dishes.mapNotNull { it.foodId }
         val version = when {
             legacy -> 1
+            menu.requiresV4 -> 4
             menu.hasSharedFields -> 3
             ids.toSet().size != ids.size || menu.presets.any { it.counts.size > 1 } -> 3
             else -> 2
@@ -196,17 +230,22 @@ internal object MenuArchive {
         val names = linkedMapOf<String, String>()
         val references = JSONArray()
         val portable = menu.copy(id = "menu", dishes = menu.dishes.mapIndexed { index, dish ->
-            val item = dish.copy(
-                id = if (legacy) dish.model ?: "hand-$index" else "item-${index + 1}",
-                reference = null,
-                photo = dish.photo?.let { names.getOrPut(it) { photoKey(names.size + 1) } },
-            )
-            if (library != null && dish.needsReference) {
-                val reference = dish.rememberSource(library).reference ?: MenuReference()
-                references.put(referenceJson(reference, item, version))
+            val id = if (legacy) dish.model ?: "hand-$index" else "item-${index + 1}"
+            val source = if (library == null) dish else dish.rememberSource(library)
+            val item = source.renumber(id) { variantKey(id, it) }
+                .mapSharedPhotos { names.getOrPut(it) { photoKey(names.size + 1) } }
+            if (!legacy && item.needsReference) {
+                references.put(referenceJson(item.reference ?: MenuReference(), item, version))
             }
-            item
+            item.copy(reference = null, variants = item.variants.map { row ->
+                val face = row.appearance
+                if (face?.foodId == null) row else {
+                    references.put(referenceJson(face.reference ?: MenuReference(), item, version, row))
+                    row.copy(appearance = face.copy(reference = null))
+                }
+            })
         })
+        ensure(names.size <= MAX_DISHES, "每套菜单最多可传 512 张照片签面")
         val manifest = JSONObject().put("format", FORMAT).put("version", version)
             .put("menu", menuJson(portable, version))
         if (!legacy) manifest.put("references", references)
@@ -232,7 +271,7 @@ internal object MenuArchive {
     }
 
     private class Manifest(bytes: ByteArray) {
-        private val root = ArchiveJson(bytes, MAX_CATEGORIES, MAX_DISHES).read()
+        private val root = ArchiveJson(bytes, MAX_CATEGORIES, MAX_DISHES, setOf("priceFen", "budgetFen")).read()
         private val version = root.opt("version") as? Int
         val legacy = version == 1
 
@@ -242,12 +281,14 @@ internal object MenuArchive {
                 expected.keys().asSequence().all { same(actual.opt(it), expected.get(it)) }
             is JSONArray -> actual is JSONArray && actual.length() == expected.length() &&
                 (0 until expected.length()).all { same(actual.get(it), expected.get(it)) }
+            // 金额按 Long 存储；小整数在 ArchiveJson 中仍是 Int，不能误拒绝 0 元。
+            is Long -> actual == expected || actual is Int && actual.toLong() == expected
             else -> actual == expected
         }
 
         fun menu(): MealMenu {
             ensure(root.opt("format") == FORMAT, "请从菜单管理选择食运降临导出的菜单 ZIP")
-            if (version == null || version !in 1..3) throw MenuFileError("菜单文件版本暂不支持，请升级食运降临后再试")
+            if (version == null || version !in 1..4) throw MenuFileError("菜单文件版本暂不支持，请升级食运降临后再试")
             ensure(root.length() == if (legacy) 3 else 4)
             val data = root.getJSONObject("menu")
             val menu = MenuCodec.menu(data)
@@ -258,9 +299,21 @@ internal object MenuArchive {
             val rows = data.getJSONArray("dishes")
             val references = root.getJSONArray("references")
             val mismatch = "菜单中的餐品引用和已选菜品不一致"
-            ensure(references.length() == menu.dishes.count { it.needsReference }, mismatch)
             var index = 0
-            return menu.copy(dishes = menu.dishes.mapIndexed { i, dish ->
+            fun readReference(dish: MenuDish, variant: DishVariant? = null): MenuReference {
+                ensure(index < references.length(), mismatch)
+                val raw = references.getJSONObject(index++)
+                val reference = MenuReference.read(raw)
+                ensure(same(raw, referenceJson(reference, dish, version, variant)), mismatch)
+                if (variant != null) ensure(reference.preset == null, mismatch)
+                else {
+                    ensure(reference.preset?.foodId == dish.adoption?.source?.takeUnless { it == dish.foodId }, mismatch)
+                    if (dish.foodId == null) ensure(reference.source == null && reference.appearance.isEmpty() &&
+                        reference.tags.isEmpty(), mismatch)
+                }
+                return reference
+            }
+            val dishes = menu.dishes.mapIndexed { i, dish ->
                 val row = rows.getJSONObject(i)
                 ensure(dish.id == "item-${i + 1}" && !row.has("reference"))
                 val id = dish.foodId
@@ -272,15 +325,16 @@ internal object MenuArchive {
                 if (row.has("packName")) {
                     ensure(row.has("packCategories") && PackSchema.label(row.get("packName"), "packName") == dish.name)
                 }
-                if (!dish.needsReference) return@mapIndexed dish
-                val raw = references.getJSONObject(index++)
-                val reference = MenuReference.read(raw)
-                ensure(same(raw, referenceJson(reference, dish, version)), mismatch)
-                ensure(reference.preset?.foodId == dish.adoption?.source?.takeUnless { it == id }, mismatch)
-                if (id == null) ensure(reference.source == null && reference.appearance.isEmpty() &&
-                    reference.tags.isEmpty(), mismatch)
-                dish.copy(reference = reference)
-            })
+                val hint = if (dish.needsReference) readReference(dish) else null
+                dish.copy(reference = hint, variants = dish.variants.mapIndexed { j, variant ->
+                    val face = variant.appearance
+                    ensure(variant.id == variantKey(dish.id, j) && face?.reference == null, mismatch)
+                    if (face?.foodId == null) variant else
+                        variant.copy(appearance = face.copy(reference = readReference(dish, variant)))
+                })
+            }
+            ensure(index == references.length(), mismatch)
+            return menu.copy(dishes = dishes)
         }
     }
 
@@ -336,9 +390,10 @@ internal object MenuArchive {
         val photos = unpack(file)
         val manifest = Manifest(photos.remove(MANIFEST)!!)
         val menu = manifest.menu()
-        ensure(menu.dishes.mapNotNull { it.photo }.toSet() == photos.keys, "菜单和照片签面对不上")
+        ensure(menu.sharedPhotoNames == photos.keys, "菜单和照片签面对不上")
         val copy = menu.copy(id = UUID.randomUUID().toString(), dishes = menu.dishes.map { dish ->
-            if (manifest.legacy && dish.model != null) dish else dish.copy(id = UUID.randomUUID().toString())
+            if (manifest.legacy && dish.model != null) dish
+            else dish.renumber(UUID.randomUUID().toString()) { UUID.randomUUID().toString() }
         })
         MenuParcel(copy, photos)
     } catch (e: CancellationException) {

@@ -30,16 +30,16 @@ internal fun MenuPackStatus(menu: MealMenu, state: PackTransferState) {
     PantryRule()
     var limit by remember(status) { mutableIntStateOf(5) }
     if (status.missingCount > 0) {
-        Text("${status.missingCount} 道菜缺少外观", Modifier.padding(top = 10.dp), style = ink(17, Pantry.seal))
-        Text("可以先导入，用菜名签照常抽。启用资源包后会自动恢复。", Modifier.padding(top = 4.dp),
+        Text("${status.missingCount} 道菜有外观缺失", Modifier.padding(top = 10.dp), style = ink(17, Pantry.seal))
+        Text("可以先导入，缺的外观暂用菜名签。启用资源包后会自动恢复。", Modifier.padding(top = 4.dp),
             color = Pantry.ink, fontSize = 15.sp, lineHeight = 22.sp)
-        MissingSources(status.missing.take(limit)) { it.foodId }
+        MissingSources(status.missing.take(limit))
     }
     if (status.missingPresetCount > 0) {
         Text("${status.missingPresetCount} 道菜缺少预设来源", Modifier.padding(top = 10.dp), style = ink(17, Pantry.seal))
         Text("菜名和标签照常保留。补齐后才能查看这些预设的更新。", Modifier.padding(top = 4.dp),
             color = Pantry.ink, fontSize = 15.sp, lineHeight = 22.sp)
-        MissingSources(status.missingPresets.take(limit)) { it.adoption?.source }
+        MissingSources(status.missingPresets.take(limit))
     }
     if (status.differentCount > 0) {
         Text("${status.differentCount} 道菜的外观可能不同，仍按本机设置显示。", Modifier.padding(top = 8.dp),
@@ -55,12 +55,12 @@ internal fun MenuPackStatus(menu: MealMenu, state: PackTransferState) {
 }
 
 @Composable
-private fun MissingSources(groups: List<MissingFoods>, foodId: (MenuDish) -> String?) {
-    for ((pack, dishes) in groups) {
-        Text("${pack?.name ?: "未注明来源"} · ${dishes.size} 道", Modifier.padding(top = 8.dp),
+private fun MissingSources(groups: List<MissingFoods>) {
+    for ((pack, items) in groups) {
+        Text("${pack?.name ?: "未注明来源"} · ${items.size} 项", Modifier.padding(top = 8.dp),
             style = ink(16, Pantry.ink), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(dishes.joinToString("、", limit = 4, truncated = "…") {
-            if (pack == null) "${it.name}（${foodId(it)}）" else it.name
+        Text(items.joinToString("、", limit = 4, truncated = "…") {
+            if (pack == null) "${it.title}（${it.foodId}）" else it.title
         }, color = Pantry.hint, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         if (pack != null) PackAddress(pack)
     }

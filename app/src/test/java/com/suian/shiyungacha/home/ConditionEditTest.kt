@@ -103,6 +103,46 @@ class ConditionEditTest {
         assertFalse(choices.canUse(TagRule(), "scene"))
     }
 
+    @Test fun previewCountsDishesOnceAndAppliesWholePartAndSharedTagsOnOneRealRow() {
+        val service = DishFacet("service", "用餐", mapOf("here" to "堂食", "away" to "外卖"), draw = true)
+        val bun = MenuDish("a", "肉包", groups = setOf("主食"), variants = listOf(
+            DishVariant("1", setOf("east", "here")),
+            DishVariant("2", setOf("west", "away")),
+        ))
+        val milk = MenuDish("b", "豆浆", variants = listOf(
+            DishVariant("3", setOf("east", "here")),
+            DishVariant("4", setOf("away")),
+        ))
+        val choices = ConditionChoices(menu.copy(facets = listOf(shops, service), dishes = listOf(bun, milk)))
+        val east = TagRule(all = setOf("east"))
+        val away = TagRule(all = setOf("away"))
+        assertEquals(2, choices.eligible(TagRule(), null).size)
+        assertEquals(2, choices.eligible(east, "shop").size)
+        assertEquals(0, choices.eligible(east, null, away).size)
+        assertEquals(1, choices.eligible(TagRule(), "shop", away).size)
+        assertEquals(1, choices.eligible(TagRule(none = setOf("east")), "shop", away).size)
+    }
+
+    @Test fun onlyAnExplicitVariantConditionCanDisplaceADefaultForThePreview() {
+        val bun = MenuDish("a", "肉包", groups = setOf("主食"), variants = listOf(
+            DishVariant("cheap", setOf("east"), priceFen = 900L),
+            DishVariant("usual", setOf("west"), priceFen = 1500L),
+        ), defaultVariantId = "usual")
+        val tea = MenuDish("b", "茶", variants = listOf(
+            DishVariant("free", setOf("饮品"), priceFen = 0L),
+            DishVariant("unknown", setOf("点心")),
+        ))
+        val choices = ConditionChoices(menu.copy(dishes = listOf(bun, tea)))
+        fun count(tag: String, limit: Long?) =
+            choices.eligible(TagRule(), null, TagRule(all = setOf(tag)), budgetFen = limit).size
+        assertEquals(0, count("主食", 1000L))
+        assertEquals(1, count("east", 1000L))
+        assertEquals(1, count("饮品", 0L))
+        assertEquals(0, count("点心", 1000L))
+        assertEquals(1, count("点心", null))
+        assertEquals(0, count(UNGROUPED, null))
+    }
+
     @Test fun twoUnrestrictedPortionsFromOneShopRemainAnExplicitRowAfterSaving() {
         val open = MealPath(FamilyLobby().save(menu)).measure()
         val initial = open.panel!!.amount

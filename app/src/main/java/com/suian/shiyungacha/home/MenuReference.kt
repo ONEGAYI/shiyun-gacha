@@ -22,7 +22,7 @@ internal data class MenuPackHint(
     fun json() = JSONObject().put("id", id).put("name", name).put("version", version).put("homepage", homepage).apply {
         entry?.let { (size, crc) ->
             put("size", size.toInt())
-            // ArchiveJson 的整数范围是非负 Int，ZIP CRC 则用满 32 位。
+            // CRC 用满 32 位，沿用旧文件的八位十六进制文本。
             put("crc", crc.toString(16).padStart(8, '0'))
         }
     }
@@ -141,38 +141,49 @@ internal fun MenuDish.rememberSource(library: PackLibrary): MenuDish {
         MenuPresetHint(it, library.source(it)?.manifest?.hint() ?: previous?.source)
     }
     val next = if (preset != null) (look ?: MenuReference()).copy(preset = preset) else look?.copy(preset = null)
-    return if (next == reference) this else copy(reference = next)
+    val rows = variants.map { row ->
+        val face = row.appearance
+        if (face?.foodId == null || !library.defines(face.foodId)) row
+        else row.copy(appearance = face.copy(reference = library.currentReference(face.foodId, name)))
+    }
+    return if (next == reference && rows == variants) this else copy(reference = next, variants = rows)
 }
 
-internal data class MissingFoods(val pack: MenuPackHint?, val dishes: List<MenuDish>)
+internal data class MissingFood(
+    val dish: MenuDish, val foodId: String, val pack: MenuPackHint?, val variant: String? = null,
+) {
+    val title get() = if (variant == null) dish.name else "${dish.name} · $variant"
+}
+
+internal data class MissingFoods(val pack: MenuPackHint?, val items: List<MissingFood>) {
+    val dishes = items.map { it.dish }.distinctBy { it.id }
+}
 
 internal data class MenuAvailability(
     val missing: List<MissingFoods>, val differentCount: Int, val art: List<MenuPackHint>,
     val missingPresets: List<MissingFoods> = emptyList(),
 ) {
-    val missingCount = missing.sumOf { it.dishes.size }
+    // 同一道菜的多种规格可能分别来自不同的包。
+    val missingCount = missing.flatMap { it.dishes }.distinctBy { it.id }.size
     val missingPresetCount = missingPresets.sumOf { it.dishes.size }
     val ready get() = missingCount == 0 && missingPresetCount == 0 && differentCount == 0
 }
 
-private fun List<MenuDish>.byPack(hint: (MenuDish) -> MenuPackHint?) =
-    groupBy { hint(it)?.id }.values.map { MissingFoods(hint(it.first()), it) }
+private fun List<MissingFood>.byPack() =
+    groupBy { it.pack?.id }.values.map { MissingFoods(it.first().pack, it) }
 
 /** 预览只查启用快照。不要求推荐来源存在；同 ID 由其他包提供也能直接用。 */
 internal fun MealMenu.availability(library: PackLibrary): MenuAvailability {
-    val absent = mutableListOf<MenuDish>()
-    val presets = mutableListOf<MenuDish>()
+    val absent = mutableListOf<MissingFood>()
+    val presets = mutableListOf<MissingFood>()
     val art = linkedMapOf<String, MenuPackHint>()
-    var different = 0
-    for (dish in dishes) {
-        val preset = dish.adoption?.source
-        if (preset != null && preset != dish.foodId && !library.defines(preset)) presets.add(dish)
-        val id = dish.foodId ?: continue
+    val different = mutableSetOf<String>()
+    fun check(dish: MenuDish, id: String, reference: MenuReference?, variant: String? = null) {
         if (!library.defines(id)) {
-            absent.add(dish)
-            continue
+            absent.add(MissingFood(dish, id, reference?.source, variant))
+            return
         }
-        val expected = dish.reference?.appearance ?: continue
+        val expected = reference?.appearance ?: return
         // 预设更新需要本人确认，预览以发来的实际菜名核对题字。
         val actual = library.currentReference(id, dish.name).appearance
         val changed = expected.filter { (key, hint) ->
@@ -180,9 +191,20 @@ internal fun MealMenu.availability(library: PackLibrary): MenuAvailability {
             from == null || from.id != hint.id || from.version != hint.version ||
                 hint.entry != null && hint.entry != from.entry
         }
-        if (changed.isNotEmpty() || actual.keys != expected.keys) different++
+        if (changed.isNotEmpty() || actual.keys != expected.keys) different.add(dish.id)
         for (hint in changed.values) art.putIfAbsent(hint.id, hint)
     }
-    return MenuAvailability(absent.byPack { it.reference?.source }, different, art.values.toList(),
-        presets.byPack { it.reference?.preset?.source })
+    for (dish in dishes) {
+        val preset = dish.adoption?.source
+        if (preset != null && preset != dish.foodId && !library.defines(preset)) {
+            presets.add(MissingFood(dish, preset, dish.reference?.preset?.source))
+        }
+        dish.foodId?.let { check(dish, it, dish.reference) }
+        if (dish.variants.none { it.appearance?.foodId != null }) continue
+        for (option in optionsFor(dish)) {
+            val face = option.variant?.appearance ?: continue
+            face.foodId?.let { check(dish, it, face.reference, option.label) }
+        }
+    }
+    return MenuAvailability(absent.byPack(), different.size, art.values.toList(), presets.byPack())
 }

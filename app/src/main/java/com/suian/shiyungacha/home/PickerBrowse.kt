@@ -46,6 +46,24 @@ private val MenuDish.pickerFace get() = when {
 
 internal fun PackLibrary.pickerCaption(
     dish: MenuDish, sameName: Boolean, columns: PickerColumns, tab: PickerTab, filters: Map<String, String>,
+    preview: VariantPreview? = columns.preview(dish, filters),
+): String {
+    val price = (preview?.row?.priceFen ?: dish.priceFen)?.let(::formatFen)
+    if (preview == null) {
+        val detail = pickerDetail(dish, sameName, columns, tab, filters)
+        return if (price == null) detail else "$price · $detail"
+    }
+    val face = preview.face
+    val source = if (sameName || face.foodId?.let { !defines(it) } == true)
+        pickerSource(face, sameName) ?: face.pickerFace else null
+    val label = preview.label.ifEmpty { "规格 ${dish.variants.indexOf(preview.row) + 1}" }
+    val title = if (preview.row.id == dish.defaultVariantId) "默认 $label" else label
+    val count = if (preview.count > 1) "共 ${preview.count} 种规格" else null
+    return listOfNotNull(price ?: "未标价", title, count, source).joinToString(" · ")
+}
+
+private fun PackLibrary.pickerDetail(
+    dish: MenuDish, sameName: Boolean, columns: PickerColumns, tab: PickerTab, filters: Map<String, String>,
 ): String {
     val source = pickerSource(dish, sameName) ?: dish.pickerFace
     if (sameName || dish.foodId?.let { !defines(it) } == true) return source
@@ -101,7 +119,8 @@ internal fun PickerBrowse(
     var inspecting by rememberSaveable { mutableStateOf<String?>(null) }
     inspecting?.let { id ->
         stock.find { it.id == id }?.let { dish ->
-            FoodOrigin(dish, library, columns) { inspecting = null }
+            val preview = columns.preview(dish, filters, query)
+            FoodOrigin(preview?.face ?: dish, preview?.row, library, columns) { inspecting = null }
         }
     }
     Column(Modifier.fillMaxSize()) {
@@ -183,12 +202,14 @@ internal fun PickerBrowse(
                         verticalArrangement = Arrangement.spacedBy(if (grid) 9.dp else 0.dp)) {
                         items(shelf.shown, key = { it.id }) { dish ->
                             val sameName = occurrences.getValue(dish.name) > 1
-                            val caption = library.pickerCaption(dish, sameName, columns, tab, filters)
-                            val inspect = if (dish.foodId == null) null else ({
+                            val preview = remember(columns, dish, filters, query) { columns.preview(dish, filters, query) }
+                            val face = preview?.face ?: dish
+                            val caption = library.pickerCaption(dish, sameName, columns, tab, filters, preview)
+                            val inspect = if (face.foodId == null) null else ({
                                 if (typing) finishInput()
                                 inspecting = dish.id
                             })
-                            PickerItem(dish, caption, dish.id in picked, grid, inspect) {
+                            PickerItem(face, caption, dish.id in picked, grid, inspect) {
                                 if (typing) finishInput()
                                 toggle(dish)
                             }
@@ -258,6 +279,9 @@ private fun PickerItem(
                 Text(dish.name, color = Pantry.ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
                     textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (inspect != null) SourceLink(caption, inspect)
+                else if (dish.variants.isNotEmpty() || dish.priceFen != null)
+                    Text(caption, color = Pantry.hint, fontSize = 13.sp, lineHeight = 18.sp,
+                        textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
             Box(Modifier.align(Alignment.TopEnd)) { PickerCheck(checked) }
         }
@@ -300,7 +324,7 @@ private fun PackageDescription(food: PackFood) {
 
 @Composable
 private fun FoodOrigin(
-    dish: MenuDish, library: PackLibrary, columns: PickerColumns, close: () -> Unit,
+    dish: MenuDish, variant: DishVariant?, library: PackLibrary, columns: PickerColumns, close: () -> Unit,
 ) {
     val id = dish.foodId ?: return
     val origins = remember(library, id) { library.origins(id) }
@@ -313,7 +337,7 @@ private fun FoodOrigin(
         Text(dish.name, style = ink(21, Pantry.ink))
         if (candidate && food != null) PackageDescription(food)
         for (tab in columns.all.values) {
-            val tags = tab.values(dish).filterNot { it == UNTAGGED }.mapNotNull { tab.choices[it] }
+            val tags = tab.values(dish, variant).filterNot { it == UNTAGGED }.mapNotNull { tab.choices[it] }
             if (tags.isNotEmpty()) Text(tab.label + " · " + tags.joinToString("、"),
                 Modifier.padding(top = 4.dp), color = Pantry.jade, fontSize = 15.sp, lineHeight = 22.sp)
         }

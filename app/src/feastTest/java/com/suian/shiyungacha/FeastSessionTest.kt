@@ -7,6 +7,17 @@ import kotlin.random.Random
 class FeastSessionTest {
     private fun screening(seed: Int) = FeastSession(FamilyMeals.screening, Random(seed))
 
+    @Test fun identicalArtworkStillAnnouncesEachSeatsOwnVariantAndPrice() {
+        val state = FeastSession(FamilyMeals.empty)
+        val cold = OrderSeat("drink", "饮品", "soy", "豆浆", variantId = "a",
+            variantLabel = "冰、无糖", priceFen = 325)
+        val hot = cold.copy(variantId = "b", variantLabel = "热、无糖", priceFen = 0)
+        state.present(listOf(cold, hot)) { false }
+        assertEquals(state.wall.first(), state.wall.last())
+        assertEquals("已定，第1份，饮品，豆浆，冰、无糖，¥3.25", state.receiptDescription(0))
+        assertEquals("已定，第2份，饮品，豆浆，热、无糖，免费", state.receiptDescription(1))
+    }
+
     @Test fun theOriginalRecordingCanBeComparedWithoutReplacingItsDraws() {
         val f=java.io.File.createTempFile("service","shot")
         try {

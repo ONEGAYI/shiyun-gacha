@@ -38,7 +38,7 @@ private fun EditBasket.adopt(
     val old = dish.adoption ?: DishAdoption()
     val selected = keys.filterTo(linkedSetOf()) { key ->
         val after = values[key].orEmpty()
-        menu.presetBlock(key, after) == null &&
+        menu.presetBlock(key, after, dish) == null &&
             (automatic || key != "name" || !menu.hasDishName(after.single(), editingId))
     }
     if (selected.isEmpty() || automatic && selected.all { values[it].isNullOrEmpty() } && old.source == null)
@@ -79,7 +79,7 @@ internal fun EditBasket.presetOptions(library: PackLibrary): List<DishPresetOpti
         fun show(tags: Set<String>) = tags.joinToString("、") { if (group) it else facet.tags[it] ?: it }
             .ifEmpty { if (group) UNGROUPED else UNTAGGED }
         options.add(DishPresetOption(facet.id, facet.name, show(before), show(after),
-            menu.presetBlock(facet.id, after)))
+            menu.presetBlock(facet.id, after, dish)))
     }
     return options
 }

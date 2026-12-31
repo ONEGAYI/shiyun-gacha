@@ -33,19 +33,25 @@ internal class PickerTab(private val facet: DishFacet, val label: String) : Pick
     override val sortKeys get() = choices.keys
     private val localIds = local?.legacy?.entries?.associate { it.value to it.key }.orEmpty()
 
-    override fun values(dish: MenuDish): Set<String> {
-        if (local == PickerAxis.GROUP) {
-            return dish.groups.filterTo(linkedSetOf()) { it in facet.tags }.ifEmpty { setOf(UNGROUPED) }
-        }
+    // 只有生成整栏选项时才汇总，查询中的条件始终传入同一行。
+    override fun values(dish: MenuDish): Set<String> = if (dish.variants.isEmpty()) values(dish, null)
+        else dish.variants.flatMapTo(linkedSetOf()) { values(dish, it) }
+
+    fun values(dish: MenuDish, variant: DishVariant?): Set<String> {
         val tags = linkedSetOf<String>()
-        local?.values(dish)?.mapNotNullTo(tags) { localIds[it]?.takeIf(facet.tags::containsKey) }
-        dish.tagIds.filterTo(tags) { it in facet.tags }
-        return tags.ifEmpty { setOf(UNTAGGED) }
+        if (local == PickerAxis.GROUP) {
+            dish.groups.filterTo(tags) { it != UNGROUPED && it in facet.tags }
+        } else {
+            local?.values(dish)?.mapNotNullTo(tags) { localIds[it]?.takeIf(facet.tags::containsKey) }
+            dish.tagIds.filterTo(tags) { it in facet.tags }
+        }
+        variant?.tagIds?.filterTo(tags) { it in facet.tags }
+        return tags.ifEmpty { setOf(local?.emptyTag ?: UNTAGGED) }
     }
 
-    fun addSearchTerms(dish: MenuDish, terms: MutableSet<String>) {
+    fun addSearchTerms(dish: MenuDish, terms: MutableSet<String>, variant: DishVariant? = null) {
         // 同名消歧附带的来源和编号不是用户的标签，不放进搜索文本。
-        values(dish).mapNotNullTo(terms) { facet.tags[it] }
+        values(dish, variant).mapNotNullTo(terms) { facet.tags[it] }
         if (local != null && local != PickerAxis.GROUP) {
             // 旧菜单可能有不在内置字典里的原文；已知 ID 则只搜当前名称。
             local.values(dish).filterTo(terms) { it != UNTAGGED && it !in localIds }
@@ -100,12 +106,12 @@ internal class PickerColumns(
 
     fun isCandidate(dish: MenuDish) = dish.id in fresh
 
-    // 只在开始搜索时整理一次。字段间留空格，避免一个词跨过菜名和分类的边界。
-    private val searchText by lazy {
-        items.map { dish ->
+    private inner class Row(val dish: MenuDish, val variant: DishVariant?) {
+        // 只在开始搜索时整理一次。字段间留空格，避免一个词跨过菜名和分类的边界。
+        val searchText by lazy {
             buildSet {
                 add(dish.name)
-                for (tab in all.values) tab.addSearchTerms(dish, this)
+                for (tab in all.values) tab.addSearchTerms(dish, this, variant)
                 if (isCandidate(dish)) {
                     // 菜单可停用分栏，但未选的库候选仍能按资源包原文查到。
                     dish.foodId?.let { add(it) }
@@ -122,13 +128,51 @@ internal class PickerColumns(
         }
     }
 
-    private fun search(query: String): List<MenuDish> {
-        if (query.isBlank()) return items
-        val words = query.trim().lowercase().split(wordSeparator)
-        return items.filterIndexed { index, _ -> words.all { it in searchText[index] } }
+    private val rows = items.associate { dish ->
+        dish.id to dish.variants.map { Row(dish, it) }.ifEmpty { listOf(Row(dish, null)) }
     }
 
-    // 筛选是否有效只看完整货架，搜索暂时没有命中也要保留它。
-    fun shelf(id: String, filters: Map<String, String>, query: String = "") =
-        PickerShelf(search(query), active(id), valid(filters).mapKeys { visible.getValue(it.key) })
+    private fun match(filters: Map<String, String>, query: String): (Row) -> Boolean {
+        val words = if (query.isBlank()) emptyList() else query.trim().lowercase().split(wordSeparator)
+        val checks = filters.mapNotNull { (id, tag) -> visible[id]?.let { it to tag } }
+        return { row ->
+            words.all { it in row.searchText } &&
+                checks.all { (tab, tag) -> tag in tab.values(row.dish, row.variant) }
+        }
+    }
+
+    fun shelf(id: String, filters: Map<String, String>, query: String = ""): PickerShelf {
+        val tab = active(id)
+        val selected = valid(filters)
+        val matches = match(selected - tab.id, query)
+        // 先按关键词和其余分栏逐行筛，再按单品汇总当前栏的可选值。保留原单品用于勾选。
+        val tags = mutableMapOf<String, Set<String>>()
+        val candidates = items.filter { dish ->
+            val choices = linkedSetOf<String>()
+            for (row in rows.getValue(dish.id)) {
+                if (matches(row)) choices.addAll(tab.values(dish, row.variant))
+            }
+            if (choices.isNotEmpty()) tags[dish.id] = choices
+            choices.isNotEmpty()
+        }
+        val axis = object : PickerField by tab {
+            override fun values(dish: MenuDish) = tags.getValue(dish.id)
+        }
+        return PickerShelf(candidates, axis, selected[tab.id]?.let { mapOf(axis to it) }.orEmpty())
+    }
+
+    /** 默认规格只用于多行命中时的预览，不能挡住其他可搜到的规格。 */
+    fun preview(dish: MenuDish, filters: Map<String, String>, query: String = ""): VariantPreview? {
+        if (dish.variants.isEmpty()) return null
+        val options = rows.getValue(dish.id).filter(match(filters, query)).mapNotNull { it.variant }
+        val row = options.find { it.id == dish.defaultVariantId } ?: options.firstOrNull() ?: return null
+        val names = all.values.flatMap { tab -> row.tagIds.mapNotNull { tab.choices[it] } }
+        return VariantPreview(dish, row, names.joinToString(" · "), options.size)
+    }
+}
+
+internal class VariantPreview(dish: MenuDish, val row: DishVariant, val label: String, val count: Int) {
+    val face = row.appearance?.let {
+        dish.copy(foodId = it.foodId, photo = it.photo, model = null, reference = it.reference)
+    } ?: dish
 }

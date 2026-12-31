@@ -64,6 +64,25 @@ class TagCatalogTest {
         assertFalse(UNGROUPED in renamed.tagLibrary.first { it.id == "menu.category" }.tags)
     }
 
+    @Test fun oneMenuChoiceControlsFilterAndDrawIndependentlyOfOtherMenusWithoutErasingTags() {
+        var current = book
+        for (choice in listOf(TagUse.FIND, TagUse.OFF, TagUse.DRAW)) {
+            val updated = TagCatalog(current).configure("shop", "morning", choice.enabled, choice.draw)!!
+            current = MenuCodec.decode(MenuCodec.encode(updated))
+            val menu = current.menus.first()
+            fun MealMenu.usage() = tagFacets().single { it.id == "shop" }.tagUse
+            assertEquals(choice, menu.usage())
+            assertEquals(choice, current.drafts.getValue("morning").menu.usage())
+            assertEquals(TagUse.OFF, current.menus.last().usage())
+            assertEquals(setOf("a"), menu.dishes.single().tagIds)
+            val columns = PickerColumns(menu.dishes, menu.categories, PackLibrary().labels, facets = menu.tagFacets())
+            assertEquals(choice != TagUse.OFF, "shop" in columns.visible)
+            val conditions = ConditionChoices(menu)
+            assertEquals(choice == TagUse.DRAW, conditions.canUse(TagRule(all = setOf("a")), null))
+            assertEquals(1, conditions.eligible(TagRule(), null).size)
+        }
+    }
+
     @Test fun cannotDisableAnActiveFieldUntilTheNamedMealAndAdvancedConditionsAreAdjusted() {
         val dinner = early.copy(presets = listOf(Combination("午后", mapOf("份" to 1),
             parts = mapOf("份" to TagRule(any = setOf("a"))))))
