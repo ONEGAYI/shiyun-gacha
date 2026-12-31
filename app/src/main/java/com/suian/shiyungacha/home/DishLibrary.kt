@@ -41,6 +41,7 @@ internal fun FamilyLobby.includeTags(menu: MealMenu): FamilyLobby {
     if (menu.facets.isEmpty() && tagLibrary.isEmpty() && seenDefinitions.isEmpty()) return this
     val byId = tagLibrary.associateByTo(linkedMapOf()) { it.id }
     val supplied = menu.facets.mapTo(hashSetOf()) { it.id }
+    val seen = seenDefinitions.toMutableSet()
     for (group in menu.tagFacets()) {
         val current = byId[group.id]
         // 分享文件会省略未使用的组，不能因此把本机已删除的预设补回来。
@@ -48,16 +49,23 @@ internal fun FamilyLobby.includeTags(menu: MealMenu): FamilyLobby {
             if (group.id == categoryId && menu.categories.none { it.id != UNGROUPED }) continue
             if (group.id != categoryId && (current != null || group.id in seenDefinitions)) continue
         }
+        // 先收到菜单、后来才装包，也要记住已见过的定义，避免复活其间删掉的组或标签。
+        if (PackSchema.facet.matches(group.id)) seen.add(group.id)
+        group.tags.keys.filterTo(seen, PackSchema.tag::matches)
         val additions = group.tags.filterKeys { it != UNGROUPED && it !in current?.tags.orEmpty() }
         if (current == null) byId[group.id] = group.copy(tags = additions, enabled = true, draw = group.id == categoryId)
         else if (additions.isNotEmpty()) byId[group.id] = current.copy(tags = current.tags + additions)
     }
     val next = byId.values.toList()
-    return if (next == tagLibrary) this else distribute(next)
+    if (next == tagLibrary && seen == seenDefinitions) return this
+    return copy(seenDefinitions = seen).distribute(next)
 }
 
 /** 首次发现的资源包标签作为本机初值。停包不移除；重开、切包不复活用户删除的标签。 */
-internal fun FamilyLobby.registerDefinitions(library: PackLibrary): FamilyLobby {
+internal fun FamilyLobby.registerDefinitions(library: PackLibrary): FamilyLobby =
+    migrateCategories().registerPackLabels(library)
+
+private fun FamilyLobby.registerPackLabels(library: PackLibrary): FamilyLobby {
     val seen = seenDefinitions.toMutableSet()
     val byId = tagLibrary.associateByTo(linkedMapOf()) { it.id }
     val provided = library.labels.facets.map { group ->

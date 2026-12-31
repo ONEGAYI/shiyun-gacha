@@ -104,17 +104,58 @@ internal class Recipe(
     private fun rank(ids: List<String>, recent: Set<String>, random: Random) =
         FeastDraw.rank(ids, recent, if (rules.recent) rules.reduction else 0, random)
 
-    private fun choices(recent: Set<String>, random: Random): List<List<String>> {
-        if (complete.size == 1) return complete.single().pools.map { rank(it, recent, random) }
-        // 先找能配齐且需要最少重复的范围，再按单品权重选店。不能给挂了多家店的菜多发签。
-        val best = if (rules.repeat == RepeatRule.FREE) complete else {
-            val most = complete.maxOf { it.distinct }
-            complete.filter { it.distinct == most }
+    /** 每道菜只排一次名。各店先比能配出几种菜，再比入选的单品名次，不抽店铺。 */
+    private fun sharedDishes(recent: Set<String>, random: Random): Set<String> {
+        // 反向匹配：按名次让菜找格。增广路可给前面的菜挪位，但不会把它挤出这一桌。
+        val seats = mutableMapOf<String, MutableList<String>>()
+        for ((index, key) in groups.withIndex()) {
+            val slot = index.toString()
+            for (id in candidates.getValue(key)) seats.getOrPut(id) { mutableListOf() }.add(slot)
         }
-        val available = best.mapNotNullTo(hashSetOf()) { it.tag }
+        val ranked = rank(seats.keys.toList(), recent, random)
+        val byTag = complete.associate { it.tag to mutableListOf<Int>() }
+        for ((index, id) in ranked.withIndex()) {
+            for (tag in sharedIds.getValue(id)) byTag[tag]?.add(index)
+        }
+
+        val best = byTag.values.asSequence().distinct().map { ranks ->
+            // 能去的格完全相同的菜，只有前「格数」名可能入选，避免大菜单逐道尝试挪位。
+            val counts = mutableMapOf<List<String>, Int>()
+            val contenders = ranks.filter { i ->
+                val options = seats.getValue(ranked[i])
+                val count = counts.getOrDefault(options, 0) + 1
+                counts[options] = count
+                count <= options.size
+            }
+            val slots = contenders.map { seats.getValue(ranked[it]) }
+            val assigned = FeastDraw.match(slots, slots.indices.toList())
+            contenders.filterIndexed { i, _ -> assigned[i] != null }
+        }.minWith(compareByDescending<List<Int>> { it.size }.thenComparator { a, b ->
+            a.indices.firstOrNull { a[it] != b[it] }?.let { a[it].compareTo(b[it]) } ?: 0
+        })
+        return best.mapTo(hashSetOf()) { ranked[it] }
+    }
+
+    private fun choices(recent: Set<String>, random: Random): List<List<String>> {
+        if (shared == null) return complete.single().pools.map { rank(it, recent, random) }
+        if (groups.size == 1) {
+            val tagged = candidates.getValue(groups.single()).filter { sharedIds.getValue(it).isNotEmpty() }
+            return listOf(rank(tagged, recent, random))
+        }
+        if (rules.repeat != RepeatRule.FREE) {
+            val selected = sharedDishes(recent, random)
+            // 只在已入选的菜里分格。若某空格还能选到别的菜，最大匹配本就会多配一种。
+            return groups.map { key -> rank(candidates.getValue(key).filter { it in selected }, recent, random) }
+        }
+        // 自由重复每格独立排名。只收窄可行店铺的交集，不在一道菜的多家店之间抽签。
+        val available = complete.mapNotNullTo(hashSetOf()) { it.tag }
         val ranked = groups.map { rank(candidates.getValue(it), recent, random) }
-        val first = ranked.random(random).first { id -> sharedIds.getValue(id).any { it in available } }
-        val tag = sharedIds.getValue(first).filter { it in available }.random(random)
+        for (slot in groups.indices.shuffled(random)) {
+            if (available.size == 1) break
+            val first = ranked[slot].first { id -> sharedIds.getValue(id).any { it in available } }
+            available.retainAll(sharedIds.getValue(first))
+        }
+        val tag = available.first()
         return ranked.map { ids -> ids.filter { tag in sharedIds.getValue(it) } }
     }
 

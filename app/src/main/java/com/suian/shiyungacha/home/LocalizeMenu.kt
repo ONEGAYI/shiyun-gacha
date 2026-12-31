@@ -2,7 +2,14 @@ package com.suian.shiyungacha
 
 import java.util.UUID
 
-/** 菜单文件里的 ID 只描述发送端。复用相同定义，不让重号或同名接管本机标签。 */
+/** 预览只列文件带来的内容，校验用绑定本机规则后的菜单。确认时按最新标签库重新计算。 */
+internal class MenuImport(lobby: FamilyLobby, file: MealMenu) {
+    val preview = lobby.localize(file)
+    val book = lobby.includeTags(preview)
+    val menu = book.bindLibrary(preview)
+}
+
+/** 包的组和标签由路径标识，沿用本机改名；自建定义重号时分开保留。 */
 internal fun FamilyLobby.localize(incoming: MealMenu): MealMenu {
     val source = incoming.uniqueDishNames()
     if (tagLibrary.isEmpty()) return source
@@ -26,8 +33,8 @@ internal fun FamilyLobby.localize(incoming: MealMenu): MealMenu {
         source.facets.filterNot { it.id == category.id }
     val imported = definitions.map { group ->
         val local = existing[group.id]
-        val fixed = PickerAxis.entries.any { it.id == group.id }
-        val conflict = local != null && !fixed && (local.name != group.name || local.single != group.single)
+        val pack = PackSchema.facet.matches(group.id)
+        val conflict = local != null && !pack && group.id != category.id && local.name != group.name
         val facetId = if (conflict) UUID.randomUUID().toString() else group.id
         groups[group.id] = facetId
         val target = existing[facetId]
@@ -36,8 +43,8 @@ internal fun FamilyLobby.localize(incoming: MealMenu): MealMenu {
             for ((id, name) in group.tags) {
                 if (id == UNGROUPED) continue
                 val known = target?.tags?.get(id)
-                val builtIn = PickerAxis.entries.any { id in it.legacy }
-                val key = if (owner[id] != null && (owner[id] != facetId || (!builtIn && known != name)))
+                val stable = pack && PackSchema.tag.matches(id)
+                val key = if (owner[id] != null && (owner[id] != facetId || (!stable && known != name)))
                     UUID.randomUUID().toString() else id
                 tags[id] = key
                 put(key, if (key == id && known != null) known else distinct(name, names))
@@ -59,11 +66,7 @@ internal fun FamilyLobby.localize(incoming: MealMenu): MealMenu {
             parts = plan.parts.mapValues { rule(it.value) }, whole = rule(plan.whole),
             sameFacet = plan.sameFacet?.let(::group))
     }, dishes = source.dishes.map { dish ->
-        dish.copy(groups = values(dish.groups), tagIds = values(dish.tagIds), adoption = dish.adoption?.let { a ->
-            a.copy(personal = a.personal.mapTo(linkedSetOf(), ::group),
-                baseline = a.baseline.mapKeys { group(it.key) }.mapValues { (k, vs) ->
-                    if (k == "name" || k == PickerAxis.GROUP.id) vs else values(vs)
-                })
-        })
+        // 只有实际标注和搭配使用本机 ID。预设采纳记录要和原包比较，不能跟着重编号。
+        dish.copy(groups = values(dish.groups), tagIds = values(dish.tagIds))
     })
 }

@@ -7,6 +7,24 @@ internal val MealMenu.hasSharedFields: Boolean
     get() = facets.isNotEmpty() || presets.any { it.usesTagRules } ||
         dishes.any { it.adoption != null || it.tagIds.isNotEmpty() }
 
+/** 文件自带的规则和接收方的规则都要满足。旧中文分栏、类别和额外标签一并按 ID 计数。 */
+internal fun MealMenu.singleChoiceConflict(): Pair<MenuDish, DishFacet>? {
+    val singles = buildMap {
+        for (group in tagFacets()) if (group.single) {
+            for (id in group.tags.keys) put(id, group)
+        }
+    }
+    if (singles.isEmpty()) return null
+    for (dish in dishes) {
+        val selected = mutableSetOf<String>()
+        for (id in tagsOf(dish)) {
+            val group = singles[id] ?: continue
+            if (!selected.add(group.id)) return dish to group
+        }
+    }
+    return null
+}
+
 /**
  * 菜单打开时可见整个标签库，分享时只带本菜单类别、菜品实际标注和常用搭配引用。
  * 预设的历史字段基准随单品保存，不借它把已删除或不再使用的本机标签重新注册到对方手机。

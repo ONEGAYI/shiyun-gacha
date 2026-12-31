@@ -12,6 +12,7 @@ internal fun MealMenu.presetCategory(name: String): String? {
 internal fun MealMenu.presetBlock(key: String, after: Set<String>): String? {
     if (key == "name") return if (after.size == 1) null else "缺少菜名"
     val facet = tagFacets().find { it.id == key } ?: return "标签组已移除"
+    if (!facet.enabled) return "这套菜单未启用该标签组"
     if (facet.single && after.size > 1) return "这是单选组，请在编辑菜品时选一个"
     if (key == PickerAxis.GROUP.id) {
         if (after.any { presetCategory(it) == null }) return "类别已移除"

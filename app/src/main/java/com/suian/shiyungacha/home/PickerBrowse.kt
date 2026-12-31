@@ -38,10 +38,16 @@ import kotlinx.coroutines.withContext
 
 private const val COLUMN_PREF = "pantry.columns.1"
 
+private val MenuDish.pickerFace get() = when {
+    photo != null -> "照片"
+    foodId == null -> "菜名签"
+    else -> "菜品"
+}
+
 internal fun PackLibrary.pickerCaption(
     dish: MenuDish, sameName: Boolean, columns: PickerColumns, tab: PickerTab, filters: Map<String, String>,
 ): String {
-    val source = pickerSource(dish, sameName) ?: if (dish.isHandwritten) "手写菜名" else "菜品库"
+    val source = pickerSource(dish, sameName) ?: dish.pickerFace
     if (sameName || dish.foodId?.let { !defines(it) } == true) return source
 
     fun label(column: PickerTab): String? {
@@ -364,7 +370,7 @@ internal fun PickerImage(dish: MenuDish, modifier: Modifier) {
         if (image != null) Image(image, null, modifier.clip(RoundedCornerShape(9.dp)),
             contentScale = if (model) ContentScale.Fit else ContentScale.Crop)
         else Box(modifier, contentAlignment = Alignment.Center) {
-            Text(if (dish.isHandwritten) "手写" else "菜品", Modifier.rotate(-4f)
+            Text(dish.pickerFace, Modifier.rotate(-4f)
                 .background(Color(0xffe8c995), RoundedCornerShape(6.dp))
                 .border(1.5.dp, Pantry.jade, RoundedCornerShape(6.dp)).padding(6.dp)
                 .clearAndSetSemantics {}, style = ink(14, Pantry.jade))

@@ -76,13 +76,10 @@ internal object MenuArchive {
             val owner = owners[id] ?: continue
             ensure(owner.id == axis.id, "内置标签与所属分栏不符")
         }
+        ensure(menu.singleChoiceConflict() == null, "单选标签组只能选一个标签")
         for (dish in menu.dishes) {
             ensure(dish.tagIds.none { owners[it]?.id == PickerAxis.GROUP.id }, "不能用额外标签代替分类")
-            val selected = mutableSetOf<String>()
-            for (id in menu.tagsOf(dish)) {
-                val group = owners[id] ?: throw MenuFileError("菜品用到了不存在的标签")
-                ensure(!group.single || selected.add(group.id), "单选标签组只能选一个标签")
-            }
+            ensure(owners.keys.containsAll(menu.tagsOf(dish)), "菜品用到了不存在的标签")
             val adoption = dish.adoption ?: continue
             ensure(adoption.source != null || adoption.baseline.isEmpty(), "预设来源缺失")
             adoption.source?.let { ensure(PackSchema.food.matches(it), "菜单中的预设来源无效") }

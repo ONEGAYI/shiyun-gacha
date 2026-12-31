@@ -32,6 +32,20 @@ class PackFacetsTest {
         return PackArchive.read(zip)
     }
 
+    @Test fun deletingAGroupOrTagImportedBeforeItsFirstPackIsHonoredOnInstall() {
+        val group = DishFacet("china:facet/cuisine", "菜系", mapOf("china:tag/cantonese" to "粤菜"))
+        val empty = FamilyLobby().registerDefinitions(PackLibrary())
+        val menu = empty.begin().menu.copy(facets = listOf(group), categories = emptyList(),
+            dishes = listOf(MenuDish("d", "肠粉", tagIds = group.tags.keys)))
+        val book = MealPath(empty).importCopy(menu)!!.lobby
+        val pack = PackLibrary(listOf(pack("ext", facet to cuisine, tag to cantonese)))
+        fun reopen(b: FamilyLobby) = MenuCodec.decode(MenuCodec.encode(b)).registerDefinitions(pack)
+        val removed = TagCatalog(book).remove(group.id)!!
+        assertFalse(reopen(removed).tagLibrary.any { it.id == group.id })
+        val noTag = TagCatalog(book).remove(group.id, group.tags.keys.single())!!
+        assertTrue(reopen(noTag).tagLibrary.single { it.id == group.id }.tags.isEmpty())
+    }
+
     @Test fun standaloneTagPackIsAcceptedWithoutRegisteringAnyFood() {
         val extension = pack("tags", "assets/china/tag/" to "", facet to cuisine, tag to cantonese, links to shrimp)
         assertTrue(extension.foods.isEmpty())
@@ -254,7 +268,9 @@ class PackFacetsTest {
         assertEquals("house · house:food/roll", library.pickerCaption(dish, true, columns, group, emptyMap()))
         assertEquals("缺少餐品", PackLibrary().pickerCaption(dish, false, columns, group, emptyMap()))
         assertEquals("house", library.pickerCaption(other, false, columns, group, emptyMap()))
-        assertEquals("手写菜名", library.pickerCaption(MenuDish("pen", "茶"), true, columns, group, emptyMap()))
+        val sign = MenuDish("pen", "茶")
+        assertEquals("照片", library.pickerCaption(sign.copy(photo = "tea.jpg"), true, columns, group, emptyMap()))
+        assertEquals("菜名签", library.pickerCaption(sign, true, columns, group, emptyMap()))
     }
 
     @Test fun pickerCaptionUsesActiveLabelAndOmitsMissingCategoryOrTag() {

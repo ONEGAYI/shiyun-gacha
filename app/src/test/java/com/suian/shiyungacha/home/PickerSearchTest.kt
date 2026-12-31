@@ -151,6 +151,6 @@ class PickerSearchTest {
         assertEquals(listOf(tea), tabs.shelf(group, filters, "奶茶").shown)
         assertTrue(tabs.shelf(group, filters, "饮品").shown.isEmpty())
         assertTrue(tabs.shelf(group, filters, "香甜").shown.isEmpty())
-        assertEquals("手写菜名", library.pickerCaption(tea, false, tabs, tabs.active(null), emptyMap()))
+        assertEquals("菜名签", library.pickerCaption(tea, false, tabs, tabs.active(null), emptyMap()))
     }
 }

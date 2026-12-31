@@ -40,7 +40,7 @@ New-Item -ItemType Directory -Force build | Out-Null
 
 例如让一道新菜默认带「蒸制」：用 `assets/shiyun/facet/method.json` 定义 `{"name":"做法"}`，用 `assets/shiyun/tag/steamed.json` 定义 `{"name":"蒸制","facet":"shiyun:facet/method"}`，在餐品定义里写 `"tags":["shiyun:tag/steamed"]`。如果文件已有提供方，只引用 ID 即可。
 
-这三栏和旧菜单里的可编辑标签按固定 ID 对应。表中的标签键都带前缀 `shiyun:tag/`。只有所属分栏与标签 ID 都匹配，才用作新候选的初始值；已选、暂时取消勾选或手写的菜保留个人字段，主动清空的也不会自动补回。其他作者可在同一栏加独立选项，按自己的 ID 关联。
+这三栏和旧菜单里的可编辑标签按固定 ID 对应。表中的标签键都带前缀 `shiyun:tag/`。只有所属分栏与标签 ID 都匹配，才用作新候选的初始值；已选、暂时取消勾选或自己添加的菜保留个人字段，主动清空的也不会自动补回。其他作者可在同一栏加独立选项，按自己的 ID 关联。
 
 | 分栏 ID | 标签键与原菜单值 |
 | --- | --- |

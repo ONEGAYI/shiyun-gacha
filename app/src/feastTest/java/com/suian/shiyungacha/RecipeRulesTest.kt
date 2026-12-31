@@ -90,6 +90,25 @@ class RecipeRulesTest {
         }
     }
 
+    @Test fun anExtraShopForTheSameDishDoesNotChangeTheDrawIfTheSameTablesArePossible() {
+        val rice = dish("饭", "main", "a")
+        val noodles = dish("面", "main", "a")
+        val tea = dish("茶", "drink", "a", "b")
+        val original = menu.copy(dishes = listOf(rice, noodles, tea))
+        // 南门也卖饭后，仍只有「饭＋茶」和「面＋茶」两桌。茶不能先替饭抽一次店。
+        val extra = menu.copy(dishes = listOf(rice.copy(tagIds = setOf("a", "b")), noodles, tea))
+        for (rule in RepeatRule.entries) for (recent in listOf(false, true)) {
+            val rules = TableRules(rule, recent = recent)
+            val before = Recipe(original, lunch, rules)
+            val after = Recipe(extra, lunch, rules)
+            repeat(32) { seed ->
+                fun draw(recipe: Recipe) = recipe.draw(recent = setOf("饭"), random = Random(seed))!!
+                    .seats.map { it.dishId }
+                assertEquals("$rule recent=$recent seed=$seed", draw(before), draw(after))
+            }
+        }
+    }
+
     @Test fun wholeOnlyAndAnyNumberOfFreeSeatsStillNeedARealSharedValue() {
         val recent = dish("饭", "main", "a", "b", "delivery")
         val fresh = dish("水", "drink", "c", "delivery")

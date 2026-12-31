@@ -58,8 +58,18 @@ internal data class MealPath(
         return back().copy(lobby = next).tune(adjusted)
     }
 
-    /** 新建页还没改过就没有草稿，不把它显示的默认名算作占用。 */
     fun previewImport(menu: MealMenu): MealMenu {
+        val incoming = MenuImport(lobby, menu)
+        incoming.menu.singleChoiceConflict()?.let { (dish, group) ->
+            throw MenuFileError("「${dish.name}」在「${group.name}」里有多个标签，本机设为单选。" +
+                "请到「管理标签」选中该组，在「组设置」改为多选后再导入（所有菜单共用），" +
+                "或请分享者每道菜只保留一个标签再发。")
+        }
+        return availableName(incoming.preview)
+    }
+
+    /** 新建页还没改过就没有草稿，不把它显示的默认名算作占用。 */
+    private fun availableName(menu: MealMenu): MealMenu {
         val taken = (lobby.menus.asSequence() + lobby.drafts.values.asSequence().map { it.menu })
             .filter { it.meal == menu.meal }.map { it.name }.toSet()
         if (menu.name !in taken) return menu
@@ -74,12 +84,11 @@ internal data class MealPath(
     /** 文件已经换了独立身份。预览过期或重复回调时，不能走 save 的覆盖分支。 */
     fun importCopy(menu: MealMenu): MealPath? {
         if (supplying || panel != null || menu.id in lobby.drafts ||
-            lobby.menus.any { it.id == menu.id } || previewImport(menu).name != menu.name) return null
-        val local = lobby.localize(menu)
-        val expanded = lobby.includeTags(local)
-        val incoming = expanded.bindLibrary(local)
-        if (incoming.presets.any { !incoming.supports(it) }) return null
-        return MealPath(expanded.save(incoming))
+            lobby.menus.any { it.id == menu.id } || availableName(menu).name != menu.name) return null
+        val incoming = MenuImport(lobby, menu)
+        val copy = incoming.menu
+        if (copy.singleChoiceConflict() != null || copy.presets.any { !copy.supports(it) }) return null
+        return MealPath(incoming.book.save(copy))
     }
 
     fun measure(wall: Combination? = null): MealPath {

@@ -11,6 +11,19 @@ class TagDefaultsTest {
     private fun restart(book: FamilyLobby) = MenuCodec.decode(MenuCodec.encode(book)).registerDefinitions(packs)
     private fun erase(book: FamilyLobby, id: String) = requireNotNull(TagCatalog(book).remove(id))
 
+    @Test fun firstRegistrationMakesCustomAndDraftOnlyCategoriesManageable() {
+        val group = PickerAxis.GROUP.id
+        val original = MealMenu("a", Meal.BREAKFAST, "家里", listOf(MenuCategory("own", "自选")))
+        val draft = original.copy(categories = original.categories + MenuCategory("new", "甜汤"))
+        val book = restart(FamilyLobby(menus = listOf(original)).edit(EditBasket(draft, Combination())))
+        val tags = book.tagLibrary.single { it.id == group }.tags
+        assertEquals("自选", tags["own"])
+        assertEquals("甜汤", tags["new"])
+        assertEquals("自选", book.active!!.categories.single().name)
+        val changed = TagCatalog(book).rename(group, "own", "常点")!!
+        assertEquals("常点", changed.begin().menu.categories.first().name)
+    }
+
     @Test fun noDeletedGroupReappearsOnReloadQuickPickOrAnotherMenu() {
         val category = PickerAxis.GROUP.id
         val reduced = restart(erase(stored, category))

@@ -36,10 +36,9 @@ private fun EditBasket.adopt(
     val dish = input.dish
     val source = dish.foodId ?: return this
     val old = dish.adoption ?: DishAdoption()
-    val enabled = menu.tagFacets().filter { it.enabled }.mapTo(mutableSetOf("name")) { it.id }
     val selected = keys.filterTo(linkedSetOf()) { key ->
         val after = values[key].orEmpty()
-        key in enabled && menu.presetBlock(key, after) == null &&
+        menu.presetBlock(key, after) == null &&
             (automatic || key != "name" || !menu.hasDishName(after.single(), editingId))
     }
     if (selected.isEmpty() || automatic && selected.all { values[it].isNullOrEmpty() } && old.source == null)

@@ -98,6 +98,38 @@ class FoodIdentityTest {
         assertEquals(a.foodId, restart().order(menu.id)!!.seats.single().foodId)
     }
 
+    @Test fun firstCatalogLoadKeepsMenuSpecificNamesAndAllCategoryReferences() {
+        val old = MenuCodec.decode(fixture("family.menu.3.json"))
+        val amount = PortionEdit.from(old.active!!.defaultCombination)
+        val withTuning = old.tune("home", amount).tune(FamilyLobby.editorKey("home"), amount)
+        val packs = PackLibrary()
+        val seeded = withTuning.registerDefinitions(packs).followPacks(packs)
+        val book = reload(seeded).registerDefinitions(packs)
+        assertEquals(seeded, book)
+        val menu = book.active!!
+        val tea = menu.categories.single { it.name == "茶点" }.id
+        val away = book.choose("away").active!!
+        assertNotEquals(tea, away.categories.single { it.name == "点心" }.id)
+        assertEquals("茶点", book.tagLibrary.single { it.id == PickerAxis.GROUP.id }.tags[tea])
+        assertEquals(setOf(tea), menu.dishes.last().groups)
+        assertEquals(mapOf("主食" to 1, tea to 2), menu.defaultCombination.counts)
+        val draft = book.begin()
+        assertEquals(menu.categories, draft.menu.categories)
+        assertEquals(menu.defaultCombination, draft.plan)
+        assertEquals(setOf("主食", tea), draft.inputDish().groups)
+        assertEquals(setOf(tea), draft.menu.dishes.first().groups)
+        assertTrue(book.tuning.values.all { it.counts == menu.defaultCombination.counts })
+
+        file.writeText(fixture("dining.json"))
+        val ledger = restart()
+        val previous = ledger.order(menu.id)
+        val table = DiningTable.resume(ledger, menu, book.rules, book.quality)!!
+        assertTrue(table.redraw())
+        assertEquals(menu.defaultCombination, ledger.order(menu.id)!!.plan)
+        assertTrue(table.restore())
+        assertEquals(previous, ledger.order(menu.id))
+    }
+
     @Test fun oldPhotosDraftsAndConfirmedOrdersRemainLocalToEachOfThreeMenusAcrossRestarts() {
         val lobby = reload(MenuCodec.decode(fixture("family.menu.3.json")))
         val menu = lobby.active!!

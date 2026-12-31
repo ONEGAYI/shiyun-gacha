@@ -48,6 +48,27 @@ class DishUpdateTest {
         return PackLibrary(listOf(PackArchive.read(archive)))
     }
 
+    @Test fun quickPickAndUpdatesSkipDisabledGroupsJustLikeTheEditor() {
+        val pack = library()
+        val menu = FamilyLobby().registerDefinitions(pack).begin().menu
+        val disabled = menu.copy(facets = menu.facets.map {
+            if (it.id in setOf(flavor, group, cuisine)) it.copy(enabled = false, draw = false) else it
+        })
+        val preview = disabled.stock(library = pack).single { it.foodId == dishId }
+        val basket = EditBasket(disabled, Combination()).pickDish(preview, pack)!!
+        val dish = basket.menu.dishes.single()
+        assertTrue(dish.flavors.isEmpty())
+        assertTrue(dish.groups.isEmpty())
+        assertTrue(dish.tagIds.isEmpty())
+        assertEquals(setOf("蒸制"), dish.methods)
+        val existing = dish.copy(flavors = setOf("咸鲜"))
+        val update = library(tags = listOf("shiyun:tag/light"))
+        val row = disabled.comparePreset(existing, update)!!
+        assertNotNull(row.fields.single { it.key == flavor }.blocked)
+        assertTrue(flavor !in row.defaults)
+        assertEquals(existing.flavors, disabled.applyPresetFields(existing, row.values, setOf(flavor)).second.flavors)
+    }
+
     @Test fun presetsUseResolvedTagIdsIncludingLinksRatherThanLocalLabelsOrAppearance() {
         val pack = library()
         assertEquals(mapOf(
