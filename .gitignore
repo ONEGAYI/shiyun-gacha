@@ -55,7 +55,7 @@ __pycache__/
 *.pftrace
 *.webm
 *.mp4
-/tools/breakfast/node_modules/
+node_modules/
 
 # tools/screening/package_room.py 生成的本地分发件及片库数据
 Shiyun-Screening.pyz

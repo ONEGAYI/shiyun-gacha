@@ -218,7 +218,7 @@ def mesh = tasks.register('prepareFeastPlates') {
             commandLine new File(System.getProperty('java.home'),'bin/java'),'-cp',
                 project.files(kotlin,runtime).asPath,new File(source,'WritePlates.java'),shapes
         }
-        // 复用这次导出的 Kotlin 原件；烘焙前查包脚、肉末和酱心，不读旧图录。
+        // 复用这次导出的 Kotlin 原件；烘焙前查包脚、肉末和酱心。
         project.exec {
             workingDir source
             environment 'SHIYUN_NATIVE_SHAPES', shapes.absolutePath

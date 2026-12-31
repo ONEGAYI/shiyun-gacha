@@ -19,7 +19,8 @@
         "baked": "烘烤",
         "mixed": "拌制",
         "fried": "油炸",
-        "braised": "烧制"
+        "braised": "烧制",
+        "brewed": "冲调"
       }
     },
     "ingredient": {
@@ -56,6 +57,14 @@
     {"model": "hulatang", "id": "hulatang", "name": "胡辣汤", "categories": ["粥汤"], "tags": ["spicy", "boiled", "wheat", "produce"]},
     {"model": "rice_roll", "id": "rice_roll", "name": "粢饭团", "categories": ["主食"], "tags": ["savory", "steamed", "grains"]},
     {"model": "sandwich", "id": "sandwich", "name": "鸡蛋三明治", "categories": ["主食"], "tags": ["light", "baked", "egg_milk", "wheat", "produce"]},
-    {"model": "corn_yam", "id": "corn_yam", "name": "玉米红薯", "categories": ["主食"], "tags": ["sweet", "light", "steamed", "grains", "produce"]}
+    {"model": "corn_yam", "id": "corn_yam", "name": "玉米红薯", "categories": ["主食"], "tags": ["sweet", "light", "steamed", "grains", "produce"]},
+    {"model": "coffee", "id": "coffee", "name": "咖啡", "categories": ["饮品"], "tags": ["rich", "brewed", "egg_milk"],
+     "aliases": ["拿铁", "奶咖"], "description": "浓缩咖啡兑上热牛奶，杯面留着一朵奶泡拉花。"},
+    {"model": "fried_meat_pie", "id": "fried_meat_pie", "name": "炸肉饼", "categories": ["主食", "点心"], "tags": ["savory", "rich", "fried", "wheat", "meat"],
+     "aliases": ["炸肉馅饼", "油炸肉饼"], "description": "面皮包上肉馅，压成圆饼，整张下油锅炸到饼皮鼓起金黄的小泡。"},
+    {"model": "kao_leng_mian", "id": "kao_leng_mian", "name": "烤冷面", "categories": ["主食"], "tags": ["rich", "spicy", "pan_fried", "wheat", "egg_milk", "meat", "produce"],
+     "aliases": ["东北烤冷面"], "description": "铁板上铺开冷面片，摊个鸡蛋，刷酱卷入烤肠和洋葱，趁热切段。"},
+    {"model": "cheung_fun", "id": "cheung_fun", "name": "肠粉", "categories": ["主食", "点心"], "tags": ["light", "savory", "steamed", "grains", "seafood"],
+     "aliases": ["鲜虾肠粉", "虾肠"], "description": "米浆蒸成薄皮，裹住鲜虾，出笼淋一勺豉油。"}
   ]
 }

@@ -19,7 +19,7 @@ from recipes import MENU, dish
 RIGID = {
     "青釉", "釉碗", "长碟", "杯弦纹", "描金口", "靛青线", "青弦纹", "蒸笼纸",
     "豆浆", "浮沫", "豆香泡沫", "酸奶", "蒸蛋", "米糜", "胡椒汤", "浅金汤",
-    "红油花", "香油花", "芝麻酱底",
+    "红油花", "香油花", "芝麻酱底", "咖啡", "豉油",
 }
 
 # TR01 的 u < 0 表示无贴图，此时 v 存面皮柔光权重；有贴图的青花与茶纹仍用原 UV。
@@ -270,17 +270,18 @@ def pack(v, f, png=b""):
 
 
 def main():
-    from feast_plates import SHEET, soy_milk, tea_egg
+    from feast_plates import soy_milk, tea_egg
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
     parser.add_argument("native", type=Path)
     parser.add_argument("actors", type=Path)
-    parser.add_argument("--only", nargs="+", choices=SHEET)
+    menu = {recipe.slug: recipe for recipe in MENU}
+    trays = ("tea_egg", "soy_milk", *menu)
+    parser.add_argument("--only", nargs="+", choices=trays)
     opt = parser.parse_args(sys.argv[sys.argv.index("--")+1:])
     opt.out.mkdir(parents=True, exist_ok=True)
-    menu = {recipe.slug: recipe for recipe in MENU}
-    for slug in opt.only or SHEET:
+    for slug in opt.only or trays:
         path = opt.out / (slug + ".tray")
         if path.exists():
             raise FileExistsError(path)

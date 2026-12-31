@@ -55,7 +55,7 @@ class TrayTest(unittest.TestCase):
     def test_liquids_decorations_and_three_buns(self):
         rigid = ("青釉 · 豆浆杯", "青釉 · 把手", "青弦纹 · 竹影", "靛青线", "描金口",
                  "豆浆", "浮沫", "豆香泡沫", "釉碗", "蒸蛋", "米糜", "胡椒汤", "浅金汤",
-                 "红油花", "香油花", "芝麻酱底", "蒸笼纸")
+                 "红油花", "香油花", "芝麻酱底", "蒸笼纸", "咖啡 · 奶泡", "豉油 · 汁底")
         moving = ("鲜肉包1", "鲜肉包2", "鲜肉包3", "肉末", "芝麻酱碱面", "油条左股")
         k = Kitchen()
         for i, name in enumerate(rigid + moving):
@@ -134,7 +134,7 @@ class Assets(unittest.TestCase):
             self.assertLess(v[:, 10].min(), .85)
             self.assertGreater(v[:, 10].max(), .97)
             self.assertGreaterEqual(v[:, 10].min(), .31)
-            self.assertEqual(set(v[:, 11]), {0} if slug == "soy_milk" else {0, 1})
+            self.assertEqual(set(v[:, 11]), {0} if slug in ("soy_milk", "coffee") else {0, 1})
             self.assertTrue((np.ptp(v[f, 11], axis=1) == 0).all())
             self.assertAlmostEqual(v[:, 1].min(), 0., places=6)
             self.assertTrue(.1 < v[:, 1].max() <= .650001)

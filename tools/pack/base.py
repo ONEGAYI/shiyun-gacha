@@ -80,8 +80,12 @@ def prepare(generated, root):
         key = row["model"]
         folder = scope / "food" / row["id"]
         require(set(row["tags"]) <= tags, f"{key} 引用了未定义的标签")
-        write_json(folder / "food.json", dict(name=row["name"], categories=row["categories"],
-                                              tags=["shiyun:tag/" + tag for tag in row["tags"]]))
+        food = {"name": row["name"], "categories": row["categories"],
+                "tags": ["shiyun:tag/" + tag for tag in row["tags"]]}
+        for field in ("aliases", "description"):
+            if field in row:
+                food[field] = row[field]
+        write_json(folder / "food.json", food)
         mesh = "dinner-bowl" if key == "braise" else "feast-trays"
         ink = "dinner-bowl" if key == "braise" else "feast-signs"
         data = (generated / mesh / "assets/feast/mesh" / (key + ".tray")).read_bytes()

@@ -31,6 +31,14 @@ class BoundsTest(unittest.TestCase):
                 write_bounds(path,{'buns':(30,87,610,425)}, {})
             self.assertFalse(path.exists())
 
+    def test_historical_wall_keeps_its_twenty_meshes_when_the_phone_pack_grows(self):
+        from check_feast import SHEET
+        from recipes import MENU
+        self.assertEqual(20, len(SHEET))
+        self.assertEqual(len(SHEET), len(set(SHEET)))
+        self.assertEqual({"tea_egg", "soy_milk"}, set(SHEET) - {r.slug for r in MENU})
+        self.assertTrue(set(SHEET).isdisjoint({"coffee", "fried_meat_pie", "kao_leng_mian", "cheung_fun"}))
+
     def test_pitch_sweep_has_real_intermediate_camera_samples(self):
         from check_feast import sweep
         self.assertEqual([(i,25+2*i) for i in range(1,6)],list(sweep()))
