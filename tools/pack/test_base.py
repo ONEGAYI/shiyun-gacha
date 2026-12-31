@@ -71,6 +71,33 @@ class BasePackTest(unittest.TestCase):
                 self.assertIn(alias, row["aliases"])
                 self.assertTrue(row["description"].strip())
 
+    def test_lunch_dishes_fit_plates_or_standalone_staples(self):
+        rows = json.loads((ART / "catalog.json").read_text(encoding="utf-8"))["foods"]
+        menu = {r["name"]: r for r in rows}
+        groups = {
+            "主菜": "青椒肉丝 农家小炒肉 鱼香肉丝 糖醋里脊 红烧排骨 宫保鸡丁 可乐鸡翅 土豆炖牛腩 酸菜鱼 油焖大虾",
+            "配菜": "番茄炒蛋 麻婆豆腐 肉末茄子 酸辣土豆丝",
+            "主食": "蛋炒饭 扬州炒饭 腊肠炒饭 干炒牛河 肉丝炒米粉 鸡蛋炒面 肉丝炒面 白米饭",
+            "汤羹": "紫菜蛋花汤",
+        }
+        for group, names in groups.items():
+            self.assertFalse(set(names.split()) - menu.keys(), group)
+            for name in names.split():
+                row = menu[name]
+                self.assertIn(group, row["categories"], name)
+                self.assertEqual(row["id"], row["model"])
+                self.assertTrue(row["description"].strip(), name)
+                self.assertTrue(row["aliases"], name)
+        for name in "蛋炒饭 扬州炒饭 腊肠炒饭 干炒牛河 肉丝炒米粉 鸡蛋炒面 肉丝炒面".split():
+            tags = menu[name]["tags"]
+            self.assertIn("stir_fried", tags, name)
+            self.assertIn("wheat" if name.endswith("炒面") else "grains", tags, name)
+        self.assertTrue({"egg_milk", "meat", "produce"} <= set(menu["腊肠炒饭"]["tags"]))
+        self.assertTrue({"seafood", "beans", "egg_milk"} <= set(menu["扬州炒饭"]["tags"]))
+        self.assertIn("stewed", menu["土豆炖牛腩"]["tags"])
+        self.assertIn("sweet_sour", menu["糖醋里脊"]["tags"])
+        self.assertIn("hot_sour", menu["酸辣土豆丝"]["tags"])
+
     def test_official_rows_have_no_missing_labels_or_duplicate_ids(self):
         source = json.loads((ART / "catalog.json").read_text(encoding="utf-8"))
         rows = source["foods"]
@@ -82,7 +109,11 @@ class BasePackTest(unittest.TestCase):
         self.assertEqual(len(rows), len({row["id"] for row in rows}))
         facets = source["facets"]
         self.assertEqual("冲调", facets["method"]["tags"].get("brewed"))
-        self.assertEqual(20, sum(len(f["tags"]) for f in facets.values()))
+        self.assertEqual("炒制", facets["method"]["tags"].get("stir_fried"))
+        self.assertEqual("炖煮", facets["method"]["tags"].get("stewed"))
+        self.assertEqual("酸甜", facets["flavor"]["tags"].get("sweet_sour"))
+        self.assertEqual("酸辣", facets["flavor"]["tags"].get("hot_sour"))
+        self.assertEqual(24, sum(len(f["tags"]) for f in facets.values()))
         for row in rows:
             self.assertTrue(row["categories"])
             tags = set(row["tags"])
