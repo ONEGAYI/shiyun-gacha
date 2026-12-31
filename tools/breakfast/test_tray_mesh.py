@@ -55,8 +55,9 @@ class TrayTest(unittest.TestCase):
     def test_liquids_decorations_and_three_buns(self):
         rigid = ("青釉 · 豆浆杯", "青釉 · 把手", "青弦纹 · 竹影", "靛青线", "描金口",
                  "豆浆", "浮沫", "豆香泡沫", "釉碗", "蒸蛋", "米糜", "胡椒汤", "浅金汤",
-                 "红油花", "香油花", "芝麻酱底", "蒸笼纸", "咖啡 · 奶泡", "豉油 · 汁底")
-        moving = ("鲜肉包1", "鲜肉包2", "鲜肉包3", "肉末", "芝麻酱碱面", "油条左股")
+                 "红油花", "香油花", "芝麻酱底", "蒸笼纸", "咖啡 · 奶泡", "豉油 · 汁底",
+                 "汤底 · 酸菜鱼", "酱汁底 · 糖醋汁")
+        moving = ("鲜肉包1", "鲜肉包2", "鲜肉包3", "肉末", "芝麻酱碱面", "油条左股", "紫菜", "鱼片")
         k = Kitchen()
         for i, name in enumerate(rigid + moving):
             k.ell(name, (0, 0, i), (5, 5, .2), "ffffff" if name in rigid else "dd7700")

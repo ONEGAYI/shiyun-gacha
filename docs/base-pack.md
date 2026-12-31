@@ -1,4 +1,4 @@
-# 食运家常：25 道餐品随应用到家
+# 食运家常：48 道餐品随应用到家
 
 第一次打开家庭版，点「挑几道早餐」就能看见烧卖、虾饺、豆浆和茶叶蛋。它们来自随应用交付的 **食运家常**（`@shiyun/base`），午餐和晚餐也能选。菜单从空开始；升级时保留自己选过的菜、待选餐和食记。浏览或更新资源包不会把菜加进菜单。
 
@@ -75,9 +75,11 @@ python -B tools/pack/egg_patterns.py build/patterns
 
 ## 餐品清单
 
-食运家常 1.1.0 新增咖啡、炸肉饼、烤冷面和肠粉，见[实拍与成品对照](../tools/breakfast/README.md#新品实拍对照)。整包实测 11,858,501 B（11.31 MiB），平均每道 463.22 KiB，共 814,632 面。25 道均在 L3 通过近景和入格检查，最小 PSNR 为 43.55 dB。单杯豆浆和豆浆油条共用[青花杯配方](../tools/breakfast/soyware.py)，但各自带完整的食器，沿用原有两个餐品 ID。
+食运家常 1.2.0 新增 23 道家常菜、饭、粉、面和汤，见[逐盘实拍对照](../tools/breakfast/LUNCH.md)。升级前已勾选的餐品不用重选。整包实测 22,992,541 B（21.93 MiB），平均每道 467.78 KiB，共 1,603,204 面。
 
-逐盘核对：25 份定义、25 份模型、25 张 192 × 152 的 WebP 图片签面和 25 份透明 PNG 题字齐全。装包时，24 份 TR01 直接使用通过出厂检查的网格；茶叶蛋拆成 TR02，两张独立 PNG 的像素和手机优化后图集的对应区域一致。分类仅是建议，新勾选时只取当前菜单已有的类别。
+47 道在 L3 通过。农家小炒肉的 L3 成品有一处 8 × 8 区域色差超标，改用 L2 后局部误差降到 4.21。48 道的近景与入格均通过，最低 PSNR 为 42.40 dB。单杯豆浆和豆浆油条共用[青花杯配方](../tools/breakfast/soyware.py)，但各自带完整的食器，沿用原有两个餐品 ID。
+
+逐盘核对：48 份定义、48 份模型、48 张 192 × 152 的 WebP 图片签面和 48 份透明 PNG 题字齐全。装包时，47 份 TR01 直接使用通过出厂检查的网格；茶叶蛋拆成 TR02，两张独立 PNG 的像素和手机优化后图集的对应区域一致。分类仅是建议，新勾选时只取当前菜单已有的类别。
 
 | 原件键 | 餐品 ID | 菜名 | 推荐分类 | 模型 | 三角面 |
 | --- | --- | --- | --- | --- | ---: |
@@ -106,6 +108,29 @@ python -B tools/pack/egg_patterns.py build/patterns
 | `fried_meat_pie` | `shiyun:food/fried_meat_pie` | 炸肉饼 | 主食、点心 | TR01 | 28,274 |
 | `kao_leng_mian` | `shiyun:food/kao_leng_mian` | 烤冷面 | 主食 | TR01 | 31,662 |
 | `cheung_fun` | `shiyun:food/cheung_fun` | 肠粉 | 主食、点心 | TR01 | 23,022 |
+| `pepper_pork` | `shiyun:food/pepper_pork` | 青椒肉丝 | 主菜 | TR01 | 23,958 |
+| `farmhouse_pork` | `shiyun:food/farmhouse_pork` | 农家小炒肉 | 主菜 | TR01 | 26,084 |
+| `yuxiang_pork` | `shiyun:food/yuxiang_pork` | 鱼香肉丝 | 主菜 | TR01 | 29,640 |
+| `sweet_sour_pork` | `shiyun:food/sweet_sour_pork` | 糖醋里脊 | 主菜 | TR01 | 32,284 |
+| `braised_ribs` | `shiyun:food/braised_ribs` | 红烧排骨 | 主菜 | TR01 | 31,228 |
+| `kung_pao_chicken` | `shiyun:food/kung_pao_chicken` | 宫保鸡丁 | 主菜 | TR01 | 30,608 |
+| `cola_wings` | `shiyun:food/cola_wings` | 可乐鸡翅 | 主菜 | TR01 | 30,110 |
+| `potato_beef` | `shiyun:food/potato_beef` | 土豆炖牛腩 | 主菜 | TR01 | 27,664 |
+| `pickled_fish` | `shiyun:food/pickled_fish` | 酸菜鱼 | 主菜 | TR01 | 30,504 |
+| `braised_prawns` | `shiyun:food/braised_prawns` | 油焖大虾 | 主菜 | TR01 | 24,700 |
+| `tomato_eggs` | `shiyun:food/tomato_eggs` | 番茄炒蛋 | 配菜、蛋品 | TR01 | 30,342 |
+| `mapo_tofu` | `shiyun:food/mapo_tofu` | 麻婆豆腐 | 配菜、主菜 | TR01 | 30,036 |
+| `minced_pork_eggplant` | `shiyun:food/minced_pork_eggplant` | 肉末茄子 | 配菜、主菜 | TR01 | 26,866 |
+| `sour_spicy_potato` | `shiyun:food/sour_spicy_potato` | 酸辣土豆丝 | 配菜 | TR01 | 45,306 |
+| `egg_fried_rice` | `shiyun:food/egg_fried_rice` | 蛋炒饭 | 主食 | TR01 | 48,044 |
+| `yangzhou_fried_rice` | `shiyun:food/yangzhou_fried_rice` | 扬州炒饭 | 主食 | TR01 | 47,844 |
+| `sausage_fried_rice` | `shiyun:food/sausage_fried_rice` | 腊肠炒饭 | 主食 | TR01 | 47,620 |
+| `beef_chow_fun` | `shiyun:food/beef_chow_fun` | 干炒牛河 | 主食 | TR01 | 34,732 |
+| `pork_rice_noodles` | `shiyun:food/pork_rice_noodles` | 肉丝炒米粉 | 主食 | TR01 | 43,758 |
+| `egg_chow_mein` | `shiyun:food/egg_chow_mein` | 鸡蛋炒面 | 主食 | TR01 | 35,666 |
+| `pork_chow_mein` | `shiyun:food/pork_chow_mein` | 肉丝炒面 | 主食 | TR01 | 35,572 |
+| `steamed_rice` | `shiyun:food/steamed_rice` | 白米饭 | 主食 | TR01 | 45,848 |
+| `seaweed_egg_soup` | `shiyun:food/seaweed_egg_soup` | 紫菜蛋花汤 | 汤羹、粥汤 | TR01 | 30,158 |
 
 旧菜单和待选餐只按[冻结字典](../app/src/main/java/com/suian/shiyungacha/home/LegacyFoods.kt)恢复引用，不从当下的包猜身份。最早的按名称存档只有 20 道，不含红烧肉饭。同一菜单里，重新勾回的库菜与原待选格、近期食记按餐品 ID 对照，手写菜只认本地编号。其他菜单或导入的副本互不影响。
 

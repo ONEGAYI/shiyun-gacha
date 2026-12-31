@@ -140,6 +140,33 @@ class BasePackTest {
         for (seat in table.seats) assertNotNull(offline.tray(seat.foodId!!))
     }
 
+    @Category(BakedAssets::class)
+    @Test fun lunchCanBeAHomeMealOrJustOneWokFriedStapleAfterReopening() {
+        val source = System.getenv("SHIYUN_BASE_PACK")
+        assumeNotNull(source)
+        val library = PackStore(folder, bundled = { File(source!!).inputStream() }) { _, _ -> }.open()
+        val home = FamilyLobby(meal = Meal.LUNCH)
+        val menu = home.begin().menu
+        val columns = PickerColumns(menu.stock(library = library), menu.categories, library.labels, foods = library.foods)
+        fun find(text: String) = columns.shelf(PickerAxis.GROUP.id, emptyMap(), text).shown
+        val chosen = listOf("白米饭", "牛腩 炖煮", "土豆丝 酸辣", "蛋花汤 汤羹").map { find(it).single() }
+        val saved = MenuCodec.encode(home.save(menu.copy(dishes = chosen)))
+        val reopened = MenuCodec.decode(saved).active!!
+        val portions = listOf("主食", "主菜", "配菜", "汤羹").associateWith { 1 }
+        val order = Recipe(reopened, Combination(counts = portions), TableRules()).draw()!!
+        assertEquals(chosen.map { it.foodId }, order.seats.map { it.foodId })
+        val offline = PackStore(folder) { _, _ -> }.open()
+        for (seat in order.seats) assertNotNull(offline.tray(seat.foodId!!))
+        val quick = find("主食 炒制")
+        val names = setOf("蛋炒饭", "扬州炒饭", "腊肠炒饭", "干炒牛河", "肉丝炒米粉", "鸡蛋炒面", "肉丝炒面")
+        assertTrue(quick.map { it.name }.containsAll(names))
+        assertEquals(setOf("干炒牛河", "肉丝炒米粉"), find("炒粉 主食").map { it.name }.toSet())
+        assertEquals("干炒牛河", find("牛肉炒河粉").single().name)
+        assertEquals("番茄炒蛋", find("西红柿炒鸡蛋").single().name)
+        val single = Recipe(menu.copy(dishes = quick), Combination(), TableRules()).draw()!!
+        assertTrue(quick.any { it.foodId == single.seats.single().foodId })
+    }
+
     // 显式提供 Gradle/CLI 产物时做生产读包与逐盘拍摄，不把烘焙挂到常规单测。
     @Category(BakedAssets::class)
     @Test fun catalogAndRedGlazeFromTheAuthorCli() {
