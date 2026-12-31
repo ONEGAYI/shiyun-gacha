@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.*
 
 internal class HomeNotice(val label: String, val undo: (() -> Unit)? = null)
-internal enum class ExtraSheet { Settings, Archive }
+internal enum class ExtraSheet { Settings, Archive, Prices }
 
 /** 只暂存这次点击，不预抽、不改待选。返回或旧协程晚到时不能再打开一桌。 */
 internal class MealEntrance(private val packs: PackStore?) {
@@ -146,6 +146,9 @@ internal class HomeControl(
 
     fun tune(amount: PortionEdit) { set(path.tune(amount)) }
     fun supply() { set(path.supply()) }
+    fun supplyPrices() {
+        if (!busy && path.panel != null && set(path.supply())) show(ExtraSheet.Prices)
+    }
     fun keepPreset() { set(path.keepPreset(), true) }
     fun removePreset(name: String) { set(path.removePreset(name), true) }
 

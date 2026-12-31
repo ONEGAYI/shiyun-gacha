@@ -6,7 +6,10 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 
-/** 同名菜只在身份、分类和快照都相同时合并。更正覆盖显示，不涂掉原始食签。 */
+/** 同名菜只有身份、分类、规格、单价和外观都相同时才合并，按首次出现的格序列出。 */
+internal fun TableOrder.receiptLines() = seats.groupingBy { it }.eachCount()
+
+/** 更正覆盖显示，不涂掉原始食签。 */
 internal data class MealRecord(
     val order: TableOrder?,
     val pool: String,
@@ -14,11 +17,14 @@ internal data class MealRecord(
     val correction: List<JournalDish>? = null,
     val draft: List<JournalDish>? = null,
     val removed: Boolean = false,
+    val actualFen: Long? = null,
+    // 更正时保留原文，区分输入中、主动清空和还未开始编辑。
+    val draftActual: String? = null,
 ) {
-    constructor(order: TableOrder) : this(order, order.pool,
-        order.seats.groupingBy { it }.eachCount().map { (seat, quantity) ->
+    constructor(order: TableOrder, actualFen: Long? = null) : this(order, order.pool,
+        order.receiptLines().map { (seat, quantity) ->
             JournalDish(seat.category, seat.name, quantity)
-        })
+        }, actualFen = actualFen)
 
     val dishes get() = correction ?: original
 
@@ -70,6 +76,7 @@ internal class MealLedger(
     /** 动画和旧 Activity 的迟到回调不能覆盖已经换过或定下的新桌。 */
     fun replace(expected: TableOrder?, next: TableOrder): Boolean {
         if (order(next.menuId) != expected) return false
+        if ((next.plan.budgetFen ?: 0L) < 0L || next.seats.any { (it.priceFen ?: 0L) < 0L }) return false
         if (!commit(data.copy(pending = data.pending + (next.menuId to next)))) return false
         discarded.remove(next.menuId)
         return true
@@ -84,12 +91,12 @@ internal class MealLedger(
 
     fun undoDiscard(menuId: String) = discarded[menuId]?.let { replace(null, it) } ?: false
 
-    fun confirm(order: TableOrder): Long? {
-        if (data.pending[order.menuId] != order) return null
+    fun confirm(order: TableOrder, actualFen: Long? = order.estimatedFen): Long? {
+        if (data.pending[order.menuId] != order || (actualFen != null && actualFen < 0)) return null
         var stamp = now()
         while (stamp in data.meals) stamp++
         val next = data.copy(pending = data.pending - order.menuId,
-            meals = data.meals + (stamp to MealRecord(order)))
+            meals = data.meals + (stamp to MealRecord(order, actualFen)))
         return stamp.takeIf { commit(next) }
     }
 
@@ -104,7 +111,8 @@ internal class MealLedger(
         val local = zone()
         return data.meals.mapNotNull { (stamp, record) ->
             if (record.removed) null else JournalMeal(stamp,
-                LocalDateTime.ofInstant(Instant.ofEpochMilli(stamp), local), record.pool, record.dishes)
+                LocalDateTime.ofInstant(Instant.ofEpochMilli(stamp), local), record.pool, record.dishes,
+                record.order, record.actualFen)
         }.sortedBy { it.stamp }
     }
 
@@ -137,26 +145,28 @@ internal class MealLedger(
     private fun update(stamp: Long, record: MealRecord) =
         commit(data.copy(meals = data.meals + (stamp to record)))
 
-    fun saveDraft(stamp: Long, dishes: List<JournalDish>): Boolean {
+    fun saveDraft(stamp: Long, dishes: List<JournalDish>, actualInput: String? = null): Boolean {
         val original = record(stamp) ?: return false
         if (dishes.size != original.original.size) return false
-        return update(stamp, original.copy(draft = dishes.toList()))
+        val next = original.copy(draft = dishes.toList(), draftActual = actualInput ?: original.draftActual)
+        return next == original || update(stamp, next)
     }
 
     fun cancelDraft(stamp: Long): Boolean {
         val original = record(stamp) ?: return false
-        return original.draft == null || update(stamp, original.copy(draft = null))
+        return original.draft == null || update(stamp, original.copy(draft = null, draftActual = null))
     }
 
-    fun correct(stamp: Long, dishes: List<JournalDish>): Boolean {
+    fun correct(stamp: Long, dishes: List<JournalDish>, actualFen: Long? = record(stamp)?.actualFen): Boolean {
         val saved = record(stamp) ?: return false
-        if (saved.original.size != dishes.size) return false
+        if (saved.original.size != dishes.size || (actualFen != null && actualFen < 0)) return false
         fun valid(s: String?) = s != null && s.singleLineName() == s && s.hasVisibleName()
         for ((i, dish) in dishes.withIndex()) {
             if (!valid(dish.name) || !valid(dish.category) ||
                 dish.quantity !in 1..maxOf(999, saved.original[i].quantity)) return false
         }
-        return update(stamp, saved.copy(correction = dishes.toList(), draft = null))
+        return update(stamp, saved.copy(correction = dishes.toList(), actualFen = actualFen,
+            draft = null, draftActual = null))
     }
 
     fun remove(stamp: Long): Boolean {

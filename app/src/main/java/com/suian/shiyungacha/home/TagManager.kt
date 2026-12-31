@@ -4,7 +4,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -234,7 +233,7 @@ private fun OptionBlock(title: String, body: @Composable ColumnScope.() -> Unit)
 private fun GroupOptions(
     catalog: TagCatalog, group: DishFacet, menu: MealMenu?, save: (FamilyLobby?) -> Boolean, show: (TagTask) -> Unit,
 ) {
-    if (menu != null) OptionBlock("只影响「${menu.name}」") {
+    if (menu != null) OptionBlock("「${menu.name}」怎么用这组标签？") {
         MenuTagOptions(catalog, group, menu, save, showTitle = false)
         if (catalog.menus.size > 1) {
             PantryRule()
@@ -251,7 +250,7 @@ private fun GroupOptions(
         PantryRule()
         Row(Modifier.fillMaxWidth().heightIn(min = 62.dp).padding(vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            SettingLabel("每道菜可选几个标签", if (group.single) "最多选 1 个，可不选。"
+            SettingLabel("每份菜可选几个标签", if (group.single) "公共标签和所选规格合计最多 1 个，可不选。"
                 else "可多选，也可不选。", Modifier.weight(1f).padding(end = 8.dp))
             Row(Modifier.selectableGroup().background(Pantry.soft, RoundedCornerShape(11.dp)).padding(3.dp)) {
                 for (single in listOf(true, false)) {
@@ -283,19 +282,22 @@ private fun MenuTagOptions(
     val local = menu.tagFacets().find { it.id == group.id } ?: return
     val uses = remember(catalog, group.id, menu.id) { catalog.references(group.id, menuId = menu.id) }
     var blocked by remember(group.id, menu.id) { mutableStateOf(false) }
-    fun configure(on: Boolean, draw: Boolean) {
-        blocked = !draw && uses.isNotEmpty()
-        if (!blocked) save(catalog.configure(group.id, menu.id, on, draw))
-    }
+    val selected = local.tagUse
     if (showTitle) Text("${menu.meal.title} · ${menu.name}", Modifier.padding(top = 14.dp), style = ink(17, Pantry.jade))
-    val usage = when {
-        !local.enabled -> "已打的标签仍保留。"
-        local.draw -> "关闭后，已打的标签会保留，但不能再用这组标签搭配。"
-        else -> "可给菜打标签，再按标签筛选。关闭后保留已打的标签。"
+    Column(Modifier.selectableGroup()) {
+        for (option in TagUse.entries) {
+            if (option != TagUse.entries.first()) PantryRule()
+            val chosen = option == selected
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                .selectable(chosen, role = Role.RadioButton) {
+                    blocked = !chosen && !option.draw && uses.isNotEmpty()
+                    if (!chosen && !blocked) save(catalog.configure(group.id, menu.id, option.enabled, option.draw))
+                }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SettingLabel(option.title, option.hint(local), Modifier.weight(1f))
+                SettingRadioMark(chosen)
+            }
+        }
     }
-    SettingToggle("标注和筛选菜品", local.enabled, usage) { configure(it, false) }
-    PantryRule()
-    SettingToggle("按标签搭配", local.enabled && local.draw, local.drawingHint()) { configure(true, it) }
     if (blocked) PantryError("以下搭配还在使用这组标签，请先到「这餐怎么搭」调整：" + uses.joinToString("、"))
     if (showTitle) PantryRule()
 }

@@ -118,6 +118,42 @@ class DishUpdateTest {
         adoption = DishAdoption(dishId, pack.presetValues(dishId)),
     )
 
+    @Test fun presetAndPackUpdateCannotAddASingleChoiceThatClashesWithAVariant() {
+        val original = library(binding = null)
+        val next = library(name = "新肠粉", binding = "hunan")
+        val picked = adopted(original).copy(foodId = dishId, tagIds = emptySet(), priceFen = 500L,
+            variants = listOf(DishVariant("one", setOf("lake:tag/cantonese"), priceFen = 0L)))
+        val saved = menu.copy(facets = listOf(cuisineGroup.copy(single = true)), dishes = listOf(picked))
+        val book = FamilyLobby().save(saved)
+        val row = book.dishUpdates(next).single()
+        val blocked = row.fields.single { it.key == cuisine }.blocked.orEmpty()
+        assertTrue(blocked.contains(picked.name) && blocked.contains("规格"))
+        assertEquals(setOf("name"), row.defaults)
+        assertSame(book, book.resolveDishUpdate(row, setOf(cuisine)))
+        assertEquals(picked, saved.applyPresetFields(picked, row.values, setOf(cuisine)).second)
+        val editor = book.begin().writeDish(picked)
+        assertNotNull(editor.presetOptions(next).single { it.key == cuisine }.problem)
+        assertEquals(editor, editor.applyDishPreset(next, setOf(cuisine)))
+        val updated = book.resolveDishUpdate(row, row.defaults).active!!.dishes.single()
+        assertEquals("新肠粉", updated.name)
+        assertEquals(picked.variants, updated.variants)
+        assertEquals(500L, updated.priceFen)
+    }
+
+    @Test fun updateSkipsOnlyTheConflictingFieldOfADraftWithItsOwnVariants() {
+        val picked = adopted(library(binding = null)).copy(tagIds = emptySet())
+        val saved = menu.copy(facets = listOf(cuisineGroup.copy(single = true)), dishes = listOf(picked))
+        val draft = picked.copy(variants = listOf(DishVariant("mine", setOf("lake:tag/cantonese"))))
+        val book = FamilyLobby().save(saved).edit(EditBasket(saved, Combination()).writeDish(draft))
+        val row = book.dishUpdates(library(name = "新肠粉", binding = "hunan")).single()
+        val applied = book.resolveDishUpdate(row, row.defaults)
+        assertEquals(setOf("lake:tag/hunan"), applied.active!!.dishes.single().tagIds)
+        val editing = applied.latestDraft!!.inputDish()
+        assertEquals("新肠粉", editing.name)
+        assertTrue(editing.tagIds.isEmpty())
+        assertEquals(draft.variants, editing.variants)
+    }
+
     @Test fun onlyThePresetOwnerGetsChangesEvenAfterSwitchingAppearanceOrUsingAPhoto() {
         val original = library()
         val next = library(name = "鲜虾肠粉", binding = "hunan")

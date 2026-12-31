@@ -177,8 +177,14 @@ internal fun MarketFront(home: HomeControl, scroll: State<MarketScroll>, enabled
                     Row(Modifier.heightIn(min = 58.dp).clickable(enabled, role = Role.Button, onClick = home::measure)
                         .padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         val paused = active.id in book.tuning
-                        Text(if (paused) "继续调量" else "抽 " + active.defaultCombination.portions + " 份",
-                            style = goldText(18), maxLines = 1)
+                        Column(horizontalAlignment = Alignment.End, modifier = Modifier.widthIn(max = 144.dp)) {
+                            Text(if (paused) "继续调量" else "抽 " + active.defaultCombination.portions + " 份",
+                                style = goldText(18), maxLines = 1)
+                            if (!paused) active.defaultCombination.budgetFen?.let {
+                                Text("不超过 " + formatFen(it), style = goldText(14),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                         Spacer(Modifier.width(7.dp))
                         Mark(Symbol.Down, Gold, 13.dp)
                     }

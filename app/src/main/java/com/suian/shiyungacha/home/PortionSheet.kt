@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,6 +82,7 @@ private fun ShortageBox(issue: Shortage, home: HomeControl, amount: PortionEdit,
         .padding(horizontal = 10.dp).padding(top = 8.dp)) {
         Text(issue.message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = ink(16, Vermilion))
         Row(Modifier.horizontalScroll(rememberScrollState())) {
+            if (issue.needsPricing) TextButton("去补价") { home.supplyPrices() }
             TextButton("去加菜", tap = home::supply)
             issue.suggested?.takeIf { it.isNotEmpty() }?.let { counts ->
                 TextButton("减到 " + counts.values.sum() + " 份") {
@@ -91,6 +93,46 @@ private fun ShortageBox(issue: Shortage, home: HomeControl, amount: PortionEdit,
         }
     }
 }
+
+@Composable
+private fun BudgetField(text: String, problem: String?, change: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    val edge = when {
+        problem != null -> Pantry.seal
+        text.isEmpty() -> Pantry.edge
+        else -> Pantry.jade
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("整餐预算", style = ink(16, Pantry.ink))
+        BasicTextField(text, change, Modifier.weight(1f).heightIn(min = 48.dp)
+            .semantics { contentDescription = "整餐预算（元）"; if (problem != null) error(problem) }
+            .border(1.dp, edge, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp),
+            singleLine = true, textStyle = ink(17, Pantry.ink),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { if (problem == null) focus.clearFocus() }),
+            decorationBox = { input ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("¥", Modifier.padding(end = 6.dp), style = ink(16, Pantry.hint))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (text.isEmpty()) Text("输入上限", color = Pantry.hint, fontSize = 15.sp)
+                        input()
+                    }
+                }
+            })
+        Tab("不限", text.isEmpty()) {
+            focus.clearFocus()
+            change("")
+        }
+    }
+    if (problem != null) PantryError(problem)
+}
+
+@Composable
+private fun ConditionChoices.previewCount(value: PortionEdit, part: TagRule) =
+    remember(this, value.whole, value.sameFacet, part, value.budgetFen) {
+        eligible(value.whole, value.sameFacet, part, value.budgetFen).size
+    }
 
 @Composable
 private fun ConditionSummary(summary: String, clear: String, edit: () -> Unit, remove: () -> Unit) {
@@ -149,6 +191,8 @@ internal fun PortionSheet(home: HomeControl, panel: Measure) {
             next.copy(name = ordinary.name) else next)
     }
     val scroll = rememberScrollState()
+    // 保留输入中的小数点和末尾零；只有可用的金额才进入搭配草稿。
+    var budgetText by remember(panel.key) { mutableStateOf(fenInput(value.budgetFen)) }
     var editing by remember(panel.key) { mutableStateOf<ConditionTarget?>(null) }
     val target = editing
     if (target != null) {
@@ -159,12 +203,14 @@ internal fun PortionSheet(home: HomeControl, panel: Measure) {
         return
     }
     val supported = remember(menu, plan) { menu.supports(plan) }
-    val valid = value.amount > 0 && route.lostGroups.isEmpty() && supported
+    val budgetProblem = when (value.withBudget(budgetText)) {
+        null -> "请填有效金额，最多两位小数，如 15.50"
+        value -> null
+        else -> "未能保存预算，请重新输入"
+    }
+    val valid = budgetProblem == null && value.amount > 0 && route.lostGroups.isEmpty() && supported
     val issue = remember(menu, plan, valid, value.allowRepeat, home.book.rules) {
         if (valid) home.shortage(menu, plan, value.allowRepeat) else null
-    }
-    val eligible = remember(choices, value.whole, value.sameFacet) {
-        choices.eligible(value.whole, value.sameFacet)
     }
     val byCategory = choices.facets.any { it.id == PickerAxis.GROUP.id }
     val use = if (route.basket == null) "按搭配开抽" else "用这份搭配"
@@ -176,10 +222,13 @@ internal fun PortionSheet(home: HomeControl, panel: Measure) {
     }, scroll, tally = "共 " + value.amount + " 份") {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Tab("任选一份", value.single && !value.hasWholeConditions && ordinary == null) {
-                home.tune(PortionEdit.from(Combination()))
+                home.tune(PortionEdit.from(Combination(budgetFen = value.budgetFen)))
             }
             menu.presets.forEach { plan ->
-                Tab(plan.name, ordinary == plan) { home.tune(PortionEdit.from(plan)) }
+                Tab(plan.name, ordinary == plan) {
+                    home.tune(PortionEdit.from(plan))
+                    budgetText = fenInput(home.path.panel?.amount?.budgetFen)
+                }
             }
         }
         if (ordinary != null) {
@@ -190,6 +239,10 @@ internal fun PortionSheet(home: HomeControl, panel: Measure) {
         }
         if (value.allowRepeat) {
             TextButton("已允许本次补足 · 取消") { home.tune(value.copy(allowRepeat = false)) }
+        }
+        BudgetField(budgetText, budgetProblem) { text ->
+            budgetText = text
+            value.withBudget(text)?.takeIf { it != value }?.let(::change)
         }
         if (choices.facets.isNotEmpty() || value.hasWholeConditions) {
             Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(13.dp))
@@ -211,7 +264,7 @@ internal fun PortionSheet(home: HomeControl, panel: Measure) {
         }
         PantryRule()
         value.conditionRows().forEachIndexed { index, (id, rule, count) ->
-            val available = if (choices.canUse(rule, null)) eligible.count(rule::matches) else 0
+            val available = choices.previewCount(value, rule)
             val edit = { editing = ConditionTarget.Part(id) }
             val label = if (id == null) "任选" else "条件 ${index + 1}"
             MeasureRow(label, "", count, id != null, true, "$available 道", edit) {
@@ -224,7 +277,7 @@ internal fun PortionSheet(home: HomeControl, panel: Measure) {
         }
         if (byCategory) menu.categories.forEach { group ->
             val count = value.categoryCount(group.id)
-            val available = eligible.count { group.id in it }
+            val available = choices.previewCount(value, TagRule(all = setOf(group.id)))
             val edit = if (count == 0) null else ({ editing = ConditionTarget.Part(group.id) })
             MeasureRow(group.name, "", count, count > 0, true, "$available 道", edit) {
                 change(value.withCategoryCount(group.id, it))
@@ -238,13 +291,13 @@ internal fun PortionSheet(home: HomeControl, panel: Measure) {
                 TextButton("移除这份") { change(value.adjust(id, 0)) }
             }
         }
-        if (value.single && !value.hasWholeConditions) {
+        if (value.single && !value.hasMealLimits) {
             val hint = if (byCategory) "不指定份数时，从全部菜品里任选一道。" else "从全部菜品里任选一道。"
             Text(hint, Modifier.padding(vertical = 10.dp), fontSize = 14.sp, color = Pantry.hint)
-        } else if (value.amount == 0 && value.hasWholeConditions) {
-            TextButton("只按整餐条件抽一份") { change(value.copy(single = true)) }
+        } else if (value.amount == 0 && value.hasMealLimits) {
+            TextButton("按当前条件任选一份") { change(value.copy(single = true)) }
         }
-        if (!value.single || value.hasWholeConditions || value.name.isNotEmpty()) {
+        if (value.canNamePreset) {
             PantryRule()
             Spacer(Modifier.height(8.dp))
             PresetName(home, menu, value, valid)

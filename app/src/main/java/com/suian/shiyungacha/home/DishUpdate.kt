@@ -9,14 +9,20 @@ internal fun MealMenu.presetCategory(name: String): String? {
 }
 
 /** 逐项套用与更新使用相同的字段边界。缺失标签不能把整组清空，单选组也不替用户选第一项。 */
-internal fun MealMenu.presetBlock(key: String, after: Set<String>): String? {
+internal fun MealMenu.presetBlock(key: String, after: Set<String>, dish: MenuDish? = null): String? {
     if (key == "name") return if (after.size == 1) null else "缺少菜名"
     val facet = tagFacets().find { it.id == key } ?: return "标签组已移除"
     if (!facet.enabled) return "这套菜单未启用该标签组"
     if (facet.single && after.size > 1) return "这是单选组，请在编辑菜品时选一个"
-    if (key == PickerAxis.GROUP.id) {
+    val category = key == PickerAxis.GROUP.id
+    if (category) {
         if (after.any { presetCategory(it) == null }) return "类别已移除"
     } else if (!facet.tags.keys.containsAll(after)) return "标签已移除"
+    if (facet.single && dish != null && after.isNotEmpty()) {
+        val value = after.single()
+        val common = if (category) presetCategory(value) else value
+        return facet.singleVariantProblem(dish, common, byName = category)
+    }
     return null
 }
 
@@ -24,7 +30,7 @@ internal fun MealMenu.presetBlock(key: String, after: Set<String>): String? {
 internal fun MealMenu.applyPresetFields(
     dish: MenuDish, values: Map<String, Set<String>>, selected: Set<String>,
 ): Pair<MealMenu, MenuDish> {
-    val keys = selected.filter { presetBlock(it, values[it].orEmpty()) == null }
+    val keys = selected.filter { presetBlock(it, values[it].orEmpty(), dish) == null }
     var menu = this
     var updated = dish
     if ("name" in keys) updated = updated.copy(name = values.getValue("name").single())
@@ -121,7 +127,7 @@ internal fun MealMenu.comparePreset(dish: MenuDish, library: PackLibrary): DishU
         if (before == after || current == after) return@mapNotNull null
         val personal = key in adoption.personal || current != before
         val blocked = if (key == "name" && hasDishName(after.single(), dish.id)) "菜单中已有同名菜"
-            else presetBlock(key, after)
+            else presetBlock(key, after, dish)
         DishUpdateField(key, before, current, after, personal, blocked)
     }
     return DishUpdate(this, dish, library, values, fields)
@@ -172,7 +178,7 @@ private fun EditBasket.mergeUpdate(row: DishUpdate, selected: Set<String>, saved
         val accept = row.fields.mapNotNullTo(linkedSetOf()) { field ->
             val key = field.key
             if (key !in selected || key in touched || current[key].orEmpty() != field.current ||
-                menu.presetBlock(key, field.after) != null ||
+                target.presetBlock(key, field.after, item) != null ||
                 key == "name" && menu.hasDishName(field.after.single(), item.id)) null else key
         }
         // 新建的类别必须沿用已保存菜单的 ID，不能在草稿里再分配一次。

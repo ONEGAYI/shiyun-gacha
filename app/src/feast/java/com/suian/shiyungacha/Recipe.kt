@@ -11,29 +11,46 @@ internal class Recipe(
     private val categories = menu.categories.associate { it.id to it.name }
     private val dishes = menu.dishes.associateBy { it.id }
     private val valid = menu.supports(plan)
-    private val tags = dishes.mapValues { (_, dish) -> menu.tagsOf(dish) }
     private val groups = buildList<String?> {
         if (plan.counts.isEmpty()) add(null)
         for ((id, count) in plan.counts) repeat(count.coerceAtLeast(0)) { add(id) }
     }
     private val labels = plan.counts.keys.associateWith { menu.partLabel(plan, it) }
-    private val eligible = tags.filterValues(plan.whole::matches).keys
     private val shared = plan.sameFacet?.let { key -> menu.tagFacets().find { it.id == key } }
-    private val sharedIds = shared?.let { facet ->
-        tags.mapValues { (_, ids) -> ids.filterTo(linkedSetOf()) { it != UNGROUPED && it in facet.tags } }
-    }.orEmpty()
-    private val candidates = groups.distinct().associateWith { key ->
-        if (key == null) eligible.toList() else {
-            val part = plan.parts[key]
-            eligible.filter { id ->
-                val ids = tags.getValue(id)
-                part?.matches(ids) ?: (key in ids)
+    private val hasVariants = dishes.values.any { it.variants.isNotEmpty() }
+    private val usePricesOrVariants = plan.budgetFen != null || hasVariants
+
+    private fun part(key: String?) = when (key) {
+        null -> TagRule()
+        else -> plan.parts[key] ?: TagRule(all = setOf(key))
+    }
+
+    private fun sharedTags(tags: Set<String>): Set<String> {
+        val facet = shared ?: return emptySet()
+        return tags.filterTo(linkedSetOf()) { it != UNGROUPED && it in facet.tags }
+    }
+
+    // 无规格时每道菜只需投影一次；有规格时必须让同一行同时满足整餐和这份的条件。
+    private val options: Map<String?, VariantRow> by lazy {
+        val plain = if (hasVariants) null else dishes.mapValues { menu.optionsFor(it.value) }
+        groups.distinct().associateWith { key ->
+            val rule = part(key)
+            if (plain != null) plain.filterValues {
+                val tags = it.single().tags
+                plan.whole.matches(tags) && rule.matches(tags)
+            } else buildMap {
+                for ((id, dish) in dishes) {
+                    val rows = menu.drawingOptions(dish, plan.whole, rule)
+                    if (rows.isNotEmpty()) put(id, rows)
+                }
             }
         }
     }
+    private val candidates by lazy { options.mapValues { it.value.keys.toList() } }
+    private val sharedIds by lazy { dishes.mapValues { sharedTags(menu.tagsOf(it.value)) } }
 
     /** 一个范围是一家店（或指定组的一个真实值）；不要求同店时只有一个整池范围。 */
-    private inner class Scope(val tag: String?, rows: Map<String?, List<String>>) {
+    private inner class Scope(val tag: String?, private val rows: Map<String?, List<String>>) {
         val pools = groups.map { rows[it].orEmpty() }
         val covered = pools.count { it.isNotEmpty() }
         val matched by lazy {
@@ -44,19 +61,34 @@ internal class Recipe(
             FeastDraw.match(pools, order)
         }
         val distinct by lazy { matched.count { it != null } }
+
+        fun shop(): Map<String?, VariantRow> = if (tag == null) options else rows.mapValues { (key, ids) ->
+            val row = options.getValue(key)
+            ids.associateWith { id -> row.getValue(id).filter { tag in it.tags } }
+        }
     }
 
     private val scopes by lazy {
         if (shared == null) listOf(Scope(null, candidates)) else {
             val byTag = linkedMapOf<String, MutableMap<String?, MutableList<String>>>()
-            for ((row, ids) in candidates) for (id in ids) for (tag in sharedIds.getValue(id)) {
-                val rows = byTag.getOrPut(tag) { mutableMapOf() }
-                rows.getOrPut(row) { mutableListOf() }.add(id)
+            for ((row, ids) in candidates) for (id in ids) {
+                val tags = if (hasVariants) options.getValue(row).getValue(id)
+                    .flatMapTo(linkedSetOf()) { sharedTags(it.tags) } else sharedIds.getValue(id)
+                for (tag in tags) {
+                    val rows = byTag.getOrPut(tag) { mutableMapOf() }
+                    rows.getOrPut(row) { mutableListOf() }.add(id)
+                }
             }
             byTag.map { (tag, rows) -> Scope(tag, rows) }
         }
     }
     private val complete by lazy { scopes.filter { it.covered == groups.size } }
+    private val solver by lazy {
+        VariantDraw(groups, candidates, complete.map { it.shop() }, plan.budgetFen, rules.repeat)
+    }
+
+    private fun fits(allow: Boolean) = if (usePricesOrVariants) solver.fits(allow)
+        else complete.any { allow || it.distinct == groups.size }
 
     private fun mayFill(allow: Boolean) = when (rules.repeat) {
         RepeatRule.NEVER -> false
@@ -67,9 +99,17 @@ internal class Recipe(
     /** 减份建议同样必须能在同一个范围里配齐。即使接受重复也凑不齐时不询问。 */
     fun shortage(allowRepeat: Boolean): Shortage? {
         if (groups.isEmpty() || plan.counts.values.any { it <= 0 }) return Shortage("请调整份数")
+        if (plan.budgetFen != null && plan.budgetFen < 0) return Shortage("请调整整餐预算")
         if (!valid) return Shortage("原搭配的分类或标签已不可用，请调整条件")
         val allow = mayFill(allowRepeat)
-        if (complete.any { allow || it.distinct == groups.size }) return null
+        if (fits(allow)) return null
+        val ask = rules.repeat == RepeatRule.ASK && !allow && fits(true)
+        if (usePricesOrVariants && complete.isNotEmpty()) {
+            if (ask && complete.any { it.distinct == groups.size })
+                return Shortage("预算内只能配出有重复的菜，要再来一份吗？", mayRepeat = true)
+            if (!ask && (rules.repeat != RepeatRule.NEVER || complete.any { it.distinct == groups.size }))
+                return solver.priceShortage(allow)
+        }
         if (dishes.isEmpty() && plan.counts.isEmpty()) return Shortage("请先加一道菜")
         if (scopes.isEmpty()) return Shortage("没有符合条件且标有「${shared?.name}」的菜")
         if (plan.counts.isEmpty()) return Shortage("没有符合整餐条件的菜")
@@ -90,15 +130,18 @@ internal class Recipe(
                 else -> "「${labels[id]}」缺 ${gap} 种菜"
             }
         }.joinToString("，")
-        return Shortage(prefix + message, complete.isNotEmpty() && rules.repeat == RepeatRule.ASK,
-            feasible.takeIf { it.isNotEmpty() })
+        val suggested = feasible.takeIf { counts ->
+            counts.isNotEmpty() && (plan.budgetFen == null || Recipe(menu, plan.copy(
+                counts = counts, parts = plan.parts.filterKeys { it in counts }), rules).fits(allow))
+        }
+        return Shortage(prefix + message, ask, suggested)
     }
 
-    private fun seat(id: String, group: String?): OrderSeat {
-        val dish = dishes.getValue(id)
+    private fun seat(option: DishOption, group: String?): OrderSeat {
         val label = if (group != null) labels.getValue(group)
-            else categories.entries.firstOrNull { it.key in dish.groups }?.value ?: UNGROUPED
-        return OrderSeat(group, label, id, dish.name, dish.model, dish.photo, dish.foodId, sharedIds[id].orEmpty())
+            else categories.entries.firstOrNull { it.key in option.tags }?.value ?: UNGROUPED
+        return OrderSeat(group, label, option.dish.id, option.dish.name, option.model, option.photo,
+            option.foodId, sharedTags(option.tags), option.variant?.id, option.label, option.priceFen)
     }
 
     private fun rank(ids: List<String>, recent: Set<String>, random: Random) =
@@ -165,39 +208,84 @@ internal class Recipe(
         random: Random = Random.Default,
     ): TableOrder? {
         if (!valid || complete.isEmpty()) return null
-        val choices = choices(recent, random)
-        val ids = if (rules.repeat == RepeatRule.FREE) choices.map { it.first() }
-            else FeastDraw.fill(choices, mayFill(allowRepeat), random) ?: return null
-        return TableOrder(menu.id, menu.name, menu.meal, plan, ids.mapIndexed { i, id -> seat(id, groups[i]) })
+        val selected = if (usePricesOrVariants) {
+            if (!solver.fits(mayFill(allowRepeat))) return null
+            solver.draw(random) { rank(it, recent, random) }
+        } else {
+            // 保留原抽取路径和随机序列，统一价只进入快照。
+            val choices = choices(recent, random)
+            val ids = if (rules.repeat == RepeatRule.FREE) choices.map { it.first() }
+                else FeastDraw.fill(choices, mayFill(allowRepeat), random) ?: return null
+            ids.mapIndexed { i, id -> options.getValue(groups[i]).getValue(id).single() }
+        }
+        return TableOrder(menu.id, menu.name, menu.meal, plan, selected.mapIndexed { i, row -> seat(row, groups[i]) })
     }
 
-    /** 换菜时其余格锁定；整个墙的匹配短缺不能挡住仍可单换的格。 */
-    fun alternatives(order: TableOrder, index: Int, allowRepeat: Boolean): List<String> {
-        if (order.menuId != menu.id) return emptyList()
-        val old = order.seats.getOrNull(index) ?: return emptyList()
+    /** 其余格只认开出时的标签和价格，不重新查询菜单，也不因别格的条件失效而拒绝单换。 */
+    private fun replacements(
+        order: TableOrder, index: Int, allowRepeat: Boolean, variant: Boolean,
+    ): VariantRow {
+        if (order.menuId != menu.id) return emptyMap()
+        val old = order.seats.getOrNull(index) ?: return emptyMap()
         if (!valid && !menu.supports(plan.copy(
                 counts = plan.counts.filterKeys { it == old.groupId },
-                parts = plan.parts.filterKeys { it == old.groupId }))) return emptyList()
-        // 其余格使用开出时的标签快照。只有一格时没有锁定项，可以改去另一家店。
+                parts = plan.parts.filterKeys { it == old.groupId }))) return emptyMap()
+        val rows = if (variant) {
+            val dish = dishes[old.dishId]?.takeIf { it.variants.isNotEmpty() } ?: return emptyMap()
+            mapOf(dish.id to menu.drawingOptions(dish, plan.whole, part(old.groupId), changeVariant = true))
+        } else options[old.groupId] ?: return emptyMap()
         val common = shared?.tags?.keys?.toMutableSet()
-        if (common != null) for ((i, seat) in order.seats.withIndex()) {
-            if (i != index) common.retainAll(seat.sharedTags)
-            if (common.isEmpty()) return emptyList()
+        var balance = order.plan.budgetFen
+        for ((i, seat) in order.seats.withIndex()) if (i != index) {
+            if (common != null) {
+                common.retainAll(seat.sharedTags)
+                if (common.isEmpty()) return emptyMap()
+            }
+            if (balance != null) {
+                val cost = seat.priceFen ?: return emptyMap()
+                if (cost < 0 || cost > balance) return emptyMap()
+                balance -= cost
+            }
         }
-        val options = candidates[old.groupId].orEmpty().filter { id ->
-            id != old.dishId && (common == null || sharedIds.getValue(id).any { it in common })
+        val room = balance
+        val available = buildMap {
+            for ((id, choices) in rows) {
+                if (!variant && id == old.dishId) continue
+                val possible = choices.filter { row ->
+                    (!variant || row.variant?.id != old.variantId) &&
+                        (common == null || row.tags.any { it != UNGROUPED && it in common }) &&
+                        (room == null || row.priceFen?.let { it in 0..room } == true)
+                }
+                if (possible.isNotEmpty()) put(id, possible)
+            }
         }
-        if (rules.repeat == RepeatRule.FREE) return options
-        val fresh = options.filterNot { dishes.getValue(it) in order }
-        return if (fresh.isEmpty() && mayFill(allowRepeat)) options else fresh
+        if (variant || rules.repeat == RepeatRule.FREE) return available
+        val fresh = available.filterKeys { dishes.getValue(it) !in order }
+        return if (fresh.isEmpty() && mayFill(allowRepeat)) available else fresh
     }
+
+    fun alternatives(order: TableOrder, index: Int, allowRepeat: Boolean): List<String> =
+        replacements(order, index, allowRepeat, variant = false).keys.toList()
 
     fun swap(
         order: TableOrder, index: Int, allowRepeat: Boolean, recent: Set<String>, random: Random,
     ): TableOrder? {
-        val id = rank(alternatives(order, index, allowRepeat), recent, random).firstOrNull() ?: return null
+        val rows = replacements(order, index, allowRepeat, variant = false)
+        val id = rank(rows.keys.toList(), recent, random).firstOrNull() ?: return null
+        return replace(order, index, rows.getValue(id), random)
+    }
+
+    fun canChangeVariant(order: TableOrder, index: Int) =
+        replacements(order, index, allowRepeat = false, variant = true).isNotEmpty()
+
+    fun changeVariant(order: TableOrder, index: Int, random: Random): TableOrder? {
+        val rows = replacements(order, index, allowRepeat = false, variant = true)
+        return replace(order, index, rows.values.singleOrNull() ?: return null, random)
+    }
+
+    private fun replace(order: TableOrder, index: Int, rows: List<DishOption>, random: Random): TableOrder {
         val seats = order.seats.toMutableList()
-        seats[index] = seat(id, seats[index].groupId)
+        seats[index] = seat(rows.singleOrNull() ?: rows.random(random), seats[index].groupId)
         return TableOrder(order.menuId, order.pool, order.meal, order.plan, seats)
     }
 }

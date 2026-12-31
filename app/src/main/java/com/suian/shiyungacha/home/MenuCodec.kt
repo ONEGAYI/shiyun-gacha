@@ -66,12 +66,32 @@ internal object MenuCodec {
     private fun JSONObject.fields(): Map<String, String> =
         keys().asSequence().associateWith { getString(it) }
 
+    private fun variant(v: DishVariant) = JSONObject().apply {
+        put("id", v.id)
+        put("tagIds", JSONArray(v.tagIds))
+        put("priceFen", v.priceFen)
+        v.appearance?.let { a ->
+            put("appearance", JSONObject().put("foodId", a.foodId).put("photo", a.photo)
+                .put("reference", a.reference?.json()))
+        }
+    }
+
+    private fun variant(o: JSONObject) = DishVariant(
+        o.getString("id"), o.strings("tagIds"), o.money("priceFen"),
+        if (o.isNull("appearance")) null else o.getJSONObject("appearance").let { a ->
+            VariantAppearance(a.text("foodId"), a.text("photo"), a.optJSONObject("reference")?.let(MenuReference::read))
+        }
+    )
+
     fun dish(d: MenuDish, legacyZip: Boolean = false) = JSONObject().apply {
         put("id", d.id)
         put("name", d.name)
         put("model", d.model)
         if (!legacyZip) {
             put("foodId", d.foodId)
+            put("priceFen", d.priceFen)
+            put("defaultVariantId", d.defaultVariantId)
+            if (d.variants.isNotEmpty()) put("variants", JSONArray(d.variants.map(::variant)))
             put("packName", d.packName)
             d.packCategories?.let { put("packCategories", JSONArray(it)) }
             if (d.tagIds.isNotEmpty()) put("tagIds", JSONArray(d.tagIds))
@@ -93,7 +113,9 @@ internal object MenuCodec {
             o.text("foodId") ?: LegacyFoods.foodId(model),
             o.text("packName"), if (o.has("packCategories")) o.strings("packCategories") else null,
             reference = o.optJSONObject("reference")?.let(MenuReference::read),
-            tagIds = o.strings("tagIds"), adoption = o.optJSONObject("adoption")?.let(::adoption)
+            tagIds = o.strings("tagIds"), adoption = o.optJSONObject("adoption")?.let(::adoption),
+            priceFen = o.money("priceFen"), defaultVariantId = o.text("defaultVariantId"),
+            variants = if (o.has("variants")) o.rows("variants", ::variant) else emptyList()
         )
     }
 
@@ -111,6 +133,7 @@ internal object MenuCodec {
             value.parts.forEach { (key, condition) -> put(key, rule(condition)) }
         })
         put("sameFacet", value.sameFacet)
+        put("budgetFen", value.budgetFen)
     }
 
     fun plan(value: JSONObject): Combination {
@@ -118,7 +141,7 @@ internal object MenuCodec {
         return Combination(value.getString("name"), value.integerMap("counts"),
             value.optJSONObject("whole")?.let(::rule) ?: TagRule(),
             parts?.keys()?.asSequence()?.associateWith { rule(parts.getJSONObject(it)) }.orEmpty(),
-            value.text("sameFacet"))
+            value.text("sameFacet"), value.money("budgetFen"))
     }
 
     fun menu(value: MealMenu, legacyZip: Boolean = false) = JSONObject().apply {
@@ -186,7 +209,7 @@ internal object MenuCodec {
             }
         }))
         put("tuning", JSONArray(lobby.tuning.map { (key, edit) ->
-            plan(Combination(edit.name, edit.counts, edit.whole, edit.parts, edit.sameFacet)).apply {
+            plan(Combination(edit.name, edit.counts, edit.whole, edit.parts, edit.sameFacet, edit.budgetFen)).apply {
                 put("key", key)
                 put("single", edit.single)
                 put("allow", edit.allowRepeat)
@@ -209,7 +232,7 @@ internal object MenuCodec {
             tuning = value.rows("tuning") { obj ->
                 val intent = plan(obj)
                 obj.getString("key") to PortionEdit(obj.getBoolean("single"), intent.counts,
-                    obj.getBoolean("allow"), intent.name, obj.text("preset"), intent.whole, intent.parts, intent.sameFacet)
+                    obj.getBoolean("allow"), intent.name, obj.text("preset"), intent.whole, intent.parts, intent.sameFacet, intent.budgetFen)
             }.toMap(),
             archive = value.strings("archive"),
             tagLibrary = if (value.has("tagLibrary")) value.rows("tagLibrary", ::facet) else emptyList(),

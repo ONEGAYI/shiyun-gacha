@@ -49,7 +49,11 @@ internal fun DishTagFields(draft: EditBasket, change: (EditBasket) -> Unit, mana
         val toggle = { open = if (expanded) null else group.id }
         val requester = remember { BringIntoViewRequester() }
         val action = (if (expanded) "收起" else "展开") + group.name
-        val choose: (String) -> Unit = { change(draft.toggleDishTag(group.id, it)) }
+        var problem by remember(draft) { mutableStateOf<String?>(null) }
+        val choose: (String) -> Unit = { id ->
+            val next = draft.toggleDishTag(group.id, id) { problem = it }
+            if (next !== draft) change(next)
+        }
         PantryRule()
         Row(Modifier.fillMaxWidth().heightIn(min = 55.dp).bringIntoViewRequester(requester),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -89,11 +93,12 @@ internal fun DishTagFields(draft: EditBasket, change: (EditBasket) -> Unit, mana
             }
             if (tagName(term, group.tags.values) != null) {
                 PantryLink("＋ 新建并选中「$term」", Pantry.jade) {
-                    draft.addDishTag(group.id, term)?.let { change(it); query = "" }
+                    draft.addDishTag(group.id, term) { problem = it }?.let { change(it); query = "" }
                 }
             } else if (term.isNotEmpty() && options.isEmpty()) PantryError("请换个标签名，最多 128 字")
             Spacer(Modifier.height(6.dp))
         }
+        problem?.let { PantryError(it) }
     }
     PantryRule()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

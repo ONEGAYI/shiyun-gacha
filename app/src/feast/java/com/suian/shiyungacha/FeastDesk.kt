@@ -20,6 +20,7 @@ internal class FeastDesk(
 ):FrameLayout(host) {
     private val audio get()=host.audio
     private val table=host.table
+    val bill get()=table?.bill
     private val art=FeastArt(context, table?.library)
     val trays=TraySurface(context, table?.library){ reason->
         host.runOnUiThread {
@@ -53,6 +54,8 @@ internal class FeastDesk(
     val activeStage get()=if(page==Page.OPEN && show.scene!=null) stage else null
     var swapIndex=-1
     var oldPlate=""
+    var oldLine:WallLine?=null
+        private set
     var swapAt=0L
     var noteAt=0L
     var seconds=0f
@@ -79,6 +82,7 @@ internal class FeastDesk(
     }
     fun fail(){
         if(sceneFault || host.isFinishing || host.isDestroyed)return
+        prompt?.dismiss()
         closeStage("error")
         sceneFault=true
         book?.let { removeView(it) }
@@ -100,6 +104,7 @@ internal class FeastDesk(
         invalidate()
     }
     fun release(){
+        prompt?.dismiss()
         closeStage("cancel")
         trays.release()
         sounds?.release()
@@ -184,7 +189,7 @@ internal class FeastDesk(
                     }
                     v.isClickable=true
                     v.setOnClickListener {
-                        if(stamp==last && !drag && !clock.paused && !host.isFinishing && !asking){
+                        if(stamp==last && !drag && !clock.paused && !host.isFinishing && prompt==null){
                             val x=(hit.x+hit.w*.5f)/unit
                             val y=(hit.y+hit.h*.5f)/unit
                             if(tap.blocks(hit.title,x,y,now()))return@setOnClickListener
@@ -267,29 +272,39 @@ internal class FeastDesk(
         host.saveScreening()
         justPicked=now()
     }
-    private var asking=false
+    private var prompt:AlertDialog?=null
+    private fun showChoice(dialog:AlertDialog) {
+        prompt=dialog
+        dialog.setOnDismissListener { if(prompt===dialog)prompt=null }
+        dialog.show()
+    }
+
     private fun failed(){
         Toast.makeText(host,"没能保存，原桌还在，请重试",Toast.LENGTH_SHORT).show()
     }
 
     // 只有引擎报出实际缺额，才可在这一次请求重复。取消或系统返回不改原桌。
     private fun ask(shortage:Shortage?,again:()->Unit) {
-        if(asking)return
-        asking=true
+        if(prompt!=null)return
         val repeat=shortage?.mayRepeat ?: true
+        val needsPrice=shortage?.needsPricing==true
+        val message=shortage?.message ?: "要允许这一次用相同的菜品补足吗？"
         val dialog=AlertDialog.Builder(host,R.style.FeastChoiceDialog)
-            .setTitle(if(repeat)"不同的菜不够了" else "这次的份数配不齐")
-            .setMessage(shortage?.message ?: "要允许这一次用相同的菜品补足吗？")
-            .setOnDismissListener { asking=false }
+            .setTitle(when {
+                repeat -> "不同的菜不够了"
+                needsPrice -> "有菜还没标价"
+                else -> "这餐配不齐"
+            })
+            .setMessage(if(needsPrice)"$message\n点「调整搭配」可补价或修改预算。" else message)
             .setNegativeButton("取消",null)
         if(repeat)dialog.setPositiveButton(if(host.integrated)"这次允许重复" else "允许重复"){_,_->again()}
-        if(table!=null)dialog.setNeutralButton("调整份数"){_,_->
+        if(table!=null)dialog.setNeutralButton("调整搭配"){_,_->
             if(mode==WallMode.PENDING){
                 table.adjust()
                 host.finish()
             }
         }
-        dialog.show()
+        showChoice(dialog.create())
     }
 
     fun open(short:Boolean,allow:Boolean=false){
@@ -350,21 +365,34 @@ internal class FeastDesk(
     }
     fun swap(i:Int,allow:Boolean=false) {
         if(mode!=WallMode.PENDING || !state.canSwap(i))return
-        val old=state.wall[i]
-        if(table!=null){
-            if(!allow)table.shortage(i)?.let { shortage ->
-                ask(shortage){swap(i,true)}
-                return
-            }
-            if(!table.swap(i,allow))return failed()
-        }else{
-            if(!state.swap(i,allow)){
+        if(!allow)table?.shortage(i)?.let { shortage ->
+            ask(shortage){swap(i,true)}
+            return
+        }
+        exchange(i) {
+            if(table!=null)table.swap(i,allow)
+            else if(state.swap(i,allow)){
+                host.saveScreening()
+                true
+            }else{
                 if(!allow)ask(null){swap(i,true)}
-                return
+                false
             }
-            host.saveScreening()
+        }
+    }
+    fun changeVariant(i:Int) {
+        if(mode!=WallMode.PENDING || table==null || !state.canChangeVariant(i))return
+        exchange(i){table.changeVariant(i)}
+    }
+    private fun exchange(i:Int,replace:()->Boolean) {
+        val old=state.wall[i]
+        val line=state.lines.getOrNull(i)
+        if(!replace()){
+            if(table!=null)failed()
+            return
         }
         oldPlate=old
+        oldLine=line
         swapIndex=i
         clearActions()
         glide.forceFinished(true)
@@ -376,15 +404,31 @@ internal class FeastDesk(
         if(!host.integrated) Log.i("Feast19","swap $i $old -> "+state.wall[i])
         invalidate()
     }
-    fun confirm(){
-        if(mode!=WallMode.PENDING)return
+    fun details(i:Int) {
+        if(mode==WallMode.LOCKED || prompt!=null)return
+        val line=state.lines.getOrNull(i) ?: return
+        val seat=line.seat
+        showChoice(AlertDialog.Builder(host,R.style.FeastChoiceDialog)
+            .setTitle("第${i+1}份")
+            .setMessage(listOfNotNull(seat.name,seat.category,seat.variantLabel,"单价：${line.price}").joinToString("\n"))
+            .setPositiveButton("关闭",null).create())
+    }
+    fun editPayment() {
+        if(mode!=WallMode.PENDING || table==null || prompt!=null)return
+        showChoice(paymentDialog(host,table.bill){ amount -> confirm(amount) })
+    }
+    fun confirm(actualFen:Long?=bill?.estimatedFen):Boolean {
+        if(mode!=WallMode.PENDING || host.isFinishing || host.isDestroyed)return false
         if(table!=null){
-            if(!table.confirm())return failed()
+            if(!table.confirm(actualFen)){
+                failed()
+                return false
+            }
             quiet()
             clearActions()
             announceForAccessibility("这餐已定，已记入食记。可撤销或看食记")
             invalidate()
-            return
+            return true
         }
         val meal=state.accept()
         host.saveScreening(meal)
@@ -392,6 +436,7 @@ internal class FeastDesk(
         noteAt=now()
         panel(Page.HOME)
         Log.i("Feast19","saved "+meal.joinToString())
+        return true
     }
 
     fun undoConfirm(){

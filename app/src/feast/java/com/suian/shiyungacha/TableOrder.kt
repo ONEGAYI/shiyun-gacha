@@ -13,6 +13,9 @@ internal data class OrderSeat(
     val foodId: String? = LegacyFoods.foodId(model),
     // 只保存整餐要求共用的那组标签。以后改店、删菜，都不能改动已锁定的格。
     val sharedTags: Set<String> = emptySet(),
+    val variantId: String? = null,
+    val variantLabel: String? = null,
+    val priceFen: Long? = null,
 )
 
 /** 菜单以后可以删空。原桌无需查菜单即可按原位呈现，只有再次抽取才查询当前菜单。 */
@@ -30,6 +33,8 @@ internal data class TableOrder(
         Combination(preset, seats.mapNotNull { it.groupId }.groupingBy { it }.eachCount()), seats, token)
 
     init { require(seats.isNotEmpty()) }
+    val estimatedFen: Long? get() = seats.map { it.priceFen }.totalFen()
+
     // 同一菜单内只认单品 ID；一份签面可以借给多道菜，单品也可以换签面。
     private val dishIds = seats.mapTo(hashSetOf()) { it.dishId }
     operator fun contains(dish: MenuDish) = dish.id in dishIds

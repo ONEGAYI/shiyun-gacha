@@ -114,12 +114,15 @@ private fun PackLibrary.findLooks(query: String): List<PackFood> {
 
 @Composable
 internal fun ColumnScope.DishAppearancePicker(
-    input: DishInput, busy: Boolean, error: String, select: (String, Boolean) -> Unit,
+    input: DishInput, busy: Boolean, error: String, variant: DishVariant?,
+    inherit: () -> Unit, select: (String, Boolean) -> Unit,
     sign: () -> Unit, photo: () -> Unit,
 ) {
     val library = LocalPackLibrary.current
     val dish = input.dish
-    val canFill = dish.id.isEmpty() && !input.copied
+    val foodId = if (variant == null) dish.foodId else variant.appearance?.foodId
+    val hasPhoto = if (variant == null) dish.photo != null else variant.appearance?.photo != null
+    val canFill = variant == null && dish.id.isEmpty() && !input.copied
     var fill by rememberSaveable { mutableStateOf(canFill) }
     var query by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
@@ -133,8 +136,13 @@ internal fun ColumnScope.DishAppearancePicker(
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
+                if (variant != null) {
+                    PantryButton(if (variant.appearance == null) "正在沿用单品外观" else "沿用单品外观",
+                        Modifier.fillMaxWidth(), enabled = !busy && variant.appearance != null, action = inherit)
+                    Spacer(Modifier.height(10.dp))
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PantryButton(if (busy) "保存中…" else if (dish.photo == null) "选照片" else "换照片",
+                    PantryButton(if (busy) "保存中…" else if (hasPhoto) "换照片" else "选照片",
                         Modifier.weight(1f), enabled = !busy, action = photo)
                     PantryButton("菜名签", Modifier.weight(1f), enabled = !busy, action = sign)
                 }
@@ -147,7 +155,8 @@ internal fun ColumnScope.DishAppearancePicker(
                         Text("带入未编辑的菜名和标签", Modifier.padding(start = 9.dp),
                             fontSize = 15.sp, color = Pantry.ink)
                     }
-                } else Text("只换外观，菜名和标签保持不变", Modifier.padding(vertical = 12.dp),
+                } else Text(if (variant == null) "只换外观，菜名和标签保持不变" else "只替换这一行的外观",
+                    Modifier.padding(vertical = 12.dp),
                     color = Pantry.hint, fontSize = 14.sp)
                 Text("菜品库", Modifier.semantics { heading() }, style = ink(17, Pantry.ink))
                 if (results.isEmpty()) Text(if (query.isBlank()) "暂无可用外观，可以选照片或用菜名签"
@@ -156,7 +165,7 @@ internal fun ColumnScope.DishAppearancePicker(
             }
         }
         items(results, key = { it.id }) { food ->
-            val chosen = food.id == dish.foodId
+            val chosen = food.id == foodId
             val shape = RoundedCornerShape(14.dp)
             val pack = remember(library, food) { library.appearanceSource(food) }
             Box(Modifier.fillMaxWidth().clip(shape).background(if (chosen) tint else Pantry.soft)

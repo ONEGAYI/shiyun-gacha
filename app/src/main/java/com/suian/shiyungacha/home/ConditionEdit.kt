@@ -3,6 +3,15 @@ package com.suian.shiyungacha
 import java.util.UUID
 
 internal val PortionEdit.hasWholeConditions get() = whole.refs.isNotEmpty() || sameFacet != null
+internal val PortionEdit.hasMealLimits get() = hasWholeConditions || budgetFen != null
+internal val PortionEdit.canNamePreset get() = !single || hasMealLimits || name.isNotEmpty()
+
+/** 空框表示不限；金额尚未填对时不生成搭配，不能把解析失败当成取消预算。 */
+internal fun PortionEdit.withBudget(text: String): PortionEdit? {
+    val limit = if (text.isEmpty()) null else parseYuan(text) ?: return null
+    if (limit == budgetFen) return this
+    return copy(budgetFen = limit, allowRepeat = false, preset = null)
+}
 
 internal fun PortionEdit.withWhole(rule: TagRule, shared: String?): PortionEdit {
     if (whole == rule && sameFacet == shared) return this
@@ -14,7 +23,7 @@ internal data class ConditionRow(val id: String?, val rule: TagRule, val count: 
 
 /** 整餐条件下直接给「任选」加份，点加号前仍是默认的一份，不占用分类行。 */
 internal fun PortionEdit.conditionRows(): List<ConditionRow> {
-    if (single) return if (hasWholeConditions) listOf(ConditionRow(null, TagRule(), 1)) else emptyList()
+    if (single) return if (hasMealLimits) listOf(ConditionRow(null, TagRule(), 1)) else emptyList()
     return counts.mapNotNull { (id, count) -> parts[id]?.let { ConditionRow(id, it, count) } }
 }
 
@@ -81,10 +90,9 @@ internal fun TagRule.toggleCondition(facet: DishFacet, id: String, mode: Conditi
     }
 }
 
-internal class ConditionChoices(menu: MealMenu) {
+internal class ConditionChoices(private val menu: MealMenu) {
     val facets = menu.tagFacets().filter { it.enabled && it.draw && it.tags.isNotEmpty() }
     private val groups = facets.associateBy { it.id }
-    private val dishes = menu.dishes.map(menu::tagsOf)
     private val labels = buildMap {
         val occurrences = facets.flatMap { it.tags.values }.groupingBy { it }.eachCount()
         facets.forEach { facet ->
@@ -97,12 +105,20 @@ internal class ConditionChoices(menu: MealMenu) {
     fun canUse(rule: TagRule, shared: String?) =
         labels.keys.containsAll(rule.refs) && (shared == null || shared in groups)
 
-    /** 仅估每行候选数；跨行能否配齐和重复策略交给正式开席的短缺提示。 */
-    fun eligible(rule: TagRule, shared: String?): List<Set<String>> {
-        if (!canUse(rule, shared)) return emptyList()
+    /** 每道菜只计一个满足全部单份条件的规格。整桌总价、共用同一标签和重复策略交给开席检查。 */
+    fun eligible(
+        rule: TagRule, shared: String?, part: TagRule = TagRule(), budgetFen: Long? = null,
+    ): List<Set<String>> {
+        if (!canUse(rule, shared) || !canUse(part, null)) return emptyList()
         // 「未分类」可以单独抽，但不能当成各份实际拥有的共同类别。
         val common = shared?.let { groups.getValue(it).tags.keys - UNGROUPED }
-        return dishes.filter { ids -> rule.matches(ids) && (common == null || ids.any { it in common }) }
+        return menu.dishes.mapNotNull { dish ->
+            menu.drawingOptions(dish, rule, part).firstOrNull { option ->
+                val price = option.priceFen
+                (common == null || option.tags.any { it in common }) &&
+                    (budgetFen == null || price != null && price <= budgetFen)
+            }?.tags
+        }
     }
 
     fun summary(rule: TagRule, shared: String? = null) = buildList {

@@ -77,8 +77,8 @@ internal fun ConditionSheet(
     }
     val valid = choices.canUse(rule, shared)
     val available = remember(choices, rule, shared, value) {
-        if (whole) choices.eligible(rule, shared).size
-        else choices.eligible(value.whole, value.sameFacet).count(rule::matches)
+        if (whole) choices.eligible(rule, shared, budgetFen = value.budgetFen).size
+        else choices.eligible(value.whole, value.sameFacet, rule, value.budgetFen).size
     }
     val action = when {
         whole -> "应用整餐条件"
@@ -89,6 +89,7 @@ internal fun ConditionSheet(
         Row(verticalAlignment = Alignment.CenterVertically) {
             val note = when {
                 !valid -> "有条件已失效，请清空重选"
+                value.budgetFen != null -> "单份可选 · $available 道"
                 !whole && rule.refs.isEmpty() -> "任选 · $available 道"
                 else -> "符合条件 · $available 道"
             }
@@ -121,15 +122,21 @@ internal fun ConditionSheet(
             Spacer(Modifier.height(14.dp))
         } else if (!whole) {
             MeasureRow("份数", "份", count, count > 1, true) { count = it }
-            val scope = if (value.hasWholeConditions) "整餐条件：" + choices.summary(value.whole, value.sameFacet)
-                else "不选标签，就从整套菜单里任选。"
+            val scope = when {
+                value.hasWholeConditions -> "整餐条件：" + choices.summary(value.whole, value.sameFacet)
+                value.budgetFen != null -> "不选标签，就在预算内任选。"
+                else -> "不选标签，就从整套菜单里任选。"
+            }
             Text(scope, Modifier.padding(bottom = 12.dp), fontSize = 14.sp, color = Pantry.hint)
+        }
+        value.budgetFen?.let {
+            SettingNote("整餐不超过 " + formatFen(it) + "，未标价的菜不参与。", Modifier.padding(bottom = 12.dp))
         }
         if (choices.facets.isNotEmpty()) {
             ConditionModes(mode) { mode = it }
             choices.facets.forEach { facet -> ConditionTags(facet, rule, mode) { rule = it } }
         }
-        if (choices.facets.isEmpty()) Text("在「管理标签」里选一个有标签的组，到「组设置」打开「按标签搭配」。",
+        if (choices.facets.isEmpty()) Text("在「管理标签」里选一个有标签的组，到「组设置」选「${TagUse.DRAW.title}」。",
             Modifier.padding(vertical = 10.dp), color = Pantry.hint, fontSize = 15.sp)
     }
 }

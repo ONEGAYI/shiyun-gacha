@@ -13,11 +13,11 @@ import java.io.InputStream
 import java.io.OutputStream
 
 internal object MenuFiles {
-    suspend fun export(context: Context, uri: Uri, menu: MealMenu, library: PackLibrary) =
+    suspend fun export(context: Context, uri: Uri, menu: MealMenu, library: PackLibrary, includePrices: Boolean = false) =
         withContext(Dispatchers.IO) {
             val document = MenuDocument(context.cacheDir, uri.scheme)
             document.write({ context.contentResolver.openOutputStream(uri, "wt") }) { output ->
-                MenuArchive.write(output, menu, library) { name ->
+                MenuArchive.write(output, menu, library, includePrices) { name ->
                     ensureActive()
                     DishPhoto.forExport(DishPhoto.folder(context), name)
                 }
@@ -47,7 +47,7 @@ internal object MenuFiles {
         folder: File, parcel: MenuParcel, main: CoroutineDispatcher,
         encode: (ByteArray, OutputStream) -> Unit, commit: (MealMenu) -> Boolean,
     ): Boolean {
-        val referenced = parcel.menu.dishes.mapNotNullTo(mutableSetOf()) { it.photo }
+        val referenced = parcel.menu.sharedPhotoNames
         if (referenced != parcel.photos.keys) throw MenuFileError("菜品和照片不对应，请重新导出")
         val files = mutableMapOf<String, File>()
         var committed = false
@@ -57,7 +57,7 @@ internal object MenuFiles {
                 files[key] = DishPhoto.writeNew(folder) { encode(bytes, it) }
             }
             val dishes = parcel.menu.dishes.map { dish ->
-                dish.copy(photo = dish.photo?.let { files.getValue(it).name })
+                dish.mapSharedPhotos { files.getValue(it).name }
             }
             return withContext(main) {
                 // 主线程提交后，切回 IO 的途中也可能取消。此时照片已归新菜单，不能回滚。

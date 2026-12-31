@@ -24,6 +24,9 @@ internal data class MenuDish(
     val tagIds: Set<String> = emptySet(),
     // null 是尚未建立基准的旧记录；仅借用外观的新菜显式保存空采纳记录。
     val adoption: DishAdoption? = null,
+    val priceFen: Long? = null,
+    val variants: List<DishVariant> = emptyList(),
+    val defaultVariantId: String? = null,
 ) {
     val isHandwritten get() = foodId == null && model == null
 
@@ -43,6 +46,7 @@ internal data class Combination(
     val whole: TagRule = TagRule(),
     val parts: Map<String, TagRule> = emptyMap(),
     val sameFacet: String? = null,
+    val budgetFen: Long? = null,
 )
 
 internal data class MealMenu(
@@ -74,6 +78,7 @@ internal data class Shortage(
     val message: String,
     val mayRepeat: Boolean = false,
     val suggested: Map<String, Int>? = null,
+    val needsPricing: Boolean = false,
 )
 
 /** 首页和菜单共用的草稿。文字输入和已勾选的菜分开，未提交的菜品不会进入抽取。 */

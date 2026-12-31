@@ -67,6 +67,7 @@ internal fun FamilyLobby.localize(incoming: MealMenu): MealMenu {
             sameFacet = plan.sameFacet?.let(::group))
     }, dishes = source.dishes.map { dish ->
         // 只有实际标注和搭配使用本机 ID。预设采纳记录要和原包比较，不能跟着重编号。
-        dish.copy(groups = values(dish.groups), tagIds = values(dish.tagIds))
+        dish.copy(groups = values(dish.groups), tagIds = values(dish.tagIds),
+            variants = dish.variants.map { it.copy(tagIds = values(it.tagIds)) })
     })
 }

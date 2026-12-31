@@ -79,7 +79,8 @@ internal fun TagUsage(catalog: TagCatalog, group: DishFacet, tag: String? = null
     val found = remember(catalog, group, tag) {
         catalog.dishes.filter { row ->
             if (tag != null) tag in row.ids else row.labels(group).isNotEmpty()
-        }.distinctBy { Triple(it.key, it.name, it.labels(group)) }.groupBy { it.key.first }
+        }.distinctBy { Triple(it.key, it.name, it.commonLabels(group) to it.variantLabels(group, tag)) }
+            .groupBy { it.key.first }
     }
     Text(if (found.isEmpty()) "暂未使用" else "使用中的菜 · ${found.size} 套菜单",
         Modifier.padding(top = 16.dp, bottom = 8.dp), style = ink(17, Pantry.ink))
@@ -94,6 +95,7 @@ internal fun TagUsage(catalog: TagCatalog, group: DishFacet, tag: String? = null
                 Modifier.padding(vertical = 10.dp), color = Pantry.jade,
                 fontSize = 15.sp, fontWeight = FontWeight.Bold)
             rows.take(limit).forEach { row ->
+                val variants = row.variantLabels(group, tag)
                 PantryRule()
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -101,8 +103,15 @@ internal fun TagUsage(catalog: TagCatalog, group: DishFacet, tag: String? = null
                     Column(Modifier.weight(1f)) {
                         Text(row.name, fontSize = 16.sp, color = Pantry.ink)
                         if (row.source != "已保存") Text(row.source, fontSize = 13.sp, color = Pantry.hint)
+                        if (variants.isNotEmpty()) {
+                            val common = if (tag == null) row.commonLabels(group)
+                                else if (tag in row.common) setOf(group.tags.getValue(tag)) else emptySet()
+                            if (common.isNotEmpty()) Text("公共 · " + common.joinToString("、"),
+                                fontSize = 14.sp, color = Pantry.hint)
+                            variants.forEach { Text(it, fontSize = 14.sp, color = Pantry.hint) }
+                        }
                     }
-                    if (tag == null) Text(row.labels(group).joinToString("、"),
+                    if (tag == null && variants.isEmpty()) Text(row.labels(group).joinToString("、"),
                         Modifier.weight(1f, fill = false), fontSize = 14.sp, color = Pantry.hint)
                 }
             }
@@ -116,11 +125,13 @@ internal fun TagSingleSheet(
     catalog: TagCatalog, group: DishFacet, dismiss: () -> Unit, save: (FamilyLobby?) -> Boolean,
 ) {
     val conflicts = remember(catalog, group) { catalog.conflicts(group) }
-    TagConfirm("改为单选", dismiss, "确认改为单选", submit = {
+    val problems = remember(conflicts, group) { conflicts.mapNotNull { it.singleProblem(group) }.distinct() }
+    TagConfirm("改为单选", dismiss, "确认改为单选", enabled = problems.isEmpty(), submit = {
         save(catalog.selection(group.id, true, resolve = true))
     }) {
-        Text("每道菜最多选 1 个「${group.name}」标签。", style = ink(17, Pantry.ink))
-        if (conflicts.isEmpty()) TagNote("当前各菜单和草稿都没有多选的菜。")
+        Text("每份菜的公共标签和所选规格合计最多选 1 个「${group.name}」标签。", style = ink(17, Pantry.ink))
+        if (problems.isNotEmpty()) problems.forEach { PantryError(it) }
+        else if (conflicts.isEmpty()) TagNote("当前各菜单和草稿都没有冲突。")
         else {
             TagNote("按标签顺序只保留排在最前的一项。想保留别的，可以先调整标签排序。")
             for (menu in catalog.menus) {
@@ -129,7 +140,7 @@ internal fun TagSingleSheet(
                 PantryRule()
                 Text(menu.caption(), Modifier.padding(top = 8.dp), style = ink(16, Pantry.jade))
                 rows.forEach { row ->
-                    val kept = group.tags.entries.first { it.key in row.ids }.value
+                    val kept = group.tags.entries.first { it.key in row.common }.value
                     TagNote("${row.name} · ${row.source} → 保留「$kept」")
                 }
             }
@@ -155,9 +166,12 @@ internal fun TagRemoveSheet(
         keep -> "替换菜品标签"
         else -> "合并标签"
     }
-    val allowed = (keep || uses.isEmpty()) && (!replacing || target in group.tags)
-    TagConfirm(action, dismiss, "确认$action", enabled = allowed, submit = {
-        save(catalog.remove(group.id, tag, target, keep))
+    val ready = (keep || uses.isEmpty()) && (!replacing || target in group.tags)
+    val preview = remember(catalog, group, tag, target, keep, ready) {
+        if (ready) catalog.previewRemoval(group.id, tag, target, keep) else null
+    }
+    TagConfirm(action, dismiss, "确认$action", enabled = preview?.book != null, submit = {
+        save(preview?.book)
     }) {
         Text("「$label」", style = ink(18, Pantry.ink))
         if (replacing) {
@@ -180,6 +194,8 @@ internal fun TagRemoveSheet(
         if (replacing) TagNote("待选餐和过去的食记不变。")
         if (uses.isNotEmpty()) PantryError(if (keep) "原搭配仍引用旧标签，替换后可能配不齐。"
             else "请先到「这餐怎么搭」调整下列搭配，再回来操作。")
+        preview?.problem?.let { PantryError(it) }
+        if (ready && preview == null) PantryError("无法使用这个目标标签，请检查其他菜单里是否有同名类别。")
         TagUsage(catalog, group, tag)
     }
 }
@@ -195,14 +211,15 @@ internal fun TagBatchSheet(
     var limit by remember(add, query) { mutableIntStateOf(32) }
     val menus = catalog.menus.associateBy { it.id }
     val rows = remember(add, catalog, tag) {
-        catalog.dishes.filter { it.key.second.isNotEmpty() && (tag in it.ids) != add }.groupBy { it.key }
+        catalog.dishes.filter { it.key.second.isNotEmpty() && (tag in it.common) != add }.groupBy { it.key }
     }
     val visible = rows.filter { (key, copies) ->
         val term = query.trim()
         menus.getValue(key.first).caption().contains(term, true) || copies.any { it.name.contains(term, true) }
     }
     val verb = if (add) "添加" else "移除"
-    TagConfirm("批量标注", dismiss, "$verb · ${selected.size} 道", selected.isNotEmpty(), {
+    val problem = remember(catalog, group, tag, selected, add) { catalog.batchProblem(group, tag, selected, add) }
+    TagConfirm("批量标注", dismiss, "$verb · ${selected.size} 道", selected.isNotEmpty() && problem == null, {
         save(catalog.batch(group.id, tag, selected, add))
     }) {
         Text("${group.name} · $name", style = ink(17, Pantry.ink))
@@ -210,7 +227,8 @@ internal fun TagBatchSheet(
             PantryTag("添加标签", add) { add = true }
             PantryTag("移除标签", !add) { add = false }
         }
-        TagNote("菜品和对应草稿会同步更新。" + if (add && group.single) "同组原标签将被替换。" else "")
+        TagNote("只改菜品和对应草稿的公共标签，不改各行规格。" + if (add && group.single) "同组原标签将被替换。" else "")
+        problem?.let { PantryError(it) }
         TagSearch("搜索菜名或菜单", query) { query = it }
         if (visible.isEmpty()) TagNote("没有可以$verb「$name」的菜")
         else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

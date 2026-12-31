@@ -52,12 +52,12 @@ internal fun FamilyLobby.followPacks(library: PackLibrary) = copy(
 /** 外观变动看生效文件；独立标签包可能只改了关联，必须另按采用的预设比较。 */
 internal fun PackComparison.affectedMenus(base: PackLibrary, book: FamilyLobby): List<MealMenu> {
     val artwork = effective.filterNot { it.endsWith("/food.json") }.mapNotNullTo(hashSetOf(), ::foodIdAt)
+    fun changed(id: String?) = id != null && (id in artwork || base.defines(id) != next.defines(id))
     val presets = mutableMapOf<String, Boolean>()
     return book.menus.filter { menu ->
         menu.id !in book.archive && menu.dishes.any { dish ->
-            val id = dish.foodId
             val source = dish.adoption?.source
-            id in artwork || id != null && base.defines(id) != next.defines(id) ||
+            changed(dish.foodId) || dish.variants.any { changed(it.appearance?.foodId) } ||
                 source != null && presets.getOrPut(source) { base.presetValues(source) != next.presetValues(source) }
         }
     }

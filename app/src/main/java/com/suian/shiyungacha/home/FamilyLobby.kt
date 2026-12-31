@@ -33,10 +33,11 @@ internal data class PortionEdit(
     val whole: TagRule = TagRule(),
     val parts: Map<String, TagRule> = emptyMap(),
     val sameFacet: String? = null,
+    val budgetFen: Long? = null,
 ) {
     val combination get(): Combination {
         val portions = if (single) emptyMap() else counts.filterValues { it > 0 }
-        return Combination(preset.orEmpty(), portions, whole, parts.filterKeys { it in portions }, sameFacet)
+        return Combination(preset.orEmpty(), portions, whole, parts.filterKeys { it in portions }, sameFacet, budgetFen)
     }
     val amount get() = if (single) 1 else counts.values.sum()
     fun adjust(id: String, value: Int): PortionEdit = copy(single = false, allowRepeat = false, preset = null,
@@ -46,7 +47,7 @@ internal data class PortionEdit(
     companion object {
         fun from(plan: Combination, allow: Boolean = false) =
             PortionEdit(plan.counts.isEmpty(), plan.counts, allow, preset = plan.name.takeIf { it.isNotBlank() },
-                whole = plan.whole, parts = plan.parts, sameFacet = plan.sameFacet)
+                whole = plan.whole, parts = plan.parts, sameFacet = plan.sameFacet, budgetFen = plan.budgetFen)
     }
 }
 

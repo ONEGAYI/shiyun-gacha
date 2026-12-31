@@ -50,6 +50,8 @@ internal fun PantryWriting(
     val library = LocalPackLibrary.current
     val input = remember(draft) { draft.dishInput() }
     var page by rememberSaveable { mutableStateOf(DishPage.FORM) }
+    var variantId by rememberSaveable { mutableStateOf<String?>(null) }
+    val variant = input.dish.variants.find { it.id == variantId }
     var updates by rememberSaveable { mutableStateOf(false) }
     var managingTags by rememberSaveable { mutableStateOf(false) }
     var message by rememberSaveable { mutableStateOf("") }
@@ -67,7 +69,7 @@ internal fun PantryWriting(
             return
         }
         // 只看了一眼就返回，不留下空编辑；连续加菜后恢复先前未完成的输入。
-        if (!draft.hasInput || input.dish in draft.menu.dishes) {
+        if (!draft.hasInput || input.matchesSaved(draft.menu)) {
             val cleared = draft.clearInput()
             if (cleared != draft) change(cleared)
         }
@@ -77,15 +79,21 @@ internal fun PantryWriting(
         change(next)
         message = notice
         page = DishPage.FORM
-        scope.launch { scroll.scrollTo(0) }
+        if (variantId == null) scope.launch { scroll.scrollTo(0) }
+    }
+    fun chooseLook() {
+        photoError = ""
+        page = DishPage.LOOKS
     }
     val launcher = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
-        // 取消选图不清空原照片。异步返回时只替换最新输入的外观。
+        // 取消选图不清空原照片。按 ID 写入，不用行号，也不把已删除规格的照片写到单品上。
+        val target = variantId
         if (uri != null) scope.launch {
             busy = true
             try {
                 val saved = withContext(Dispatchers.IO) { DishPhoto.copyFrom(context, uri) }
-                finishChoice(latest.useCard(packs, saved))
+                finishChoice(if (target == null) latest.useCard(packs, saved)
+                    else latest.setVariantAppearance(target, VariantAppearance(photo = saved)))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -96,7 +104,7 @@ internal fun PantryWriting(
         }
     }
     val title = when (page) {
-        DishPage.LOOKS -> "换外观"
+        DishPage.LOOKS -> if (variantId == null) "换外观" else "换规格外观"
         DishPage.PRESET -> "套用预设"
         DishPage.FORM -> if (draft.editingId == null) "添加菜品" else "编辑菜品"
     }
@@ -110,7 +118,8 @@ internal fun PantryWriting(
                 when (page) {
                     DishPage.FORM -> DishForm(draft, input, scroll, message, short,
                         change = { message = ""; change(it) },
-                        choose = { photoError = ""; page = DishPage.LOOKS },
+                        choose = ::chooseLook,
+                        editVariant = { variantId = it },
                         preset = { page = DishPage.PRESET },
                         manage = { managingTags = true },
                         cancel = { change(draft.clearInput()); close() },
@@ -122,9 +131,16 @@ internal fun PantryWriting(
                             }
                             accept(next, more)
                         })
-                    DishPage.LOOKS -> DishAppearancePicker(input, busy, photoError,
-                        select = { id, fill -> finishChoice(draft.useAppearance(id, library, fill)) },
-                        sign = { finishChoice(draft.useCard(library)) },
+                    DishPage.LOOKS -> DishAppearancePicker(input, busy, photoError, variant,
+                        inherit = { variant?.let { finishChoice(draft.setVariantAppearance(it.id, null)) } },
+                        select = { id, fill ->
+                            finishChoice(if (variant == null) draft.useAppearance(id, library, fill)
+                                else draft.useVariantModel(variant.id, id, library))
+                        },
+                        sign = {
+                            finishChoice(if (variant == null) draft.useCard(library)
+                                else draft.setVariantAppearance(variant.id, VariantAppearance()))
+                        },
                         photo = {
                             photoError = ""
                             try {
@@ -138,6 +154,10 @@ internal fun PantryWriting(
                     }
                 }
             }
+        }
+        if (page == DishPage.FORM && variant != null) {
+            DishVariantEditor(draft, input, variant, change, ::chooseLook,
+                manage = { managingTags = true }, close = { variantId = null })
         }
         if (updates) DishUpdates(home, library) { updates = false }
         if (managingTags) TagManager(home) { managingTags = false }
@@ -171,7 +191,8 @@ private fun DishRoof(title: String, back: () -> Unit, pending: Boolean, updates:
 @Composable
 private fun ColumnScope.DishForm(
     draft: EditBasket, input: DishInput, scroll: ScrollState, message: String, short: Boolean,
-    change: (EditBasket) -> Unit, choose: () -> Unit, preset: () -> Unit, manage: () -> Unit,
+    change: (EditBasket) -> Unit, choose: () -> Unit, editVariant: (String) -> Unit,
+    preset: () -> Unit, manage: () -> Unit,
     cancel: () -> Unit, finish: () -> Unit, accept: (EditBasket, Boolean) -> Unit,
 ) {
     val library = LocalPackLibrary.current
@@ -188,12 +209,14 @@ private fun ColumnScope.DishForm(
         attempted && !name.hasVisibleName() -> "请填一个菜名"
         else -> null
     }
+    val formError = remember(input, draft.menu) { input.formError(draft.menu) }
+    val canSubmit = !duplicate && formError == null
     fun submit(more: Boolean) {
         if (complete && !more) return finish()
         val next = draft.acceptDish(library, another = more)
         if (next == null) {
             attempted = true
-            field.requestFocus()
+            if (duplicate || !name.hasVisibleName()) field.requestFocus() else focus.clearFocus()
             return
         }
         attempted = false
@@ -223,6 +246,12 @@ private fun ColumnScope.DishForm(
             DishName(draft.writing, field, input.copied, issue, { change(draft.typeDishName(it)) }) { submit(false) }
             if (issue != null) PantryError(issue)
             Spacer(Modifier.height(6.dp))
+            DishPriceAndVariants(draft, input, change) { id -> focus.clearFocus(); editVariant(id) }
+            if (formError != null) PantryError(formError)
+            if (input.dish.variants.isNotEmpty()) {
+                Text("公共标签", Modifier.padding(top = 12.dp, bottom = 8.dp).semantics { heading() },
+                    style = ink(16, Pantry.ink))
+            } else Spacer(Modifier.height(6.dp))
             DishTagFields(draft, change, manage)
         }
     }
@@ -231,14 +260,14 @@ private fun ColumnScope.DishForm(
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             PantryLink("取消", action = cancel)
-            if (editing) PantryButton("复制为新菜", Modifier.weight(1f)) { change(draft.copyDish(input.dish)) }
-            else PantryButton("再添一道", Modifier.weight(1f), enabled = !duplicate) { submit(true) }
+            if (editing) PantryButton("复制为新菜", Modifier.weight(1f)) { change(draft.copyDish(input)) }
+            else PantryButton("再添一道", Modifier.weight(1f), enabled = canSubmit) { submit(true) }
             val label = when {
                 editing -> "保存修改"
                 complete -> "完成"
                 else -> "加入菜单"
             }
-            PantryButton(label, Modifier.weight(1.35f), primary = true, enabled = !duplicate) { submit(false) }
+            PantryButton(label, Modifier.weight(1.35f), primary = true, enabled = canSubmit) { submit(false) }
         }
     }
 }

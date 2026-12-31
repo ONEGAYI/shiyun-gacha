@@ -65,6 +65,10 @@ internal data class MealPath(
                 "请到「管理标签」选中该组，在「组设置」改为多选后再导入（所有菜单共用），" +
                 "或请分享者每道菜只保留一个标签再发。")
         }
+        val imported = incoming.menu
+        for (dish in imported.dishes) imported.variantError(dish)?.let {
+            throw MenuFileError("「${dish.name}」的规格与本机标签不符：$it")
+        }
         return availableName(incoming.preview)
     }
 
@@ -87,7 +91,8 @@ internal data class MealPath(
             lobby.menus.any { it.id == menu.id } || availableName(menu).name != menu.name) return null
         val incoming = MenuImport(lobby, menu)
         val copy = incoming.menu
-        if (copy.singleChoiceConflict() != null || copy.presets.any { !copy.supports(it) }) return null
+        if (copy.singleChoiceConflict() != null || copy.dishes.any { copy.variantError(it) != null } ||
+            copy.presets.any { !copy.supports(it) }) return null
         return MealPath(incoming.book.save(copy))
     }
 
