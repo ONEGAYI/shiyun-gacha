@@ -6,6 +6,7 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
+SDK_VERSION = "1.0.0"
 FILES = (
     "shiyun-pack.cmd",
     "tools/pack/cli.py",
@@ -14,12 +15,18 @@ FILES = (
     "tools/pack/tray_model.py",
     "tools/pack/egg_patterns.py",
     "tools/pack/templates.py",
-    # templates → export → check；templates → tray_mesh → recipes → kitchen。
-    "tools/art/players/export.py",
-    "tools/art/players/check.py",
+    "tools/pack/template_shapes.py",
+    "tools/pack/shape_glb.py",
+    "tools/pack/lettering.py",
+    "tools/pack/collection.py",
+    "tools/pack/food_cost.py",
+    # 只交付通用造型和手机出厂检查，配方、餐品目录及场景导出留给各自的作者。
     "tools/breakfast/kitchen.py",
-    "tools/breakfast/tray_mesh.py",
-    "tools/breakfast/recipes.py",
+    "tools/breakfast/tray_core.py",
+    "tools/breakfast/mobile_trays.py",
+    "tools/breakfast/compact.py",
+    "tools/breakfast/tray_quality.py",
+    "tools/breakfast/catalog_stills.py",
     "tools/pack/example/LICENSE",
     "tools/pack/example/manifest.json",
     "tools/pack/example/assets/teahouse/food/egg/food.json",
@@ -36,22 +43,28 @@ FILES = (
 def contents():
     guide = (ROOT / "docs/pack-developer.md").read_text(encoding="utf-8")
     yield "README.md", guide.replace("](../tools/", "](tools/").encode()
+    yield "SDK_VERSION", (SDK_VERSION + "\n").encode()
     for path in FILES:
         yield path, (ROOT / path).read_bytes()
 
-    # 复用原工程的版本锁定，不要求作者安装场景烘焙用的库。
+    # 基础模板和 GLB 作者不必安装 Numba；只有软件渲染、画质检查和批量造包需要。
     requirements = "tools/art/requirements.txt"
     lines = (ROOT / requirements).read_text(encoding="utf-8").splitlines()
-    pins = [line for line in lines if line.lower().startswith(("numpy==", "pillow=="))]
-    if sorted(line.split("==")[0].lower() for line in pins) != ["numpy", "pillow"]:
-        raise ValueError(f"{requirements} 需要各锁定一次 NumPy 和 Pillow 版本")
-    yield requirements, ("\n".join(pins) + "\n").encode()
+    pins = {}
+    for name in ("numpy", "pillow", "numba"):
+        matches = [line for line in lines if line.lower().startswith(name + "==")]
+        if len(matches) != 1:
+            raise ValueError(f"{requirements} 需要锁定一次 {name} 版本")
+        pins[name] = matches[0]
+    yield requirements, f"{pins['numpy']}\n{pins['pillow']}\n".encode()
+    yield "tools/art/requirements-sdk.txt", f"-r requirements.txt\n{pins['numba']}\n".encode()
 
     # 工具包根指南承接入门和基础包说明，不展示仅在原工程可用的单测和 Android 源码入口。
-    for path in ("tools/pack/MODEL.md", "tools/pack/TEXTURES.md", "tools/pack/LABELS.md"):
+    for path in ("tools/pack/MODEL.md", "tools/pack/TEXTURES.md", "tools/pack/LABELS.md", "tools/pack/SDK.md"):
         text = (ROOT / path).read_text(encoding="utf-8")
         text = text.replace("](README.md", "](../../README.md")
         text = text.replace("](../../docs/base-pack.md#", "](../../README.md#")
+        text = text.replace("](../../docs/pack-developer.md#", "](../../README.md#")
         lines = [line for line in text.splitlines() if "test_model.py" not in line and "TrayGLMesh.kt" not in line]
         yield path, ("\n".join(lines).rstrip() + "\n").encode()
 

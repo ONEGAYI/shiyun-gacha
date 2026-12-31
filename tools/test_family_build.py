@@ -12,7 +12,11 @@ WRAPPER = ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
 PACKAGE = "com.suian.shiyungacha.probe"
 THREE = {"prepareThreeTakes", "compileThreeMaterials"}
 BOARD = {"shootAnimatic", "mixAnimatic"}
-FEAST = {"prepareFeastTable", "prepareFeastPlates", "prepareFeastInk"}
+FEAST = {"prepareFeastTable", "prepareFeastControls"}
+LEGACY = {"prepareFeastPlates", "prepareFeastInk"}
+PACKS = {"base.sypack", "drinks-soups.sypack", "western.sypack"}
+REPORTS = {"catalog.csv", "plates.json", "bowl.json"}
+FONT = ROOT / "build/font with spaces.ttc"
 LUNCH = {"prepareLunch" + key for key in ("Canal", "Room", "Sound", "Camera")}
 
 # 读取 AGP 实际配置；仅看 APK 的任务名无法发现挂错 Manifest、资源目录或测试源集。
@@ -81,8 +85,11 @@ gradle.taskGraph.whenReady { graph ->
             it.outputs.files.files.collect(path)
         },
         syncPack: graph.allTasks.any { it.path == ':app:prepareBasePack' && it instanceof org.gradle.api.tasks.Sync },
-        nativeChecks: graph.allTasks.findAll { it.path == ':app:prepareFeastPlates' }.collectMany {
-            it.inputs.files.files.findAll { it.name.startsWith('test_') }*.name
+        imports: graph.allTasks.findAll { it.name in ['buildBasePack', 'prepareFeastControls',
+            'prepareFeastPlates', 'prepareFeastInk', 'prepareDinnerBowl'] }.collectEntries {
+            [(it.name): [inputs: it.inputs.files.files*.absolutePath,
+                         outputs: it.outputs.files.files.collect(path),
+                         args: it instanceof org.gradle.api.tasks.Exec ? it.args : []]]
         },
         plateConsumers: usesPlates*.name, packConsumers: usesPack*.name, sparrowConsumers: usesSparrow*.name,
         birdSoundConsumers: usesBirdSound*.name, dinnerConsumers: usesDinner*.name, foldAudioConsumers: usesFoldAudio*.name,
@@ -92,15 +99,20 @@ gradle.taskGraph.whenReady { graph ->
 """
 
 
-def inspect(variant, *flags):
+def inspect(variant, *flags, release=None, manual=()):
+    env = dict(os.environ, SHIYUN_CALLIGRAPHY=str(FONT))
+    if release is None:
+        env.pop("SHIYUN_OFFICIAL", None)
+    else:
+        env["SHIYUN_OFFICIAL"] = str(release)
     with TemporaryDirectory() as temp:
         init = Path(temp) / "inspect.gradle"
         init.write_text(INSPECT, encoding="utf-8")
+        requests = manual or [f":app:test{variant}UnitTest", f":app:assemble{variant}",
+                              *([":app:lintProbe"] if variant == "Probe" else [])]
         result = subprocess.run([
-            WRAPPER, "--offline", "--dry-run", "--console=plain", "-I", init, *flags,
-            f":app:test{variant}UnitTest", f":app:assemble{variant}",
-            *([":app:lintProbe"] if variant == "Probe" else []),
-        ], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            WRAPPER, "--offline", "--dry-run", "--console=plain", "-I", init, *flags, *requests,
+        ], cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             encoding="utf-8", errors="replace")
         for line in result.stdout.splitlines():
             if not result.returncode and line.startswith("FAMILY="):
@@ -149,7 +161,7 @@ class FamilyBuild(unittest.TestCase):
         else:
             self.assertFalse(model["storefrontConsumers"])
 
-    def assert_feast(self, model, variant):
+    def assert_feast(self, model, variant, *, release=None):
         self.assertIn("src/feast/java", model["java"])
         self.assertIn("src/feastTest/java", model["tests"])
         self.assert_projection(model, family=variant == "Probe", triple=variant == "Animatic")
@@ -158,10 +170,65 @@ class FamilyBuild(unittest.TestCase):
             self.assertEqual(variant == "Animatic", f"build/generated/{folder}/assets" in model["assets"])
         tasks = model["tasks"]
         self.assertFalse(FEAST.difference(tasks))
-        self.assertTrue({"test_signatures.py", "test_native_serving.py"} <= set(model["nativeChecks"]),
-                        model["nativeChecks"])
-        self.assertLess(tasks.index(f"compile{variant}Kotlin"), tasks.index("prepareFeastPlates"))
-        self.assertLess(tasks.index("prepareFeastPlates"), tasks.index(f"merge{variant}Assets"))
+        if variant == "Probe":
+            self.assertTrue((LEGACY | {"prepareDinnerBowl", "prepareFeastCatalog"}).isdisjoint(tasks))
+            self.assertFalse(model["plateConsumers"])
+            self.assert_locked_import(model, release or ROOT / "official")
+            return
+        self.assertTrue(LEGACY.issubset(tasks))
+        self.assertIn("mergeAnimaticAssets", model["plateConsumers"])
+        self.assertLess(tasks.index("prepareFeastControls"), tasks.index("prepareFeastInk"))
+        self.assertLess(tasks.index("prepareFeastInk"), tasks.index("mergeAnimaticAssets"))
+
+    def test_manual_legacy_assets_use_locked_models_without_building_the_app(self):
+        release = ROOT / "build/official release"
+        model = inspect("Animatic", release=release, manual=(
+            ":app:prepareFeastCatalog", ":app:prepareFeastInk", ":app:prepareDinnerBowl"))
+        self.assertEqual(LEGACY | {"prepareFeastControls", "prepareFeastCatalog", "prepareDinnerBowl"},
+                         set(model["tasks"]))
+        self.assertIn("prepareFeastCatalog", model["plateConsumers"])
+        lock = ROOT / "art/official.lock.json"
+        keys = {row["model"] for row in json.loads(lock.read_bytes())["catalog"]["foods"]}
+        keys.remove("braise")
+        self.assertEqual(76, len(keys))
+        buttons = {"home", "wall", "menu", "open", "accept", "again", "mix", "book", "mark", "finish"}
+        controls = {ROOT / f"app/build/generated/feast-controls/assets/feast/ink/{key}.png" for key in buttons}
+        for task, folder, names in [
+            ("prepareFeastPlates", "feast-trays", {f"mesh/{k}.tray" for k in keys}),
+            ("prepareFeastInk", "feast-signs", {f"ink/{k}.png" for k in keys}),
+            ("prepareDinnerBowl", "dinner-bowl", {"mesh/braise.tray", "ink/braise.png", "catalog/braise.png"}),
+        ]:
+            with self.subTest(task=task):
+                spec = model["imports"][task]
+                expected = {release / f"legacy/{folder}/assets/feast/{name}" for name in names}
+                if task == "prepareFeastInk":
+                    expected.update(controls)
+                self.assertEqual({lock} | expected, set(map(Path, spec["inputs"])))
+                self.assertEqual([f"build/generated/{folder}/assets"], spec["outputs"])
+
+    def assert_locked_import(self, model, release):
+        controls = model["imports"]["prepareFeastControls"]
+        self.assertEqual({ROOT / "tools/breakfast/feast_type.py", ROOT / "tools/pack/lettering.py", FONT},
+                         set(map(Path, controls["inputs"])))
+        self.assertEqual(["-B", "tools/breakfast/feast_type.py"], controls["args"][:2])
+        self.assertEqual("--buttons-only", controls["args"][-1])
+        importer = model["imports"]["buildBasePack"]
+        self.assertEqual(["-B", "tools/pack/official.py", "prepare", str(release), str(ROOT / "app/build")],
+                         importer["args"])
+        self.assertEqual({ROOT / "art/official.lock.json", ROOT / "tools/breakfast/tray_quality.py"} |
+                         {ROOT / f"tools/pack/{name}.py" for name in
+                          ("official", "sypack", "tray_model", "collection", "food_cost")} |
+                         {release / name for name in PACKS | REPORTS | {"catalog.json"}},
+                         set(map(Path, importer["inputs"])))
+        self.assertTrue(model["syncPack"])
+        self.assertEqual({f"build/packs/{name}" for name in PACKS} |
+                         {f"build/reports/base-pack/{name}" for name in REPORTS}, set(model["staging"]))
+        self.assertFalse(any(path.startswith(root + "/") for path in model["staging"] for root in model["assets"]))
+        self.assertLess(model["tasks"].index("buildBasePack"), model["tasks"].index("prepareBasePack"))
+        self.assertNotIn("testProbeUnitTest", model["packConsumers"])
+        for name in ("mergeProbeAssets", "generateProbeLintVitalReportModel", "lintVitalAnalyzeProbe",
+                     "generateProbeLintReportModel", "lintAnalyzeProbe"):
+            self.assertIn(name, model["packConsumers"])
 
     def test_daily_compilation_has_no_production_assets_or_packaging(self):
         flags = [WRAPPER, "--offline", "--dry-run", "--console=plain",
@@ -197,19 +264,7 @@ class FamilyBuild(unittest.TestCase):
         self.assertNotIn("compileAnimaticKotlin", model["tasks"])
         self.assert_feast(model, "Probe")
         self.assertIn("build/generated/base-pack/assets", model["assets"])
-        self.assertTrue(model["syncPack"])
-        self.assertEqual({"build/packs/base.sypack", "build/packs/drinks-soups.sypack",
-                          "build/packs/western.sypack"},
-                         {path for path in model["staging"] if path.endswith(".sypack")})
-        self.assertFalse(any(path.startswith(root + "/") for path in model["staging"] for root in model["assets"]))
-        self.assertNotIn("testProbeUnitTest", model["packConsumers"])
-        for name in ("mergeProbeAssets", "generateProbeLintVitalReportModel", "lintVitalAnalyzeProbe"):
-            self.assertIn(name, model["packConsumers"])
-        for before in ("prepareFeastPlates", "prepareDinnerBowl", "prepareFeastInk"):
-            self.assertLess(model["tasks"].index(before), model["tasks"].index("buildBasePack"))
-        self.assertLess(model["tasks"].index("buildBasePack"), model["tasks"].index("prepareBasePack"))
         self.assertIn("prepareSparrow", model["tasks"])
-        self.assertIn("prepareDinnerBowl", model["tasks"])
         self.assertNotIn("build/generated/dinner-bowl/assets", model["assets"])
         self.assertNotIn("build/generated/feast-catalog/assets", model["assets"])
         self.assertIn("build/generated/feast-controls/assets", model["assets"])
@@ -228,12 +283,10 @@ class FamilyBuild(unittest.TestCase):
         self.assertNotIn("prepareFeastCatalog", model["tasks"])
         for name in LUNCH:
             self.assertLess(model["tasks"].index(name), model["tasks"].index("mergeProbeAssets"))
-        self.assertNotIn("testProbeUnitTest", model["plateConsumers"])
-        self.assertIn("generateProbeLintVitalReportModel", model["plateConsumers"])
-        self.assertIn("lintVitalAnalyzeProbe", model["plateConsumers"])
 
     def test_distribution_preserves_family_but_is_unsigned_and_separate(self):
-        model = inspect("Probe", "-PshiyunDistribution=true")
+        release = ROOT / "build/official release"
+        model = inspect("Probe", "-PshiyunDistribution=true", release=release)
         self.assertEqual("com.suian.shiyungacha", model["id"])
         self.assertIsNone(model["signing"])
         self.assertTrue(model["minify"] and model["shrink"])
@@ -248,7 +301,7 @@ class FamilyBuild(unittest.TestCase):
         self.assertIn("build/generated/base-pack/assets", model["assets"])
         self.assertTrue({"prepareLunchRoom", "prepareSparrow", "prepareDinner", "prepareBasePack"}
                         .issubset(model["tasks"]))
-        self.assert_feast(model, "Probe")
+        self.assert_feast(model, "Probe", release=release)
 
     def test_standalone_feast(self):
         model = inspect("Animatic", "-Ptriptych", "-Pfeast")
@@ -278,7 +331,7 @@ class FamilyBuild(unittest.TestCase):
                 self.assertFalse(model["packConsumers"])
                 self.assertFalse(model["dinnerConsumers"] or model["birdSoundConsumers"])
                 self.assertFalse(model["foldAudioConsumers"])
-                self.assertTrue((FEAST | LUNCH).isdisjoint(model["tasks"]))
+                self.assertTrue((FEAST | LEGACY | LUNCH).isdisjoint(model["tasks"]))
                 self.assert_projection(model, family=False, triple=bool(flags))
 
 

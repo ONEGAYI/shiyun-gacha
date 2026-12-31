@@ -7,11 +7,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.rules.TemporaryFolder
 
-/** 只取制作原件里的定义，走正式读包路径。日常单测不依赖 Blender 或之前构建的文件。 */
+/** 按旧菜单的模型键从锁定目录取定义，走正式读包路径，不依赖餐品仓或本地成品。 */
 internal fun TemporaryFolder.baseDefinitions(only: List<Food> = LegacyFoods.menuZipV1): ResourcePack {
     val keys = only.map { it.key }.toSet()
-    val art = File("../art/pack")
-    val source = JSONObject(File(art, "catalog.json").readText())
+    val lock = JSONObject(File("../art/official.lock.json").readText())
+    require(lock.get("format") == 1) { "不支持的随附包快照格式" }
+    val source = lock.getJSONObject("catalog")
+    val manifest = lock.getJSONObject("packs").getJSONObject("base").getJSONObject("manifest")
     val archive = newFile()
     ZipOutputStream(archive.outputStream()).use { zip ->
         fun add(path: String, value: JSONObject) {
@@ -19,7 +21,8 @@ internal fun TemporaryFolder.baseDefinitions(only: List<Food> = LegacyFoods.menu
             zip.write(value.toString().encodeToByteArray())
             zip.closeEntry()
         }
-        add("manifest.json", JSONObject(File(art, "manifest.json").readText()).apply { remove("textureLayouts") })
+        // 这个测试包只含定义，不能声明包内不存在的贴图。
+        add("manifest.json", manifest.apply { remove("textureLayouts") })
         val foods = source.getJSONArray("foods")
         for (i in 0 until foods.length()) {
             val row = foods.getJSONObject(i)

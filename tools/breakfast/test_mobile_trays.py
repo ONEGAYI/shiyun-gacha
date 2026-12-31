@@ -2,16 +2,73 @@
 from io import BytesIO
 from pathlib import Path
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 
 import numpy as np
 from PIL import Image
 
-from tray_mesh import pack
+from tray_core import pack
 
 
 class MobileTraysTest(unittest.TestCase):
+    def test_import_as_package_without_official_sources_or_blender(self):
+        code = """
+import sys
+for module in ("tray_mesh", "recipes", "bpy", "mathutils"):
+    sys.modules[module] = None
+from tools.breakfast.kitchen import Kitchen
+from tools.breakfast.tray_core import from_kitchen, pack
+from tools.breakfast.mobile_trays import candidate
+from tools.breakfast.tray_quality import assess, failures
+k = Kitchen()
+k.plate()
+k.ell("点心", (0, 0, 1), (3, 3, 1), "c98145")
+source = pack(*from_kitchen(k))
+bad = failures(assess(source, candidate(source, 1, "sweet")))
+if bad:
+    raise ValueError(bad)
+"""
+        subprocess.run([sys.executable, "-B", "-c", code], cwd=Path(__file__).resolve().parents[2],
+                       check=True)
+
+    def test_texture_policy_is_explicit_not_inferred_from_model_name(self):
+        from mobile_trays import palette
+        source = BytesIO()
+        Image.new("RGB", (16, 8), (215, 177, 105)).save(source, "PNG")
+        png = source.getvalue()
+        # 第三方的同名模型不应被要求提供某个包的特定拼版。
+        self.assertEqual(palette(png, "tea_egg"), palette(png, "custom"))
+        policies = {"custom": lambda atlas: atlas.copy()}
+        with Image.open(BytesIO(palette(png, "custom", palettes=policies))) as result:
+            self.assertEqual((result.size, result.mode), ((16, 8), "RGB"))
+            self.assertEqual(result.getpixel((0, 0)), (215, 177, 105))
+
+    def test_batch_palette_cannot_shrink_or_add_alpha_to_a_solid_texture(self):
+        from kitchen import Kitchen
+        from mobile_trays import run
+        from tray_core import from_kitchen
+
+        k = Kitchen()
+        k.plate()
+        v, f = from_kitchen(k)
+        v[:, 12:] = .5
+        source = BytesIO()
+        Image.new("RGB", (16, 8), "white").save(source, "PNG")
+        raw = pack(v, f, source.getvalue())
+        # 纯色图缩小也能通过逐像素对照，必须另查图集契约。
+        for mode, fn in (("缩小", lambda im: im.resize((4, 2))), ("透明", lambda im: im.convert("RGBA"))):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temp:
+                mesh = Path(temp) / "solid.tray"
+                report = Path(temp) / "quality.json"
+                mesh.write_bytes(raw)
+                with self.assertRaisesRegex(ValueError, "图集"):
+                    run(mesh.parent, report, palettes={"solid": fn})
+                self.assertEqual(mesh.read_bytes(), raw)
+                self.assertFalse(report.exists())
+
     def test_back_off_then_fail_closed_without_overwriting_input(self):
         from unittest.mock import patch
         import mobile_trays as m

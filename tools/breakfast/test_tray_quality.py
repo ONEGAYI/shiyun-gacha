@@ -8,7 +8,7 @@ from PIL import Image
 
 import catalog_stills
 from test_catalog_stills import QUAD, square
-from tray_mesh import pack
+from tray_core import pack
 from tray_quality import assess, failures
 
 

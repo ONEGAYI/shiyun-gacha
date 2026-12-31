@@ -1,4 +1,4 @@
-"""只核对原件还原表和食运家常迁移表中可从源码还原的字段。"""
+"""核对原件还原表，以及可由随附包快照还原的餐品清单。"""
 import json
 import os
 from pathlib import Path
@@ -11,6 +11,7 @@ from tools.archive.originals import ORIGINALS
 
 
 ROOT = Path(__file__).resolve().parents[2]
+OFFICIAL_LOCK = "art/official.lock.json"
 
 
 def read(path):
@@ -97,15 +98,15 @@ class DocContractsTest(unittest.TestCase):
         self.assertCountEqual(["/" + p for p in originals], rules, ".gitignore 归档项与 ORIGINALS 不符")
         self.assertCountEqual(originals, ignored_paths(originals, gitignore), ".gitignore 中有原件未被忽略")
 
-    def check_catalog(self, foods, document):
-        self.assertTrue(foods, "art/pack/catalog.json 没有餐品")
+    def check_catalog(self, foods, owners, document):
+        self.assertTrue(foods, f"{OFFICIAL_LOCK} 没有餐品")
         for key in ("model", "id"):
-            self.assertEqual(len(foods), len({f[key] for f in foods}), f"art/pack/catalog.json 的 {key} 重复")
-        columns = ("原件键", "餐品 ID", "菜名", "推荐分类")
+            self.assertEqual(len(foods), len({f[key] for f in foods}), f"{OFFICIAL_LOCK} 的 {key} 重复")
+        columns = ("原件键", "餐品 ID", "菜名", "推荐分类", "所属包")
         rows = self.table("docs/base-pack.md", document, columns)
-        expected = [(f["model"], "shiyun:food/" + f["id"], f["name"], "、".join(f["categories"]))
-                    for f in foods]
-        self.assertCountEqual(expected, rows, f"docs/base-pack.md 的 {columns} 与 art/pack/catalog.json 不符")
+        expected = [(f["model"], "shiyun:food/" + f["id"], f["name"], "、".join(f["categories"]),
+                     owners[f.get("pack", "base")]) for f in foods]
+        self.assertCountEqual(expected, rows, f"docs/base-pack.md 的 {columns} 与 {OFFICIAL_LOCK} 不符")
 
     def test_archive_paths_match_restore_tool_and_gitignore(self):
         self.check_archive(ORIGINALS, read("docs/archive-originals.md"), read(".gitignore"))
@@ -122,8 +123,15 @@ class DocContractsTest(unittest.TestCase):
                              path in str(failure.exception), path)
 
     def test_migration_table_matches_catalog(self):
-        foods = json.loads(read("art/pack/catalog.json"))["foods"]
-        self.check_catalog(foods, read("docs/base-pack.md"))
+        lock = json.loads(read(OFFICIAL_LOCK))
+        self.assertIs(type(lock["format"]), int, f"{OFFICIAL_LOCK} 格式版本应为整数")
+        self.assertEqual(1, lock["format"], f"{OFFICIAL_LOCK} 不是支持的快照格式")
+        document = read("docs/base-pack.md")
+        manifests = {key: pack["manifest"] for key, pack in lock["packs"].items()}
+        rows = self.table("docs/base-pack.md", document, ("随附包", "包 ID", "包版本"))
+        self.assertCountEqual([(m["name"], m["id"], m["version"]) for m in manifests.values()], rows,
+                              f"docs/base-pack.md 的随附包与 {OFFICIAL_LOCK} 不符")
+        self.check_catalog(lock["catalog"]["foods"], {k: m["name"] for k, m in manifests.items()}, document)
 
     def test_archive_needs_seven_distinct_exact_paths_in_each_list(self):
         paths = [f"art/试镜/{i}.png" for i in range(7)]
@@ -155,30 +163,32 @@ class DocContractsTest(unittest.TestCase):
                 self.check_archive(paths, document(paths), wrong)
 
     def test_migration_checks_whole_rows_not_order_or_measured_faces(self):
+        owners = {"base": "饼店", "drinks": "茶铺"}
         foods = [
             dict(model="griddle", id="cake", name="薄饼", categories=["主食", "点心"]),
-            dict(model="tea", id="tea", name="清茶", categories=["饮品"]),
+            dict(model="tea", id="tea", name="清茶", categories=["饮品"], pack="drinks"),
         ]
-        header = "| 原件键 | 餐品 ID | 菜名 | 推荐分类 | 三角面 |\n| --- | --- | --- | --- | ---: |\n"
-        tea = "| `tea` | `shiyun:food/tea` | 清茶 | 饮品 | 12,345 |\n"
-        cake = "| `griddle` | `shiyun:food/cake` | 薄饼 | 主食、点心 | 待测 |\n"
+        header = "| 原件键 | 餐品 ID | 菜名 | 推荐分类 | 所属包 | 三角面 |\n| --- | --- | --- | --- | --- | ---: |\n"
+        tea = "| `tea` | `shiyun:food/tea` | 清茶 | 饮品 | 茶铺 | 12,345 |\n"
+        cake = "| `griddle` | `shiyun:food/cake` | 薄饼 | 主食、点心 | 饼店 | 待测 |\n"
         table = header + tea + cake
         other = "| 原件键 | 备注 |\n| --- | --- |\n| `sample` | 示例 |\n"
         example = f"~~~~md\n~~~\n{table}~~~~\n\n<!--\n{table}-->\n"
-        self.check_catalog(foods, example + "\n" + table + "\n" + other)
-        self.check_catalog(foods, "菜名 | 推荐分类 | 原件键 | 餐品 ID\r\n---|---|---|---\r\n"
-                           "薄饼 | 主食、点心 | griddle | shiyun:food/cake\r\n清茶 | 饮品 | tea | shiyun:food/tea")
+        self.check_catalog(foods, owners, example + "\n" + table + "\n" + other)
+        self.check_catalog(foods, owners, "菜名 | 推荐分类 | 原件键 | 餐品 ID | 所属包\r\n---|---|---|---|---\r\n"
+                           "薄饼 | 主食、点心 | griddle | shiyun:food/cake | 饼店\r\n清茶 | 饮品 | tea | shiyun:food/tea | 茶铺")
         for wrong in (example, other, table + "\n" + table, header + tea, table + tea,
                       table.replace("---", "`---`", 1),
                       table.replace("griddle", "tea"), table.replace("food/cake", "food/griddle"),
                       table.replace("shiyun:food/", ""), table.replace("薄饼", "清茶"),
-                      table.replace("主食、点心", "主食"), table.replace("推荐分类", "菜名")):
+                      table.replace("主食、点心", "主食"), table.replace("推荐分类", "菜名"),
+                      table.replace("茶铺", "饼店"), table.replace("所属包", "包名")):
             with self.subTest(table=wrong), self.assertRaisesRegex(AssertionError, "base-pack.md"):
-                self.check_catalog(foods, wrong)
-        with self.assertRaisesRegex(AssertionError, "catalog.json"):
-            self.check_catalog([], header)
+                self.check_catalog(foods, owners, wrong)
+        with self.assertRaisesRegex(AssertionError, r"official\.lock\.json"):
+            self.check_catalog([], owners, header)
         for key, duplicate_row in (("model", tea.replace("`tea`", "`griddle`")),
                                    ("id", tea.replace("food/tea", "food/cake"))):
             duplicates = [foods[0], {**foods[1], key: foods[0][key]}]
-            with self.subTest(key=key), self.assertRaisesRegex(AssertionError, "catalog.json"):
-                self.check_catalog(duplicates, header + cake + duplicate_row)
+            with self.subTest(key=key), self.assertRaisesRegex(AssertionError, r"official\.lock\.json"):
+                self.check_catalog(duplicates, owners, header + cake + duplicate_row)

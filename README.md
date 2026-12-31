@@ -12,7 +12,7 @@
 
 **从旧版换到分包版**：在「设置 → 资源包」先点「导入随附饮品与汤包」，确认启用，再点「导入随附基础包」核对并替换。这样咖啡、豆浆等不用重选。想吃汉堡、薯条、拉面、炸鸡，再导入随附西餐包。新装不用做这几步。
 
-要单独转发某个包，可选 `shiyun-base-<包版本>.sypack`、`shiyun-drinks-soups-<包版本>.sypack` 或 `shiyun-western-<包版本>.sypack`。制作自己的包才需要电脑版 `shiyun-pack-kit-vX.Y.Z.zip`。
+要单独转发某个包，可选 `shiyun-base-<包版本>.sypack`、`shiyun-drinks-soups-<包版本>.sypack` 或 `shiyun-western-<包版本>.sypack`。制作自己的包才需要电脑版 `shiyun-pack-kit-vX.Y.Z.zip`。解压后就能[从菜名开始做包](docs/pack-developer.md#第一次做包)，也可以[用代码做三色团子](tools/pack/SDK.md)，无需应用或官方餐品源码。
 
 ## 选好这一餐
 
@@ -100,9 +100,9 @@
 
 ## 在电脑上一键构建
 
-在 Windows 项目根目录双击 **build.cmd** 或运行 `.\build.cmd`。
+先[准备随附包](docs/base-pack.md#准备随附包)：把 `shiyun-food` 的 `build/release/` 内容放入本仓 `official/`，或将 `SHIYUN_OFFICIAL` 设为发布目录的绝对路径。家庭版需要三包、目录和报告共 7 个文件，不需要餐品仓源码。
 
-脚本会重建模型、纹理、动作、混音与着色器，运行家庭版单元测试。成功后，终端末尾的 `APK:` 会显示安装包路径。构建日志在 `build/logs/one-click.log`，末行是退出码；构建失败时不要取用旧 APK。脚本不会自动连接或安装到手机。
+在 Windows 项目根目录双击 **build.cmd** 或运行 `.\build.cmd`。脚本核对随附包，重建场景模型、纹理、动作、混音与着色器，运行家庭版单元测试。成功后，终端末尾的 `APK:` 会显示安装包路径。构建日志在 `build/logs/one-click.log`，末行是退出码；构建失败时不要取用旧 APK。脚本不会自动连接或安装到手机。
 
 **首次准备**
 
@@ -117,17 +117,18 @@
 | --- | --- |
 | 生成共用的模型、纹理、动作和界面图 | `.\gradlew.bat :app:generateStageVisuals` |
 | [还原原件](docs/archive-originals.md)后为原版单抽和独立审片生成完整舞台（含旧混音） | `.\gradlew.bat :app:generateStage` |
-| 生成随附餐品和[资源清单](docs/base-pack.md#餐品清单) | `.\gradlew.bat :app:prepareBasePack` |
+| 校验并同步三个随附包和[餐品报告](docs/base-pack.md#准备随附包) | `.\gradlew.bat :app:prepareBasePack` |
 | 只生成早雀部件、动作谱、帘沿与分轨 | `.\gradlew.bat :app:prepareSparrow` |
 | 只生成午餐摄影表、场景与分轨 | `.\gradlew.bat :app:prepareLunch` |
-| 只生成折夜纸片、折页轨迹、分轨与红烧肉饭 | `.\gradlew.bat :app:prepareDinner :app:prepareFoldAudio :app:prepareDinnerBowl` |
+| 只生成折夜纸片、折页轨迹与分轨 | `.\gradlew.bat :app:prepareDinner :app:prepareFoldAudio` |
+| 从发布目录的 `legacy/` 取独立审片用的红烧肉饭 | `.\gradlew.bat :app:prepareDinnerBowl` |
 | 只打 APK（仍会生成所需资源） | `.\gradlew.bat :app:assembleProbe` |
 | 丢弃构建缓存后从头构建 | `.\build.cmd :app:clean` |
 
 ## 改源文件，不要改生成物
 
 - **菜单与抽取**：[挑菜](app/src/main/java/com/suian/shiyungacha/home/PantryEditor.kt) · [搭配与返回](app/src/main/java/com/suian/shiyungacha/home/MealPath.kt) · [分类匹配](app/src/feast/java/com/suian/shiyungacha/Recipe.kt) · [待选与食记](app/src/feast/java/com/suian/shiyungacha/MealLedger.kt) · [页面恢复](docs/adr/0009-family-flow.md)。
-- **随附菜品**：在[目录原件](art/pack/catalog.json)改菜名、分类、标签和所属包。按[手机出厂标准](docs/base-pack.md#手机出厂标准)在 `app/build/packs/` 生成三个包。想做自己的包，从[源码树制作指南](tools/pack/README.md)开始。
+- **随附菜品**：应用按[锁定快照](art/official.lock.json)接收三个包、77 道餐品。改官方配方、菜名、分类、标签或所属包，去 `shiyun-food` 按[手机出厂标准](docs/base-pack.md#手机出厂标准)制作。[导出独立套件、重建餐品与更新快照](docs/base-pack.md#从制作原件重建) · [在源码树里做自己的包](tools/pack/README.md)。
 - **首页与三餐**：[沿街换景](docs/adr/0001-street-rail.md)用同一条轨道连接三个摊位，新增菜单不增机位。改[场景与相机](art/scene/)、[远景](art/illustrations/)、[摊位](art/market/stalls.json)、[早雀](art/gust/)、[折夜](art/fold/)或[音轨](art/audio/)，由[美术任务](app/art.gradle)分组生成。家庭版[按时钟绘制场景](docs/adr/0013-live-scenes.md)，不打包样片。
 - **制作与发行**：[美术制作入口](tools/art/ART_DIRECTION.md) · [着色器](app/src/main/materials/) · [镜头取舍](docs/adr/0002-locked-optics.md) · [资产边界](docs/adr/0003-source-assets.md) · [签名包体积对账](docs/apk-size.md)。构建产物、模拟器、预览和运行日志不进 Git。
 
@@ -138,6 +139,8 @@
 独立审片包使用示例餐单或固定菜品，不读家庭菜单。复建前先[还原所需原件](docs/archive-originals.md)，家庭版构建不需要这一步。
 
 ### 独立审片 · 出笼跟镜 V19.2
+
+除原件外，还需[随附包发布目录](docs/base-pack.md#准备随附包)中的 `legacy/`，用来还原旧食器和菜名题字。
 
 在独立树根目录运行 `.\gradlew.bat --offline -Ptriptych -Pfeast :app:assembleAnimatic`，取 `app/build/outputs/apk/animatic/app-animatic.apk`（包名后缀 `.animatic.feast`）。[早餐食器](tools/breakfast/README.md)沿用 V19.1 的实时网格，首盘由[笼内跟镜](app/src/feast/java/com/suian/shiyungacha/BasketLens.kt)交给[上菜轨迹](app/src/feast/java/com/suian/shiyungacha/TableService.kt)。
 

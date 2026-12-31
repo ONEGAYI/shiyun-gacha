@@ -2,7 +2,7 @@
 
 想让家人抽到一碗葱油拌面？先给它取个名字。两个 JSON 文件就能做成一份 `.sypack`，手机会为它竖起一张立体菜名签。以后加图、换模型，家人不用重选这道菜。
 
-[第一次做包](#第一次做包) · [核对基础包](#核对官方基础包) · [只换蛋纹](#只替换正式茶叶蛋的蛋纹) · [制作模型](#用碗盘模板做一道新菜) · [更新与恢复](#发布新版和恢复旧版) · [排查报错](#校验报错时)
+[第一次做包](#第一次做包) · [用代码做三色团子](../tools/pack/SDK.md) · [核对基础包](#核对官方基础包) · [只换蛋纹](#只替换正式茶叶蛋的蛋纹) · [制作模型](#用碗盘模板做一道新菜) · [更新与恢复](#发布新版和恢复旧版) · [排查报错](#校验报错时)
 
 ## 先拿到工具
 
@@ -10,13 +10,15 @@
 
 | 文件 | 用在哪儿 |
 | --- | --- |
-| `shiyun-pack-kit-vX.Y.Z.zip` | 电脑上完整解压。这里的 `README.md` 和 `shiyun-pack.cmd` 在同一层。 |
+| `shiyun-pack-kit-vX.Y.Z.zip` | 电脑上完整解压，根目录有 `README.md`、`shiyun-pack.cmd` 和 `SDK_VERSION`。 |
 | `shiyun-vX.Y.Z.apk` | 在手机上安装，导入做好的资源包并查看菜品。 |
 | `shiyun-base-<包版本>.sypack` | 「食运家常」，含茶叶蛋及豆浆油条等。 |
 | `shiyun-drinks-soups-<包版本>.sypack` | 「饮品与汤」，含单杯豆浆、咖啡、可乐和冰淇淋等。 |
 | `shiyun-western-<包版本>.sypack` | 「西餐」，含汉堡、薯条、拉面和炸鸡。 |
 
 电脑准备 **Python 3.13**。不需要 Android SDK、Blender 或工程源码。若本地打不开发布页，可请可信的人转交原文件。准备好所需文件和依赖后，制作、安装、断网重开和抽取都不需要代理、账号或网络。
+
+**版本看哪里**：发布附件的文件名沿用应用版本。制作套件单独计版，以解压后的 `SDK_VERSION` 为准。自己的包版本写在 `manifest.json` 里，三者不用相同。
 
 ## 第一次做包
 
@@ -63,7 +65,9 @@
 python -m pip install -r tools/art/requirements.txt
 ~~~
 
-工具包只附依赖清单，不含 Python 解释器或依赖安装包。若要在离线电脑上安装这两个库，先在系统、架构和 Python 版本相同的联网电脑执行 `python -m pip download --only-binary=:all: -r tools/art/requirements.txt -d wheels`。把 `wheels` 文件夹拷到离线电脑的解压目录，在那里执行 `python -m pip install --no-index --find-links wheels -r tools/art/requirements.txt`。
+想自己写配方、渲染预览并批量造包，改用 `tools/art/requirements-sdk.txt`，它会一起安装上述两个库和 Numba。按[三色团子示例](../tools/pack/SDK.md)在套件外建一个目录，制作自有模型、标签、题字和手机画质报告。套件不带官方餐品原件。
+
+**离线装依赖**：工具包不含 Python 解释器或依赖安装包。先在系统、架构和 Python 版本相同的联网电脑执行 `python -m pip download --only-binary=:all: -r tools/art/requirements.txt -d wheels`。把 `wheels` 文件夹拷到离线电脑的解压目录，在那里执行 `python -m pip install --no-index --find-links wheels -r tools/art/requirements.txt`。要跑三色团子示例，两条命令都把 `requirements.txt` 换成 `requirements-sdk.txt`。
 
 ## 核对官方基础包
 

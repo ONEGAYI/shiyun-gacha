@@ -1,11 +1,11 @@
-"""从官方手机菜谱投影样片室图鉴；仅选取已知餐品的预览图。"""
+"""从随附包快照生成样片室图鉴；仅选取已知餐品的预览图。"""
 import json
 import logging
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 
-CATALOG = Path(__file__).resolve().parents[2] / "art/pack/catalog.json"
+OFFICIAL_LOCK = Path(__file__).resolve().parents[2] / "art/official.lock.json"
 
 
 def _previews(pack, foods):
@@ -40,8 +40,11 @@ def _previews(pack, foods):
 
 
 def menu_assets(pack=None, *, strict=False):
-    """源码预览可以没有最新烘焙；显式带图发布时要求目录和随附包一致。"""
-    book = json.loads(CATALOG.read_text(encoding="utf8"))
+    """源码预览可以没有随附包；显式带图发布时要求锁定目录里的小图齐全。"""
+    lock = json.loads(OFFICIAL_LOCK.read_text(encoding="utf-8"))
+    if not isinstance(lock, dict) or type(lock.get("format")) is not int or lock["format"] != 1:
+        raise ValueError(f"{OFFICIAL_LOCK.name}：不支持的随附包快照格式")
+    book = lock["catalog"]
     previews = {}
     if pack is not None:
         try:

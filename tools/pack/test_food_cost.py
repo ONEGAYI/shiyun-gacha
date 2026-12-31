@@ -1,4 +1,4 @@
-"""只用内存 ZIP 验证食运家常的成品预算，不依赖烘焙原件。"""
+"""只用内存 ZIP 验证成品预算，不依赖烘焙原件。"""
 from io import BytesIO
 import unittest
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -7,63 +7,74 @@ import food_cost
 
 
 class FoodCostTest(unittest.TestCase):
+    def test_exceptions_are_opt_in_for_the_current_collection_only(self):
+        with self.assertRaisesRegex(ValueError, "braise.*50000"):
+            food_cost.check_faces({"braise": 50001})
+        with self.assertRaisesRegex(ValueError, "egg.*850 KiB"):
+            food_cost.check({"egg": 850*1024 + 1, "another": 1}, 900*1024)
+
     def test_triangle_limits_apply_even_to_highly_compressible_meshes(self):
-        food_cost.check_faces({"new_food": 50000, "braise": 72000})
+        limits = {"large_pie": 72000}
+        food_cost.check_faces({"new_food": 50000, "large_pie": 72000}, special_faces=limits)
         with self.assertRaisesRegex(ValueError, "new_food.*50001"):
-            food_cost.check_faces({"new_food": 50001, "egg": 21888})
-        with self.assertRaisesRegex(ValueError, "braise.*72001"):
-            food_cost.check_faces({"braise": 72001})
+            food_cost.check_faces({"new_food": 50001, "pie": 21888}, special_faces=limits)
+        with self.assertRaisesRegex(ValueError, "large_pie.*72001"):
+            food_cost.check_faces({"large_pie": 72001}, special_faces=limits)
 
     def test_counts_compressed_files_at_any_depth_by_exact_food_id(self):
-        rows = [{"model": "tea_egg", "id": "egg"}, {"id": "egg_roll"}]
-        egg = "assets/shiyun/food/egg/"
+        rows = [{"model": "custard_tart", "id": "pie"}, {"id": "pie_roll"}]
+        pie = "assets/campus/food/pie/"
         data = BytesIO()
         with ZipFile(data, "w") as pack:
             pack.writestr("manifest.json", b"{}")
-            pack.writestr("assets/shiyun/tag/egg.json", b"tag")
-            pack.writestr("assets/home/food/egg/model.tray", b"other")
-            pack.writestr(egg + "food.json", b"{}")
-            pack.writestr(egg + "model.tray", b"x" * 4096, ZIP_DEFLATED)
-            pack.writestr(egg + "preview.webp", b"webp")
-            pack.writestr(egg + "lettering.png", b"ink")
-            pack.writestr(egg + "textures/plate.png", b"plate")
-            pack.writestr(egg + "textures/detail/egg.png", b"egg")
-            pack.writestr("assets/shiyun/food/egg_roll/model.tray", b"roll")
+            pack.writestr("assets/campus/tag/pie.json", b"tag")
+            pack.writestr("assets/home/food/pie/model.tray", b"other")
+            pack.writestr(pie + "food.json", b"{}")
+            pack.writestr(pie + "model.tray", b"x" * 4096, ZIP_DEFLATED)
+            pack.writestr(pie + "preview.webp", b"webp")
+            pack.writestr(pie + "lettering.png", b"ink")
+            pack.writestr(pie + "textures/plate.png", b"plate")
+            pack.writestr(pie + "textures/detail/pie.png", b"pie")
+            pack.writestr("assets/campus/food/pie_roll/model.tray", b"roll")
 
         with ZipFile(data) as pack:
-            mesh = pack.getinfo(egg + "model.tray").compress_size
-            self.assertEqual({"egg": 2 + mesh + 4 + 3 + 5 + 3, "egg_roll": 4},
+            mesh = pack.getinfo(pie + "model.tray").compress_size
+            self.assertEqual({"pie": 2 + mesh + 4 + 3 + 5 + 3, "pie_roll": 4},
                              food_cost.measure(pack, rows))
+            self.assertEqual({"pie": 5}, food_cost.measure(pack, rows[:1], namespace="home"))
+            with self.assertRaisesRegex(ValueError, "命名空间"):
+                food_cost.measure(pack, rows[:1])
 
     def test_catalog_must_match_nonempty_food_directories_one_to_one(self):
         for ids, files, problem in (
-                (["egg", "egg"], ["egg/food.json"], "重复.*egg"),
-                (["egg"], ["egg/food.json", "extra/textures/x.png"], "extra"),
-                (["egg"], ["egg/food.json", "extra/"], "extra"),
-                (["egg"], ["egg/", "egg/textures/"], "egg"),
-                (["egg"], [], "egg"),
+                (["pie", "pie"], ["pie/food.json"], "重复.*pie"),
+                (["pie"], ["pie/food.json", "extra/textures/x.png"], "extra"),
+                (["pie"], ["pie/food.json", "extra/"], "extra"),
+                (["pie"], ["pie/", "pie/textures/"], "pie"),
+                (["pie"], [], "pie"),
                 ([], [], "清单")):
             with self.subTest(ids=ids, files=files), ZipFile(BytesIO(), "w", ZIP_DEFLATED) as pack:
-                pack.writestr("assets/shiyun/food/", b"")
+                pack.writestr("assets/campus/food/", b"")
                 for path in files:
-                    pack.writestr("assets/shiyun/food/" + path, b"" if path.endswith("/") else b"{}")
+                    pack.writestr("assets/campus/food/" + path, b"" if path.endswith("/") else b"{}")
                 with self.assertRaisesRegex(ValueError, problem):
                     food_cost.measure(pack, [{"id": key} for key in ids])
 
     def test_one_more_byte_in_a_texture_breaks_the_food_limit_even_in_a_small_pack(self):
-        for key, kib in (("egg_roll", 850), ("egg", 900), ("braise", 1600)):
+        limits = {"pie": 900, "large_pie": 1600}
+        for key, kib in (("pie_roll", 850), ("pie", 900), ("large_pie", 1600)):
             with self.subTest(key=key), ZipFile(BytesIO(), "w") as pack:
-                root = "assets/shiyun/food/"
+                root = "assets/campus/food/"
                 rows = [{"id": key}, {"id": "tea"}, {"id": "soup"}]
                 pack.writestr(root + "tea/food.json", b"{}")
                 pack.writestr(root + "soup/food.json", b"{}")
                 pack.writestr(root + key + "/model.tray", b"x" * (kib * 1024))
                 # 另两道很小，整包始终在平均预算内。
                 package_bytes = (kib + 1) * 1024
-                self.assertIsNone(food_cost.check(food_cost.measure(pack, rows), package_bytes))
+                self.assertIsNone(food_cost.check(food_cost.measure(pack, rows), package_bytes, special_kib=limits))
                 pack.writestr(root + key + "/textures/new.png", b"x")
                 with self.assertRaisesRegex(ValueError, f"{key}.*{kib} KiB.*超出 1 B"):
-                    food_cost.check(food_cost.measure(pack, rows), package_bytes)
+                    food_cost.check(food_cost.measure(pack, rows), package_bytes, special_kib=limits)
 
     def test_package_limit_counts_zip_overhead_and_grows_with_the_catalog(self):
         costs = {"tea": 670 * 1024, "soup": 680 * 1024}
@@ -76,12 +87,12 @@ class FoodCostTest(unittest.TestCase):
             food_cost.check(costs, 2040 * 1024 + 1)
 
     def test_reports_all_excess_bytes_and_a_remedy_in_one_error(self):
-        costs = {"bao": 850 * 1024 + 5, "egg": 900 * 1024 + 7, "braise": 1600 * 1024 + 11,
+        costs = {"new_food": 850 * 1024 + 5, "pie": 900 * 1024 + 7, "large_pie": 1600 * 1024 + 11,
                  "tea": 20 * 1024, "soup": 20 * 1024}
         with self.assertRaises(ValueError) as error:
-            food_cost.check(costs, 3400 * 1024 + 13)
+            food_cost.check(costs, 3400 * 1024 + 13, special_kib={"pie": 900, "large_pie": 1600})
         message = str(error.exception)
-        for label, excess in (("bao", 5), ("egg", 7), ("braise", 11), ("整包", 13)):
+        for label, excess in (("new_food", 5), ("pie", 7), ("large_pie", 11), ("整包", 13)):
             self.assertRegex(message, f"{label}.*超出 {excess} B")
         self.assertNotIn("tea", message)
         self.assertRegex(message, "建议.*(网格|贴图)")

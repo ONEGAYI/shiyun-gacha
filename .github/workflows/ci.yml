@@ -6,8 +6,14 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      official_url: &official-url
+        description: 食品仓成品的公开 HTTPS 目录（须与应用仓锁一致）
+        type: string
+        required: true
   workflow_call:
     inputs:
+      official_url: *official-url
       release_tag:
         type: string
         required: true
@@ -33,6 +39,7 @@ jobs:
     env:
       RELEASE_TAG: ${{ inputs.release_tag }}
       FULL_BUILD: ${{ inputs.release_tag != '' || github.event_name == 'workflow_dispatch' }}
+      SHIYUN_OFFICIAL: ${{ github.workspace }}/official
       SHIYUN_RENDER_DEVICE: CPU
       SHIYUN_CALLIGRAPHY: /usr/share/fonts/truetype/arphic/ukai.ttc
       MAGICK: /usr/bin/convert
@@ -66,6 +73,23 @@ jobs:
           python -B -m unittest -v tools.release.test_notes \
             tools.release.test_creator_kit.CreatorKitTest.test_local_guide_links_and_sections_exist_inside_zip \
             tools.release.test_creator_kit.CreatorKitTest.test_two_file_example_without_site_packages
+      - name: 取本次指定的官方成品和出厂报告
+        if: env.FULL_BUILD == 'true'
+        shell: bash
+        env:
+          OFFICIAL_URL: ${{ inputs.official_url }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$OFFICIAL_URL" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?(/[^?#[:space:]]*)?$ ]]; then
+            echo "::error::official_url 必须是公开 HTTPS 目录，不带凭据、查询串或片段"
+            exit 1
+          fi
+          mkdir "$SHIYUN_OFFICIAL"
+          for file in base.sypack drinks-soups.sypack western.sypack catalog.json catalog.csv plates.json bowl.json; do
+            curl -q -fsSL --globoff --proto '=https' --proto-redir '=https' --retry 3 --max-filesize 134217728 \
+              "${OFFICIAL_URL%/}/$file" -o "$SHIYUN_OFFICIAL/$file"
+            test -s "$SHIYUN_OFFICIAL/$file"
+          done
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         if: steps.scope.outputs.docs_only != 'true'
         with:
@@ -88,16 +112,25 @@ jobs:
       - name: 编译家庭版并运行无需制片资产的单测
         if: env.FULL_BUILD != 'true' && steps.scope.outputs.docs_only != 'true'
         run: |
-          python -m pip install -c tools/art/requirements.txt numpy Pillow PyYAML==6.0.3
+          python -m pip install -c tools/art/requirements.txt numpy Pillow numba PyYAML==6.0.3
+          # 仅供日常 SDK 管线测试，沿用 test_lettering 的字体夹具。完整验收使用中文楷体。
+          python -c 'import sys; from PIL import ImageFont; open(sys.argv[1], "wb").write(ImageFont.load_default(106).font_bytes)' "$RUNNER_TEMP/test.ttf"
+          echo "SHIYUN_CALLIGRAPHY=$RUNNER_TEMP/test.ttf" >> "$GITHUB_ENV"
           ./gradlew --max-workers=2 -PshiyunDistribution=true -PshiyunCodeOnly :app:testProbeUnitTest
+      - name: 准备完整验收的 Python 环境
+        if: env.FULL_BUILD == 'true'
+        run: |
+          python -m pip install -r tools/art/requirements.txt PyYAML==6.0.3
+          echo "SHIYUN_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
+      - name: 制片前按应用仓锁核对三份官方包、目录和出厂报告
+        if: env.FULL_BUILD == 'true'
+        run: ./gradlew --no-daemon --max-workers=2 -PshiyunDistribution=true :app:prepareBasePack
       - name: 准备美术工具
         if: env.FULL_BUILD == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends fonts-arphic-ukai imagemagick ffmpeg g++ libxkbcommon0 libxi6 libxrender1 libxxf86vm1 libxfixes3 libgl1 libegl1
           test -r "$SHIYUN_CALLIGRAPHY"
-          python -m pip install -r tools/art/requirements.txt PyYAML==6.0.3
-          echo "SHIYUN_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 https://download.blender.org/release/Blender5.3/blender-5.3.1-linux-x64.tar.xz -o blender.tar.xz
           echo '32949925325bb85ee4273ea4c05841aa7abad81c5549c1543409f6824bc182fe  blender.tar.xz' | sha256sum -c -
@@ -110,18 +143,18 @@ jobs:
         run: |
           python -m unittest discover -s tools/release -p 'test_*.py' -v
           python -m unittest discover -s tools/breakfast -p 'test_compact.py' -v
-          python -m unittest discover -s tools/breakfast -p 'test_*_real.py' -v
+          python -m unittest discover -s tools/breakfast -p 'test_kitchen.py' -v
+          python -m unittest discover -s tools/breakfast -p 'test_tray_core.py' -v
       - name: 资源包格式与兼容性
         if: env.FULL_BUILD != 'true' && steps.scope.outputs.docs_only != 'true'
         run: python -m unittest discover -s tools/pack -p 'test_*.py' -v
-      - name: 早雀原画、食器和官方资源包
+      - name: 早雀原画、套件预览和蛋纹示例
         if: env.FULL_BUILD == 'true'
         run: |
           python -B tools/gust/test_live.py -v
+          python -m unittest discover -s tools/breakfast -p 'test_catalog_stills.py' -v
           python -m unittest discover -s tools/breakfast -p 'test_mobile_trays.py' -v
           python -m unittest discover -s tools/breakfast -p 'test_tray_quality.py' -v
-          ./gradlew --no-daemon --max-workers=2 -PshiyunDistribution=true :app:prepareBasePack
-          blender -b --factory-startup --disable-autoexec -noaudio -t 2 --python-exit-code 1 -P tools/fold/test_rice_real.py -- app/build/generated/dinner-bowl/assets/feast/mesh
           python tools/pack/egg_patterns.py build/patterns
       - name: 实包、红曲覆盖、旧菜单和全部家庭版单测
         if: env.FULL_BUILD == 'true'
@@ -130,7 +163,6 @@ jobs:
           SHIYUN_DRINKS_SOUPS_PACK: ${{ github.workspace }}/app/build/packs/drinks-soups.sypack
           SHIYUN_WESTERN_PACK: ${{ github.workspace }}/app/build/packs/western.sypack
           SHIYUN_EGG_PATTERN: ${{ github.workspace }}/build/patterns/shiyun-red.sypack
-          SHIYUN_BAKED: ${{ github.workspace }}/app/build/generated
         run: |
           python -m unittest discover -s tools/pack -p 'test_*.py' -v
           ./gradlew --no-daemon --max-workers=2 -PshiyunDistribution=true :app:testProbeUnitTest

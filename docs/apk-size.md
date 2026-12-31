@@ -20,6 +20,8 @@ python -B tools/release/apk_size.py build/current.apk --baseline build/previous.
 
 与只有食运家常的旧版对账时，旧版两个主题包均记 0 B。比较[全部随附餐品](base-pack.md)的净变化，要合看三行差额，避免把从基础包移入主题包的餐品误算成节省的空间。JSON 中对应的分组键为 `base_pack`、`drinks_soups_pack` 和 `western_pack`。
 
+要查哪道菜变大了，先确认两个版本各自的[随附包快照](../art/official.lock.json)，再比较对应批次[实包清单](base-pack.md#准备随附包) `catalog.csv` 中各餐品的 `packed_bytes`。这是 `.sypack` 内的压缩字节，不含共享文件和 ZIP 头，不能拿单菜合计代替 APK 内的三行实测。
+
 ## 可选检查
 
 ~~~powershell

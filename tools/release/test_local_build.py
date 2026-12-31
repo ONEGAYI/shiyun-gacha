@@ -75,7 +75,7 @@ class BuildTests(LocalFixture):
     def setUp(self):
         super().setUp()
         self.output = self.root / "暂存"
-        env = dict(os.environ, ANDROID_HOME=str(self.root / "sdk"), GITHUB_REPOSITORY="wrong/fork")
+        env = dict(ANDROID_HOME=str(self.root / "sdk"), GITHUB_REPOSITORY="wrong/fork")
         self.enterContext(patch.object(os, "environ", env))
         self.stage = self.enterContext(patch.object(dist, "stage"))
         self.run = self.enterContext(patch.object(subprocess, "run"))
@@ -86,6 +86,11 @@ class BuildTests(LocalFixture):
                 self.run.reset_mock()
                 self.stage.reset_mock()
                 os.environ.pop("SHIYUN_RENDER_DEVICE", None)
+                source = self.root / "食品仓 发布目录"
+                if offline:
+                    os.environ["SHIYUN_OFFICIAL"] = str(source)
+                else:
+                    os.environ.pop("SHIYUN_OFFICIAL", None)
                 if device:
                     os.environ["SHIYUN_RENDER_DEVICE"] = device
                 local_build.build(TAG, self.output, offline)
@@ -93,6 +98,7 @@ class BuildTests(LocalFixture):
                                                    repo="ONEGAYI/shiyun-gacha")
                 calls = self.run.call_args_list
                 commands = [list(map(str, call.args[0])) for call in calls]
+                self.assertIn(":app:prepareBasePack", commands[0])
                 wrapper = dist.ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
                 tasks = []
                 for call, argv in zip(calls, commands):
@@ -105,23 +111,21 @@ class BuildTests(LocalFixture):
                         if ":app:testProbeUnitTest" in argv:
                             self.assertEqual("--rerun", argv[argv.index(":app:testProbeUnitTest") + 1])
                         self.assertEqual(device, call.kwargs["env"].get("SHIYUN_RENDER_DEVICE"))
+                        self.assertEqual(str(source) if offline else None,
+                                         call.kwargs["env"].get("SHIYUN_OFFICIAL"))
                         tasks.extend(arg for arg in argv if arg.startswith(":app:"))
-                    elif "tools/fold/test_rice_real.py" in argv:
-                        self.assertEqual(os.environ.get("BLENDER", "blender"), argv[0])
-                        self.assertIn("--disable-autoexec", argv)
-                        self.assertEqual(["--", "app/build/generated/dinner-bowl/assets/feast/mesh"], argv[-2:])
                     else:
                         self.assertEqual(sys.executable, argv[0])
                 self.assertEqual([":app:prepareBasePack", ":app:testProbeUnitTest",
                                   ":app:lintProbe", ":app:assembleProbe"], tasks)
                 self.assertEqual([
                     ("tools/release", "test_*.py"), ("tools/breakfast", "test_compact.py"),
-                    ("tools/breakfast", "test_*_real.py"),
+                    ("tools/breakfast", "test_kitchen.py"), ("tools/breakfast", "test_tray_core.py"),
+                    ("tools/breakfast", "test_catalog_stills.py"),
                     ("tools/breakfast", "test_mobile_trays.py"), ("tools/breakfast", "test_tray_quality.py"),
                     ("tools/pack", "test_*.py"),
                 ], [(a[a.index("-s") + 1], a[a.index("-p") + 1]) for a in commands if "discover" in a])
-                rice, = [i for i, a in enumerate(commands) if "tools/fold/test_rice_real.py" in a]
-                self.assertLess(next(i for i, a in enumerate(commands) if ":app:prepareBasePack" in a), rice)
+                self.assertFalse(any("tools/fold/test_rice_real.py" in a for a in commands))
                 self.assertTrue(any("tools/test_family_build.py" in a for a in commands))
                 patterns = next(Path(a[-1]) for a in commands if "tools/pack/egg_patterns.py" in a)
                 self.assertFalse(patterns.exists())
@@ -130,8 +134,18 @@ class BuildTests(LocalFixture):
                     self.assertEqual(dist.BUILD / "packs/base.sypack", Path(env["SHIYUN_BASE_PACK"]))
                     self.assertEqual(dist.BUILD / "packs/drinks-soups.sypack", Path(env["SHIYUN_DRINKS_SOUPS_PACK"]))
                     self.assertEqual(dist.BUILD / "packs/western.sypack", Path(env["SHIYUN_WESTERN_PACK"]))
-                    self.assertEqual(dist.BUILD / "generated", Path(env["SHIYUN_BAKED"]))
+                    self.assertNotIn("SHIYUN_BAKED", env)
                     self.assertEqual(patterns / "shiyun-red.sypack", Path(env["SHIYUN_EGG_PATTERN"]))
+
+    def test_missing_or_mismatched_official_release_stops_before_other_work(self):
+        def fail(argv, **kwargs):
+            if ":app:prepareBasePack" in argv:
+                raise subprocess.CalledProcessError(1, argv)
+        self.run.side_effect = fail
+        with self.assertRaises(subprocess.CalledProcessError):
+            local_build.build(TAG, self.output, True)
+        self.assertEqual(1, self.run.call_count)
+        self.stage.assert_not_called()
 
     def test_no_rebuild_over_a_previous_preview_or_without_sdk(self):
         self.output.mkdir()

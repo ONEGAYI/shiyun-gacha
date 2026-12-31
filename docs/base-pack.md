@@ -21,6 +21,38 @@
 
 只有初次交付会把随附包放在已有启用包的下方。同 ID 已安装时保留原版，不自动替换；停用或卸载后也不会在重启时自动恢复。第三方包和随附包都按同一完整路径、同一排序选取文件。安装前请自己核对来源，包名和作者名不是签名。
 
+## 准备随附包
+
+构建家庭版只需要 `shiyun-food` 交付的成品，不用检出餐品仓或重做 77 道菜。把该仓 `build/release/` 的**内容**复制到应用仓根目录的 `official/`，或将环境变量 `SHIYUN_OFFICIAL` 设为发布目录的绝对路径。两种方式都可用本地文件，不联网取最新版。
+
+| 发布目录中的文件 | 用途 |
+| --- | --- |
+| `base.sypack`、`drinks-soups.sypack`、`western.sypack` | 随附的三个原包，文件名不带版本号 |
+| `catalog.json` | 餐品、所属包、分栏和标签的目录 |
+| `catalog.csv`、`plates.json`、`bowl.json` | 实包体积与面数、76 道食器及红烧肉饭的画质报告 |
+| `legacy/` | 仅复建独立审片、旧食器和题字时另需；家庭版不用 |
+
+按[一键构建环境](../README.md#在电脑上一键构建)准备工具，在应用仓根目录运行：
+
+~~~powershell
+.\gradlew.bat :app:prepareBasePack
+.\shiyun-pack.cmd validate app/build/packs/base.sypack
+.\shiyun-pack.cmd validate app/build/packs/drinks-soups.sypack
+.\shiyun-pack.cmd validate app/build/packs/western.sypack
+~~~
+
+`build.cmd` 也会自动准备随附包。Gradle 依赖已缓存时可以加 `--offline`。[构建任务](../app/build.gradle)调用[成品校验器](../tools/pack/official.py)，对照[锁定快照](../art/official.lock.json)核对三包、目录和报告。缺件或不符时先换回匹配的整套成品，不要改锁跳过检查。
+
+成功后，从 `app/build/packs/` 取单独转发给手机的 `.sypack`，从 `app/build/reports/base-pack/` 查实包与画质报告。只有三包进入 `assets/packs/`；公共按钮和食记字形由应用单独制作，不随菜停用。只查[样片室文字菜单](../tools/screening/README.md#像在手机上一样搜菜)、跑日常菜单单测或核对下方餐品清单时，仓内快照就够了。
+
+## 从制作原件重建
+
+改官方菜名、标签、配方或模型，在 **shiyun-food** 做。两个仓库用制作套件 ZIP 和发布目录交换文件，不要求放在相邻目录。
+
+1. **导出套件**：应用仓根目录运行 `python -B tools/release/creator_kit.py --output build/shiyun-pack-kit-1.0.0.zip`。把 ZIP 原样交给餐品仓。套件按 `SDK_VERSION` 单独计版；餐品仓的 `sdk.lock.json` 固定套件版本和文件摘要。第三方作者可直接[用套件做三色团子](../tools/pack/SDK.md)。
+2. **制作餐品**：餐品仓准备 JDK 17、独立 `kotlinc`、Blender 5.3.1、Python 3.13、套件中的 `tools/art/requirements-sdk.txt` 依赖和本地楷体。按下方标准制作、验收。在该仓根目录运行 `python -B build.py --sdk "shiyun-pack-kit-1.0.0.zip"`（替换为实际 ZIP 路径），取得 `build/release/`。无需 Android SDK 或应用源码。
+3. **采用新批次**：只有确定更新应用随附内容时，才在应用仓设置 `SHIYUN_OFFICIAL` 指向验收后的完整发布目录（含 `legacy/`），执行 `python -B tools/pack/official.py pin "$env:SHIYUN_OFFICIAL"`。复核锁中的目录、包清单和摘要，同步下方餐品清单，再按[准备随附包](#准备随附包)验证。锁随应用源码保存；不要手改锁或提交成品。
+
 ## 手机出厂标准
 
 **先看实拍，再建模**。新增或重做官方餐品时，每道菜的作者在画轮廓前先完成实物对照：
@@ -31,9 +63,9 @@
 
 **新菜先做轻模，再把面数加给能看见的地方**。先定盘径、底足、食物与食器的接触，以及端盘时的刚性和惯性分组。用手机近景和入格小图看过一遍后，再给碗沿弧线、面皮收褶、食材轮廓加面；盘底和平面不靠均匀细分堆精度。酱汁亮斑、细纹和微小色差优先留给材质。已有高精度制片模型用来对照，不要为缩包回写破坏原件。
 
-1. **登记**：沿用现有餐品生成器时，把配方加入 [MENU](../tools/breakfast/recipes.py)，并在 [官方目录](../art/pack/catalog.json) 写入唯一的 `model`、`id`、显示名、分类和标签。归属字段 `pack` 省略时进基础包；`drinks-soups` 和 `western` 分别进饮品与汤包和西餐包。迁包不改餐品 ID。可用 `aliases` 补上手机搜索别名，用 `description` 写图鉴介绍。预览、题字、分栏和样片室用同一批目录键。保留首批稳定 ID；新增菜不需要在生成器里写死总数或单设预算。手机只看到一份最终模型，不会把三档一起装入包。
-2. **构建**：运行 `./gradlew :app:prepareBasePack`（Windows 用 `gradlew.bat`）。烘焙接触阴影和反光后，[手机交付步骤](../tools/breakfast/mobile_trays.py)从原模依次试 L3、L2、L1，第一档通过即停止。L3 优先合并低误差内边；L2 收紧几何合并；L1 进一步保留顶点精度与原图。带材质槽的模型保留面索引、UV 和活动权重；近邻描边、底足、硬边和指定薄皮受保护。图集不缩尺寸，青花与蛋纹分别选色，避免杯盘渐变出现色环。
-3. **查退档**：在 `app/build/reports/base-pack/` 看 `plates.json` 和 `bowl.json` 的档位、最差指标与被拒绝的原因。对每一档用**同一份未优化食器**锁定取景，比较两个机位。取两张中各指标最差值，不用大块透明背景摊低误差。每个机位都要过线。未通过会重试更细的一档；三档均不合格则停止，先修超标的部位。
+1. **登记**：在 `shiyun-food` 的 `tools/breakfast/recipes.py` 登记配方，在该仓 `art/pack/catalog.json` 写入唯一的原件键 `model`、餐品路径末段 `id`、显示名、分类和[标签](../tools/pack/LABELS.md)，同步所属包清单。归属字段 `pack` 省略时进基础包；`drinks-soups` 和 `western` 分别进饮品与汤包和西餐包。迁包不改餐品 ID。可用 `aliases` 补上手机搜索别名，用 `description` 写图鉴介绍。预览、题字、分栏和样片室用同一批目录键。包内保持目录顺序，跨包展示按手机里的启用顺序。新增菜不需要在生成器里写死总数或单设预算。
+2. **构建**：在餐品仓[从制作原件重建](#从制作原件重建)。烘焙接触阴影和反光后，[手机交付步骤](../tools/breakfast/mobile_trays.py)从原模依次试 L3、L2、L1，第一档通过即停止，每盘只交付一份模型。L3 优先合并低误差内边；L2 收紧几何合并；L1 进一步保留顶点精度与原图。带材质槽的模型保留面索引、UV 和活动权重；近邻描边、底足、硬边和指定薄皮受保护。图集不缩尺寸，青花与蛋纹分别选色，避免杯盘渐变出现色环。
+3. **查退档**：在餐品仓 `build/release/` 看 `plates.json` 和 `bowl.json` 的档位、最差指标与被拒绝的原因。对每一档用**同一份未优化食器**锁定取景，比较两个机位。取两张中各指标最差值，不用大块透明背景摊低误差。每个机位都要过线。未通过会重试更细的一档；三档均不合格则停止，先修超标的部位。
 4. **查预算**：打开同目录的 `catalog.csv`，按 `pack` 分组，再按 `packed_bytes` 从大到小看。它包括模型、贴图、预览、题字和定义在 ZIP 中实际占用的压缩字节。整包另计共享资源和 ZIP 头。超标时调整配方或材质，构建失败不会用不合格包替换上次通过的成品。
 
 | 项目 | 自动检查 |
@@ -44,24 +76,9 @@
 | 新菜预算 | 建议初稿先做到 3 万面以内；交付最多 50,000 面、850 KiB。每个包平均每道 ≤ 680 KiB |
 | 既有资产例外 | 红烧肉饭的独立米粒与图集：72,000 面、1,600 KiB；茶叶蛋双槽：900 KiB。仍计入整包平均值 |
 
-判定以[几何保护](../tools/breakfast/compact.py)、[机位和阈值](../tools/breakfast/tray_quality.py)、[成品预算](../tools/pack/food_cost.py)为准。日常 CI 检查轻量配方、几何、体积和打包规则。构建食器时先用实际导出的网格检查[包子与肉末蒸蛋](../tools/breakfast/test_native_serving.py)，再烘焙、检查两个手机机位。完整发版时还会在成品上检查[米粒与饭面的贴合](../tools/fold/test_rice_real.py)。这里检的是**压缩相对原模的损失**。新造型是否像实物、运动时会不会穿插，仍要在设计新食器或运动方式时看一次真实演出。
+判定以套件的[几何保护](../tools/breakfast/compact.py)、[机位和阈值](../tools/breakfast/tray_quality.py)、[成品预算](../tools/pack/food_cost.py)为准。餐品仓检查配方、包子与肉末蒸蛋的实际网格、米粒与饭面的贴合，以及三包的完整性。两个机位检的是**压缩相对原模的损失**。新造型是否像实物、运动时会不会穿插，仍要在设计新食器或运动方式时看一次真实演出。
 
-## 从制作原件重建
-
-按[一键构建环境](../README.md#在电脑上一键构建)准备工具，在项目根目录运行：
-
-~~~powershell
-.\gradlew.bat :app:prepareBasePack
-.\shiyun-pack.cmd validate app/build/packs/base.sypack
-.\shiyun-pack.cmd validate app/build/packs/drinks-soups.sypack
-.\shiyun-pack.cmd validate app/build/packs/western.sypack
-~~~
-
-双击 `build.cmd` 也会自动执行。构建依赖已缓存时可以加 `--offline`。要单独发给手机，从 `app/build/packs/` 取需要的 `.sypack` 即可。每次构建的资产清点表在 `app/build/reports/base-pack/catalog.csv`，列出每道菜的顶点、三角面、内嵌图集、模型、图片签面和题字字节数，以及独立材质槽。
-
-1. 改[目录原件](../art/pack/catalog.json)，按归属更新[基础包](../art/pack/manifest.json)、[饮品与汤](../art/pack/drinks-soups.json)或[西餐](../art/pack/western.json)清单。`model` 是原件键，`id` 是餐品路径末段；各包内保持目录顺序，跨包展示按手机里的启用顺序。标签键见[分栏对照](../tools/pack/LABELS.md)。换名称时还要核对[题字原件](../tools/breakfast/feast_type.py)及[红烧肉饭题字](../app/dinner.gradle)。
-2. [Gradle](../app/build.gradle)从[早餐食器](../tools/breakfast/tray_mesh.py)和[晚餐食器](../tools/fold/tray.py)烘焙真实网格，再按手机出厂标准优化。茶叶蛋以[原片的蛋和青花盘](../tools/art/players/export.py)为底稿，调整卵形与茶色，裂纹只画进可替换的蛋纹图。[装配脚本](../tools/pack/base.py)还原两张材质图及各自的 UV，保留面、顶点色、法线、环境遮蔽和活动权重。盘身布局为 `plate-v1`，蛋纹布局为 `egg-v1`。
-3. `buildBasePack` 用通用 [CLI](../tools/pack/cli.py) 的 `build` 校验源目录、打包再验成品。临时文件不在 Android 资产目录。三包都通过后，`prepareBasePack` 才会将它们同步到 `assets/packs/`；公共按钮和食记字形不随菜停用。旧网格、目录小图、字模及打出的包不作为制作原件提交。
+茶叶蛋沿用青花盘，裂纹只画进可替换的蛋纹图。装配时还原两张材质图及各自的 UV，保留面、顶点色、法线、环境遮蔽和活动权重。盘身布局为 `plate-v1`，蛋纹布局为 `egg-v1`。
 
 ## 只替换正式茶叶蛋的蛋纹
 
@@ -85,7 +102,7 @@ python -B tools/pack/egg_patterns.py build/patterns
 
 ## 餐品清单
 
-本次新增 [23 道午餐](../tools/breakfast/LUNCH.md#130--配一桌家常菜)和[西餐、饮品共 6 道](../tools/breakfast/THEMES.md)。原 48 道沿用餐品 ID、定义、题字和模型。单杯豆浆和豆浆油条共用[青花杯配方](../tools/breakfast/soyware.py)，各自的包内都有完整模型。
+本批餐品在原 48 道基础上增加 23 道午餐和 6 道西餐、饮品。原 48 道沿用餐品 ID、定义、题字和模型。单杯豆浆和豆浆油条共用青花杯配方，各自的包内都有完整模型。菜名、分类和归属见[随附包快照](../art/official.lock.json)；配方和实拍对照由 `shiyun-food` 维护。
 
 | 包名 | 道数 | 实际字节 | 每道平均 |
 | --- | ---: | ---: | ---: |

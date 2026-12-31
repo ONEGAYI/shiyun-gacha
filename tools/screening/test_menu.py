@@ -1,4 +1,4 @@
-"""正式片名和官方菜单来自稳定路径和手机菜谱，不改变用户文件。"""
+"""正式片名和官方菜单来自稳定路径和随附包快照，不改变用户文件。"""
 import json
 from pathlib import Path
 import sys
@@ -9,7 +9,7 @@ import zipfile
 
 import history
 import room_server
-from menu_catalog import CATALOG, menu_assets
+from menu_catalog import menu_assets
 from package_room import MODULES, publish
 
 
@@ -61,7 +61,9 @@ class MenuTests(unittest.TestCase):
     def test_phone_catalog_and_stills_only(self):
         data = json.loads(menu_assets(None)["menu.json"])
         self.assertEqual(["类别", "口味", "做法", "食材"], [a["name"] for a in data["axes"]])
-        foods = json.loads(CATALOG.read_text(encoding="utf-8"))["foods"]
+        lock = Path(__file__).resolve().parents[2] / "art/official.lock.json"
+        foods = json.loads(lock.read_text(encoding="utf-8"))["catalog"]["foods"]
+        self.assertEqual(["shiyun:food/" + f["id"] for f in foods], [x["id"] for x in data["items"]])
         self.assertEqual([f["name"] for f in foods], [x["name"] for x in data["items"]])
         egg = next(x for x in data["items"] if x["id"] == "shiyun:food/egg")
         self.assertEqual("茶叶蛋", egg["name"])
@@ -90,8 +92,7 @@ class ThemeMenuTests(unittest.TestCase):
         self.base = self.packs / "base.sypack"
         self.western = self.packs / "western.sypack"
         self.drinks = self.packs / "drinks-soups.sypack"
-        catalog = root / "catalog.json"
-        catalog.write_text(json.dumps({
+        catalog = {
             "facets": {"method": {"name": "做法", "tags": {"boiled": "水煮"}}},
             "foods": [
                 dict(id="coffee", name="咖啡", categories=["饮品"], tags=[], pack="drinks-soups"),
@@ -99,8 +100,10 @@ class ThemeMenuTests(unittest.TestCase):
                 dict(id="ramen", name="拉面", categories=["主食"], tags=["boiled"], pack="western"),
                 dict(id="cola", name="可乐", categories=["饮品"], tags=[], pack="drinks-soups"),
             ],
-        }), encoding="utf-8")
-        self.enterContext(patch("menu_catalog.CATALOG", catalog))
+        }
+        self.lock = root / "official.lock.json"
+        self.lock.write_text(json.dumps({"format": 1, "catalog": catalog}), encoding="utf-8")
+        self.enterContext(patch("menu_catalog.OFFICIAL_LOCK", self.lock))
         self.enterContext(patch.object(room_server, "__file__", str(root / "tools/screening/room_server.py")))
 
     def write_pack(self, path, *keys):
@@ -145,6 +148,18 @@ class ThemeMenuTests(unittest.TestCase):
         with zipfile.ZipFile(publish(self.dest, self.base)) as z:
             self.assertEqual(b"base:cola", z.read("static/food/cola.webp"))
             self.assertEqual(b"base:ramen", z.read("static/food/ramen.webp"))
+
+    def test_unknown_lock_format_cannot_replace_the_offline_bundle(self):
+        previous = publish(self.dest)
+        saved = previous.read_bytes()
+        lock = json.loads(self.lock.read_text(encoding="utf-8"))
+        for version in (2, True, 1.0):
+            with self.subTest(version=version):
+                lock["format"] = version
+                self.lock.write_text(json.dumps(lock), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, r"official\.lock\.json"):
+                    publish(self.dest)
+                self.assertEqual(saved, previous.read_bytes())
 
     def test_missing_or_stale_theme_keeps_all_text_and_does_not_replace_the_last_bundle(self):
         text = room_server.assets()

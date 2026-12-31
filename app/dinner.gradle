@@ -65,48 +65,6 @@ tasks.register('prepareDinnerFrames', Exec) {
         '--python-exit-code', '1', '-P', script, '--', fold.get().asFile
 }
 
-// 与纸景分开：换手写签或其他食器时，纸上不能留下红烧肉饭。
-def dishes = layout.buildDirectory.dir('generated/dinner-bowl/assets')
-// 食器由 buildBasePack 收取，不把单独的网格、题字和静帧再装进 APK。
-tasks.register('prepareDinnerBowl') {
-    group = 'art'
-    inputs.files(rootProject.files('tools/fold/tray.py', 'tools/fold/braise.py', 'tools/fold/clay.py',
-        'tools/fold/score.py', 'tools/gust/lens.py', 'tools/sparrow/kitchen.py', 'tools/breakfast/tray_mesh.py',
-        'tools/breakfast/recipes.py', 'tools/breakfast/kitchen.py', 'tools/breakfast/catalog_stills.py',
-        'tools/breakfast/compact.py', 'tools/breakfast/mobile_trays.py', 'tools/breakfast/tray_quality.py',
-        'tools/breakfast/feast_type.py', 'art/fold/05.png', 'art/fold/06.png'))
-        .withPathSensitivity(PathSensitivity.RELATIVE)
-    def font = providers.environmentVariable('SHIYUN_CALLIGRAPHY').getOrElse('simkai.ttf')
-    inputs.property('font', font)
-    if (new File(font).isAbsolute()) inputs.file(font)
-    inputs.property('blender', blender)
-    inputs.property('python', python)
-    def quality = layout.buildDirectory.file('reports/base-pack/bowl.json')
-    outputs.dir(dishes)
-    outputs.file(quality)
-    doLast {
-        def root = dishes.get().asFile
-        def mesh = new File(root, 'feast/mesh')
-        project.exec {
-            workingDir rootProject.projectDir
-            commandLine blender, '-b', '--factory-startup', '--disable-autoexec', '-noaudio', '-t', '8',
-                '--python-exit-code', '1', '-P', 'tools/fold/tray.py', '--', mesh
-        }
-        project.exec {
-            workingDir rootProject.projectDir
-            commandLine python, '-B', 'tools/breakfast/mobile_trays.py', mesh, quality.get().asFile
-        }
-        project.exec {
-            workingDir rootProject.projectDir
-            commandLine python, '-B', 'tools/breakfast/catalog_stills.py', mesh, new File(root, 'feast/catalog')
-        }
-        project.exec {
-            workingDir rootProject.projectDir
-            commandLine python, '-B', 'tools/breakfast/feast_type.py', root, 'braise', '红烧肉饭'
-        }
-    }
-}
-
 def dinner = tasks.register('prepareDinner', Sync) {
     group = 'art'
     dependsOn rail, paper, trim

@@ -37,22 +37,19 @@ def build(tag: str, output: Path, offline: bool) -> None:
     def run(*argv):
         subprocess.run(argv, cwd=dist.ROOT, env=env, check=True)
 
-    run(*python, "-m", "unittest", "discover", "-s", "tools/release", "-p", "test_*.py", "-v")
-    for test in ("test_compact.py", "test_*_real.py", "test_mobile_trays.py", "test_tray_quality.py"):
-        run(*python, "-m", "unittest", "discover", "-s", "tools/breakfast", "-p", test, "-v")
+    # 先按应用仓锁核对食品仓交付。配方、米粒贴合与原件对照在食品仓出厂前检查。
     run(*gradle, ":app:prepareBasePack")
-    # 复用本次手机包的成品；只检查米粒与饭面的贴合，不再导出或烘焙。
-    run(env.get("BLENDER", "blender"), "-b", "--factory-startup", "--disable-autoexec", "-noaudio",
-        "-t", "2", "--python-exit-code", "1", "-P", "tools/fold/test_rice_real.py",
-        "--", "app/build/generated/dinner-bowl/assets/feast/mesh")
+    run(*python, "-m", "unittest", "discover", "-s", "tools/release", "-p", "test_*.py", "-v")
+    for test in ("test_compact.py", "test_kitchen.py", "test_tray_core.py", "test_catalog_stills.py",
+                 "test_mobile_trays.py", "test_tray_quality.py"):
+        run(*python, "-m", "unittest", "discover", "-s", "tools/breakfast", "-p", test, "-v")
     # egg_patterns.py 只收空目录。预演和正式发布各自生成测试用的蛋纹，不动旧文件。
     with TemporaryDirectory(prefix="shiyun-patterns-") as patterns:
         run(*python, "tools/pack/egg_patterns.py", patterns)
         env = dict(env, SHIYUN_BASE_PACK=str(dist.BUILD / "packs/base.sypack"),
                    SHIYUN_DRINKS_SOUPS_PACK=str(dist.BUILD / "packs/drinks-soups.sypack"),
                    SHIYUN_WESTERN_PACK=str(dist.BUILD / "packs/western.sypack"),
-                   SHIYUN_EGG_PATTERN=str(Path(patterns) / "shiyun-red.sypack"),
-                   SHIYUN_BAKED=str(dist.BUILD / "generated"))
+                   SHIYUN_EGG_PATTERN=str(Path(patterns) / "shiyun-red.sypack"))
         run(*python, "-m", "unittest", "discover", "-s", "tools/pack", "-p", "test_*.py", "-v")
         run(*python, "tools/test_family_build.py", "-v")
         # 实包来自环境变量，不在单测任务的增量输入里。只重跑单测，三餐和食器复用 Gradle 任务图。

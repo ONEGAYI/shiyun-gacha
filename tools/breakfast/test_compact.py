@@ -5,7 +5,7 @@ import zlib
 import numpy as np
 
 from compact import compact
-from tray_mesh import pack
+from tray_core import pack
 
 
 def sheet(n=16):

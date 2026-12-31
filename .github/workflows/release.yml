@@ -2,6 +2,11 @@ name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      official_url:
+        description: 食品仓成品的公开 HTTPS 目录（须与应用仓锁一致）
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -25,7 +30,7 @@ jobs:
           set -euo pipefail
           version='v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}'
           if [[ ! "$GITHUB_REF" =~ ^refs/tags/$version$ ]]; then
-            echo "::error::请指定正式标签：gh workflow run release.yml --ref vX.Y.Z"
+            echo "::error::请指定正式标签和成品目录：gh workflow run release.yml --ref vX.Y.Z -f official_url=成品目录"
             exit 1
           fi
           repo="repos/$GITHUB_REPOSITORY"
@@ -65,6 +70,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       release_tag: ${{ github.ref_name }}
+      official_url: ${{ inputs.official_url }}
 
   sign:
     name: 正式签名与证书校验

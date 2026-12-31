@@ -25,13 +25,8 @@ gradle.taskGraph.whenReady {
         assert inputs.properties.renderDevice == 'CPU' : name
         assert device in inputs.files.files : name
     }
-    ['prepareDinnerBowl', 'prepareThreeTakes'].each { name ->
-        assert font in tasks.named(name).get().inputs.files.files : name
-    }
+    assert font in tasks.named('prepareThreeTakes').get().inputs.files.files
     assert file('tools/lunch/river/room_grid.py') in tasks.named('prepareLunchRoom').get().inputs.files.files
-    ['compact.py', 'mobile_trays.py', 'tray_quality.py', 'catalog_stills.py'].each { component ->
-        assert file('tools/breakfast/' + component) in tasks.named('prepareDinnerBowl').get().inputs.files.files : component
-    }
     def paper = tasks.named('prepareDinnerPaper').get()
     def rail = tasks.named('prepareDinnerRail').get()
     def stock = tasks.named('prepareDinnerStock').get()
@@ -41,6 +36,8 @@ gradle.taskGraph.whenReady {
         assert file('tools/fold/score.py') in task.inputs.files.files : task.name
     }
     assert !gradle.taskGraph.hasTask(':prepareDinnerFrames')
+    // 红烧肉饭由审片入口单独导入；其增量输入由 test_family_build.py 检查。
+    assert !gradle.taskGraph.hasTask(':prepareDinnerBowl')
     assert live instanceof Sync
     assert live.destinationDir == file('build/generated/dinner-live/assets')
     assert rail.outputs.files.files*.name.toSet() == ['rail.bin', 'hinges.bin'].toSet()

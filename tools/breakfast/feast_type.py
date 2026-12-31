@@ -1,31 +1,39 @@
-"""为仅在原型使用的展示字制版。安装包不携带字体。"""
-import os
+"""制作桌面与食记的公共字模，或按指定键与文字制作单张题字。"""
+import argparse
+import json
 import sys
 from pathlib import Path
-from PIL import Image, ImageFont, ImageDraw
-from recipes import MENU
 
-def stamp(out, key, label, font):
-    x,y,r,b = font.getbbox(label)
-    img = Image.new("L", (r-x+12,b-y+12))
-    ImageDraw.Draw(img).text((6-x,6-y),label,font=font,fill=255,stroke_width=1)
-    paper = Image.new("RGBA",img.size,"white")
-    paper.putalpha(img)
-    paper.save(out/(key+".png"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pack"))
+from lettering import render_labels
 
-def render(base, single=None):
-    out = base / "feast" / "ink"
-    out.mkdir(parents=True,exist_ok=True)
-    font = ImageFont.truetype(os.environ.get("SHIYUN_CALLIGRAPHY","simkai.ttf"),106)
-    labels = {r.slug:r.name for r in MENU}
-    labels.update(tea_egg="茶叶蛋",soy_milk="豆浆",home="早市晴光",wall="今日食签",
-                  menu="早市食单",open="今天吃什么",accept="就吃这个",again="整餐重抽",
-                  mix="今日搭配",book="食记",mark="食运降临",finish="用餐愉快")
+
+BUTTONS = dict(home="早市晴光", wall="今日食签", menu="早市食单", open="今天吃什么",
+               accept="就吃这个", again="整餐重抽", mix="今日搭配", book="食记",
+               mark="食运降临", finish="用餐愉快")
+
+
+def render(base, single=None, *, buttons_only=False):
     if single is not None:
         labels = dict([single])
-    for key,label in labels.items():
-        stamp(out,key,label,font)
-    print("signs",len(labels))
+    elif buttons_only:
+        labels = BUTTONS
+    else:
+        # 旧审片命令还可一次输出按钮和早餐题字，桌面单独构建不需餐品原件。
+        lock = Path(__file__).resolve().parents[2] / "art/official.lock.json"
+        rows = json.loads(lock.read_text(encoding="utf-8"))["catalog"]["foods"]
+        labels = {row["model"]: row["name"] for row in rows if row["model"] != "braise"}
+        labels.update(BUTTONS)
+    render_labels(base, labels)
+    print("signs", len(labels))
 
-if __name__=="__main__":
-    render(Path(sys.argv[1]), sys.argv[2:] or None)
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--buttons-only", action="store_true", help="只画公共字模")
+    parser.add_argument("single", nargs="*", help="单张题字的键和文字")
+    args = parser.parse_args()
+    if args.single and (args.buttons_only or len(args.single) != 2):
+        parser.error("请指定 --buttons-only，或提供单张题字的键和文字")
+    render(args.out, args.single or None, buttons_only=args.buttons_only)

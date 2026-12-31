@@ -1,5 +1,6 @@
 """发版与本机试演共用资产；发布入口须校验身份、版本与实际附件。"""
 from contextlib import redirect_stderr, redirect_stdout
+import hashlib
 import io
 import json
 import os
@@ -10,6 +11,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
+import creator_kit
 import distribution as dist
 
 
@@ -105,12 +107,19 @@ class DistributionTests(unittest.TestCase):
         packs = {slug: build / f"packs/{slug}.sypack" for slug in PACKS}
         apk.parent.mkdir(parents=True)
         (build / "packs").mkdir()
+        lock = {"format": 1, "packs": {}}
         with ZipFile(apk, "w") as archive:
             for slug, source in packs.items():
                 source.write_bytes(pack(f"@shiyun/{slug}", PACKS[slug][1]))
                 archive.writestr(f"assets/packs/{source.name}", source.read_bytes())
+                lock["packs"][slug] = {
+                    "manifest": {"format": 1, "id": f"@shiyun/{slug}", "version": PACKS[slug][1]},
+                    "sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+                }
             # 有残留时逐条列出；stage 是旁路诊断，不额外阻断或重打 APK。
             archive.writestr("assets/fold/frames/001.jpg", b"legacy")
+        (root / "art").mkdir()
+        (root / "art/official.lock.json").write_text(json.dumps(lock), encoding="utf-8")
 
         self.validated = []
 
@@ -122,7 +131,7 @@ class DistributionTests(unittest.TestCase):
                 args[-1].write_text("家庭版\n", encoding="utf-8")
             else:
                 self.assertEqual("tools/release/creator_kit.py", script)
-                args[-1].write_bytes(b"kit")
+                creator_kit.publish(args[-1])
 
         self.enterContext(patch.multiple(dist, ROOT=root, BUILD=build, OUT=cloud))
         # Windows 清空再写回系统环境会丢失空值变量（如 GIT_CONFIG_VALUE_0）。
@@ -176,6 +185,7 @@ class DistributionTests(unittest.TestCase):
                 self.assertIn(PACKS[slug][0], text)
             self.assertIn("从手机导入资源包", text)
             self.assertIn("shiyun-pack-kit-v1.2.3.zip", text)
+            self.assertIn(f"套件版本 {creator_kit.SDK_VERSION}", text)
             self.assertNotRegex(text, r"\.probe\b|试演版|本机测试版")
             self.assertIn(f"https://github.com/{repo}/blob/v1.2.3/docs/pack-developer.md", text)
 
@@ -184,6 +194,23 @@ class DistributionTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             dist.stage("1.2.3", 15, "")
         self.assertCountEqual([p.name for p in cloud.iterdir()], [n for n in STAGED if n != "notes.md"])
+
+    def test_reject_incomplete_or_changed_creator_archive_before_handing_off_the_apk(self):
+        root, _, _, _, _, _ = self.stage_fixture()
+        for changed in ("missing", "version"):
+            def bad_kit(path):
+                with ZipFile(path, "w") as archive:
+                    for name, data in creator_kit.contents():
+                        if changed == "missing" and name == "tools/breakfast/kitchen.py":
+                            continue
+                        if changed == "version" and name == "SDK_VERSION":
+                            data = b"0.0.0\n"
+                        archive.writestr(name, data)
+            output = root / changed
+            with self.subTest(changed=changed), patch.object(creator_kit, "publish", side_effect=bad_kit):
+                with self.assertRaisesRegex(ValueError, "套件"):
+                    dist.stage("1.2.3", 15, "", output=output)
+                self.assertFalse((output / "family-unsigned.apk").exists())
 
     def reject_archive(self, apk, entries):
         with ZipFile(apk, "w") as archive:
@@ -220,9 +247,44 @@ class DistributionTests(unittest.TestCase):
                     source.write_bytes(changed)
                     self.reject_archive(apk, (files | {slug: changed}).items())
             with self.subTest(slug=slug, reason="同版本不同内容"):
-                source.write_bytes(pack(f"@shiyun/{slug}", PACKS[slug][1], description="changed"))
+                changed = pack(f"@shiyun/{slug}", PACKS[slug][1], description="changed")
+                source.write_bytes(changed)
                 self.reject_archive(apk, files.items())
             source.write_bytes(files[slug])
+            with self.subTest(slug=slug, reason="只有 APK 内的包被替换"):
+                self.reject_archive(apk, (files | {slug: changed}).items())
+
+    def test_matching_apk_and_sidecars_must_still_be_the_locked_release(self):
+        root, _, packs, cloud, _, _ = self.stage_fixture()
+        path = root / "art/official.lock.json"
+        original = path.read_text(encoding="utf-8")
+        for slug in packs:
+            for field in ("sha256", "manifest", "manifest-format"):
+                with self.subTest(slug=slug, changed=field):
+                    lock = json.loads(original)
+                    record = lock["packs"][slug]
+                    if field == "sha256":
+                        record[field] = "0" * 64
+                    elif field == "manifest":
+                        record[field]["description"] = "同版本的另一份清单"
+                    else:
+                        record["manifest"]["format"] = True
+                    path.write_text(json.dumps(lock), encoding="utf-8")
+                    output = root / f"{slug}-{field}"
+                    with self.assertRaisesRegex(ValueError, slug):
+                        dist.stage("1.2.3", 15, "v1.2.3", output=output)
+                    self.assertFalse(output.exists())
+        for field, value in (("format", True), ("packs", {})):
+            with self.subTest(invalid=field):
+                path.write_text(json.dumps(json.loads(original) | {field: value}), encoding="utf-8")
+                output = root / field
+                with self.assertRaisesRegex(ValueError, "official.lock.json"):
+                    dist.stage("1.2.3", 15, "", output=output)
+                self.assertFalse(output.exists())
+        path.unlink()
+        with self.assertRaisesRegex(FileNotFoundError, "official.lock.json"):
+            dist.stage("1.2.3", 15, "")
+        self.assertFalse(cloud.exists())
 
     def test_stage_warns_when_report_directory_unavailable_without_changing_delivery(self):
         root, apk, _, cloud, _, _ = self.stage_fixture()

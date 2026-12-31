@@ -174,12 +174,6 @@ def extra = layout.buildDirectory.dir('three-materials')
 def films = fileTree('src/main/materials') { include specials }
 def lens = compileMaterials('compileThreeMaterials', extra.map { it.dir('materials') }, films)
 
-// 同一套食器只导出一次。默认从家庭包读 DishMesh，独立开席审片仍从自身读取。
-def host = feast ? 'animatic' : 'probe'
-def compileHost = "compile${host.capitalize()}Kotlin"
-// 与 V19 的七视角资源物理隔离；在旧工作目录增量编译也不打入残留的 140 张贴图。
-def generated = layout.buildDirectory.dir('generated/feast-trays/assets')
-def trays = generated.map { it.dir('feast/mesh') }
 def surfaces = layout.buildDirectory.dir('generated/feast-table/assets')
 def table = tasks.register('prepareFeastTable',Exec) {
     workingDir rootProject.projectDir
@@ -188,68 +182,138 @@ def table = tasks.register('prepareFeastTable',Exec) {
     commandLine providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python'), '-B',
         'tools/breakfast/feast_worktop.py',surfaces.get().asFile
 }
-// 模型直接从菜谱和本变体的 Kotlin 几何导出。仅合并资产时需要，不让编译依赖自己的结果。
-def mesh = tasks.register('prepareFeastPlates') {
-    def source=rootProject.file('tools/breakfast')
-    def actor=layout.buildDirectory.dir('generated/shiyun/assets/stage/acting')
-    def python=providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python')
-    def blender=providers.environmentVariable('BLENDER').getOrElse('blender')
+// Gradle 默认忽略后来放回输出目录的文件。发现多余文件时也要重做白名单同步。
+def exactFiles = { directory, paths ->
+    def folder = directory.get()
+    folder.asFileTree.files == paths.collect { folder.file(it).asFile }.toSet()
+}
+
+// 桌面和食记的按钮由应用画，家庭版不读逐菜题字和历史审片素材。
+def buttons = ['home', 'wall', 'menu', 'open', 'accept', 'again', 'mix', 'book', 'mark', 'finish']
+    .collect { "feast/ink/${it}.png".toString() }
+def controls = layout.buildDirectory.dir('generated/feast-controls/assets')
+def controlsTask = tasks.register('prepareFeastControls', Exec) {
     group = 'art'
-    dependsOn compileHost, 'syncStageAssets'
-    inputs.property('blender',blender)
-    inputs.property('python',python)
-    inputs.files(fileTree(source) {
-        include '*.py','WritePlates.java'
-        exclude 'test_*','feast_type.py','feast_worktop.py'
-    }).withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.files(new File(source,'test_signatures.py'), new File(source,'test_native_serving.py'))
-        .withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.files(actor.map { it.asFileTree.matching { include 'acting.bin','egg.glb','plate.glb' } })
-    def quality = layout.buildDirectory.file('reports/base-pack/plates.json')
-    outputs.dir(trays)
-    outputs.file(quality)
+    workingDir rootProject.projectDir
+    def python = providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python')
+    def font = providers.environmentVariable('SHIYUN_CALLIGRAPHY').getOrElse('simkai.ttf')
+    inputs.properties(python: python, font: font)
+    if (new File(font).isAbsolute()) inputs.file(font)
+    inputs.files(rootProject.files('tools/breakfast/feast_type.py', 'tools/pack/lettering.py'))
+    outputs.dir(controls)
+    outputs.upToDateWhen { exactFiles(controls, buttons) }
+    def rendered = new File(temporaryDir, 'assets')
+    commandLine python, '-B', 'tools/breakfast/feast_type.py', rendered, '--buttons-only'
+    doFirst { project.delete(rendered) }
     doLast {
-        def kotlin=tasks.named(compileHost).get().destinationDirectory.get().asFile
-        def runtime=configurations["${host}CompileClasspath"].filter { it.name.startsWith('kotlin-stdlib-') }
-        def shapes=new File(temporaryDir,'shapes')
-        def seats=new File(temporaryDir,'seats')
-        project.delete(seats)
-        project.exec {
-            commandLine new File(System.getProperty('java.home'),'bin/java'),'-cp',
-                project.files(kotlin,runtime).asPath,new File(source,'WritePlates.java'),shapes
+        if (!buttons.every { new File(rendered, it).isFile() }) throw new GradleException('缺少公共按钮字模')
+        project.sync {
+            from(rendered) { include buttons }
+            into controls
         }
-        // 复用这次导出的 Kotlin 原件；烘焙前查包脚、肉末和酱心。
-        project.exec {
-            workingDir source
-            environment 'SHIYUN_NATIVE_SHAPES', shapes.absolutePath
-            commandLine python, '-B', '-m', 'unittest', 'test_signatures', 'test_native_serving', '-v'
-        }
-        project.exec {
-            workingDir rootProject.projectDir
-            environment 'PYTHONDONTWRITEBYTECODE','1'
-            environment 'PYTHONUTF8','1'
-            environment 'TEMP',temporaryDir.absolutePath
-            environment 'TMP',temporaryDir.absolutePath
-            commandLine blender, '--background','--factory-startup','--disable-autoexec','-t','8',
-                '--python-exit-code','1','-P',new File(source,'tray_mesh.py'),'--',
-                seats,shapes,actor.get().asFile
-        }
-        def files=fileTree(seats){ include '*.tray' }
-        project.exec {
-            workingDir rootProject.projectDir
-            commandLine python, '-B', new File(source, 'mobile_trays.py'), seats, quality.get().asFile
-        }
-        project.sync { from files; into trays }
     }
 }
-afterEvaluate {
-    def compiled=tasks.named(compileHost)
-    mesh.configure {
-        inputs.files(compiled.map { it.destinationDirectory.get().asFileTree.matching {
-            include '**/DishMesh*.class'
-        } }).withPathSensitivity(PathSensitivity.RELATIVE)
+
+// 家庭版只校验本地发行目录。制菜、压缩和画质测量在餐品仓完成。
+def releaseDir = rootProject.file(providers.environmentVariable('SHIYUN_OFFICIAL').getOrElse('official'))
+def packLock = rootProject.file('art/official.lock.json')
+def officialAssets = layout.buildDirectory.dir('generated/base-pack/assets')
+def archives = ['base.sypack', 'drinks-soups.sypack', 'western.sypack']
+def reports = ['catalog.csv', 'plates.json', 'bowl.json']
+def officialFiles = archives.collect { layout.buildDirectory.file("packs/$it") }
+android.sourceSets.probe.assets.srcDir(officialAssets)
+def bakePack = tasks.register('buildBasePack', Exec) {
+    group = 'art'
+    workingDir rootProject.projectDir
+    def python = providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python')
+    inputs.property('python', python)
+    inputs.file(packLock)
+    inputs.files(rootProject.files('tools/pack/official.py', 'tools/pack/collection.py',
+        'tools/pack/food_cost.py', 'tools/pack/sypack.py', 'tools/pack/tray_model.py',
+        'tools/breakfast/tray_quality.py')).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files((archives + reports + 'catalog.json').collect { new File(releaseDir, it) })
+    outputs.files(officialFiles, reports.collect { layout.buildDirectory.file("reports/base-pack/$it") })
+    environment 'PYTHONUTF8', '1'
+    commandLine python, '-B', 'tools/pack/official.py', 'prepare', releaseDir, layout.buildDirectory.get().asFile
+}
+// 所有包都验收后才执行 Sync，撤下的主题不会因上次构建残留而进入 APK。
+def packTask = tasks.register('prepareBasePack', Sync) {
+    group = 'art'
+    dependsOn bakePack
+    outputs.upToDateWhen { exactFiles(officialAssets, archives.collect { "packs/$it".toString() }) }
+    from(officialFiles) { into 'packs' }
+    into officialAssets
+}
+tasks.matching {
+    it.name in ['mergeProbeAssets', 'generateProbeLintVitalReportModel', 'lintVitalAnalyzeProbe',
+                'generateProbeLintReportModel', 'lintAnalyzeProbe']
+}.configureEach { dependsOn packTask }
+
+// 独立审片仍读取 TR01、菜名题字和小图，不把它们并入家庭版。
+// 用锁里的模型键（不是餐品 ID）列出每个必需文件；Sync 本身会静默跳过缺件。
+def legacy = { String taskName, String folder, Closure filesFor ->
+    tasks.register(taskName) {
+        group = 'art'
+        def source = new File(releaseDir, "legacy/${folder}/assets")
+        def target = layout.buildDirectory.dir("generated/${folder}/assets")
+        def lock = new groovy.json.JsonSlurper().parse(packLock, 'UTF-8')
+        def models = lock.catalog.foods*.model - 'braise'
+        if (lock.format != 1 || !models || !models.every { it ==~ /[a-z0-9_-]{1,60}/ }) {
+            throw new GradleException('请恢复 art/official.lock.json 的审片目录')
+        }
+        def paths = filesFor(models)
+        def extras = folder == 'feast-signs' ? buttons : []
+        inputs.file(packLock)
+        inputs.files(paths.collect { new File(source, it) })
+        if (extras) {
+            dependsOn controlsTask
+            inputs.files(extras.collect { path -> controls.map { it.file(path) } })
+        }
+        outputs.dir(target)
+        outputs.upToDateWhen { exactFiles(target, paths + extras) }
+        doLast {
+            // 整组核验成功才替换旧版，避免输入正在更新时把未核验的文件交给审片。
+            def verified = new File(temporaryDir, 'assets')
+            try {
+                paths.each { path ->
+                    def file = new File(source, path)
+                    if (!file.isFile()) {
+                        throw new GradleException("缺少审片素材 $file，请将 SHIYUN_OFFICIAL 指向含 legacy/ 的发布目录")
+                    }
+                    def data = file.bytes
+                    def digest = java.security.MessageDigest.getInstance('SHA-256').digest(data).encodeHex().toString()
+                    if (digest != lock.legacy?.get("${folder}/assets/$path".toString())) {
+                        throw new GradleException("审片素材与 art/official.lock.json 不符：$file")
+                    }
+                    def staged = new File(verified, path)
+                    staged.parentFile.mkdirs()
+                    staged.bytes = data
+                }
+                project.sync {
+                    from(verified) { include paths }
+                    if (extras) from(controls) { include extras }
+                    into target
+                    duplicatesStrategy = DuplicatesStrategy.FAIL
+                }
+            } finally {
+                project.delete(verified)
+            }
+        }
     }
 }
+def generated = layout.buildDirectory.dir('generated/feast-trays/assets')
+def trays = generated.map { it.dir('feast/mesh') }
+def signs = layout.buildDirectory.dir('generated/feast-signs/assets')
+def mesh = legacy('prepareFeastPlates', 'feast-trays') { models ->
+    models.collect { "feast/mesh/${it}.tray".toString() }
+}
+def stampTask = legacy('prepareFeastInk', 'feast-signs') { models ->
+    models.collect { "feast/ink/${it}.png".toString() }
+}
+legacy('prepareDinnerBowl', 'dinner-bowl') {
+    ['feast/mesh/braise.tray', 'feast/ink/braise.png', 'feast/catalog/braise.png']
+}
+
 // 保留 TR01 静帧检查用的手工任务；家庭版菜单直接拍当前生效的模型。
 def catalog = layout.buildDirectory.dir('generated/feast-catalog/assets')
 tasks.register('prepareFeastCatalog') {
@@ -272,67 +336,6 @@ tasks.register('prepareFeastCatalog') {
         project.sync { from stills; into output }
     }
 }
-def signs = layout.buildDirectory.dir('generated/feast-signs/assets')
-def stampTask = tasks.register('prepareFeastInk', Exec) {
-    workingDir rootProject.projectDir
-    inputs.files(rootProject.file('tools/breakfast/feast_type.py'),rootProject.file('tools/breakfast/recipes.py'))
-    def font = providers.environmentVariable('SHIYUN_CALLIGRAPHY').getOrElse('simkai.ttf')
-    inputs.property('font',font)
-    if (new File(font).isAbsolute()) inputs.file(font)
-    inputs.property('python',providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python'))
-    outputs.dir(signs)
-    commandLine providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python'), '-B',
-        'tools/breakfast/feast_type.py', signs.get().asFile
-}
-
-// 食记和桌面的按钮仍由框架画。只收公共字模，逐菜题字由资源包提供。
-def controls = layout.buildDirectory.dir('generated/feast-controls/assets')
-def controlsTask = tasks.register('prepareFeastControls', Sync) {
-    group = 'art'
-    dependsOn stampTask
-    from(signs) {
-        include(['home','wall','menu','open','accept','again','mix','book','mark','finish']
-            .collect { "feast/ink/${it}.png".toString() })
-    }
-    into controls
-}
-
-// 只同步通过校验的官方包，不把临时文件或旧产物打进应用。
-def officialAssets = layout.buildDirectory.dir('generated/base-pack/assets')
-def officialFiles = ['base', 'drinks-soups', 'western'].collect { name ->
-    layout.buildDirectory.file("packs/${name}.sypack")
-}
-android.sourceSets.probe.assets.srcDir(officialAssets)
-def bakePack = tasks.register('buildBasePack', Exec) {
-    group = 'art'
-    dependsOn mesh, stampTask, 'prepareDinnerBowl'
-    workingDir rootProject.projectDir
-    def python = providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python')
-    def archive = officialFiles.first().get().asFile
-    def report = layout.buildDirectory.file('reports/base-pack/catalog.csv').get().asFile
-    inputs.property('python', python)
-    inputs.files(rootProject.files('art/pack/catalog.json', 'art/pack/manifest.json',
-        'art/pack/drinks-soups.json', 'art/pack/western.json',
-        'tools/pack/base.py', 'tools/pack/food_cost.py', 'tools/pack/cli.py', 'tools/pack/sypack.py', 'tools/pack/tray_model.py',
-        'tools/breakfast/catalog_stills.py', 'tools/breakfast/mobile_trays.py')).withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.dir(trays).withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.dir(signs).withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.dir(layout.buildDirectory.dir('generated/dinner-bowl/assets')).withPathSensitivity(PathSensitivity.RELATIVE)
-    outputs.files(officialFiles, report)
-    environment 'PYTHONUTF8', '1'
-    commandLine python, '-B', 'tools/pack/base.py', layout.buildDirectory.dir('generated').get().asFile, archive, report
-}
-// 所有包都验收后才执行 Sync，撤下的主题不会因上次构建残留而进入 APK。
-def packTask = tasks.register('prepareBasePack', Sync) {
-    group = 'art'
-    dependsOn bakePack
-    from(officialFiles) { into 'packs' }
-    into officialAssets
-}
-tasks.matching {
-    it.name in ['mergeProbeAssets', 'generateProbeLintVitalReportModel', 'lintVitalAnalyzeProbe',
-                'generateProbeLintReportModel', 'lintAnalyzeProbe']
-}.configureEach { dependsOn packTask }
 
 // 变体开关只控制独立审片包。普通分镜和三菜审片都无需准备食器。
 ['probe', 'animatic'].each { name ->
