@@ -74,7 +74,7 @@ def run(folder, report, *, palettes=None):
         raise ValueError(f"{folder} 未找到烘焙食器")
     results = [finish(p, palettes=palettes) for p in paths]
     report.parent.mkdir(exist_ok=True, parents=True)
-    report.write_text(json.dumps(results, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    report.write_text(json.dumps(results, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8", newline="\r\n")
 
 
 if __name__ == "__main__":

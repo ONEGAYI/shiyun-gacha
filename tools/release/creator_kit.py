@@ -6,7 +6,7 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SDK_VERSION = "1.0.0"
+SDK_VERSION = "1.0.1"
 FILES = (
     "shiyun-pack.cmd",
     "tools/pack/cli.py",

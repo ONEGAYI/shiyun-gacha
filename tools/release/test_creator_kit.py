@@ -69,7 +69,7 @@ class CreatorKitTest(unittest.TestCase):
             for path in archive.namelist():
                 if path.endswith((".py", ".cmd", ".json", "/LICENSE")):
                     self.assertEqual((ROOT / path).read_bytes(), archive.read(path), path)
-            self.assertEqual(b"1.0.0\n", archive.read("SDK_VERSION"))
+            self.assertEqual(b"1.0.1\n", archive.read("SDK_VERSION"))
             pins = archive.read("tools/art/requirements.txt").decode().splitlines()
             self.assertEqual(["numpy", "pillow"], sorted(line.split("==")[0].lower() for line in pins))
             advanced = archive.read("tools/art/requirements-sdk.txt").decode().splitlines()

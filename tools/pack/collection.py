@@ -5,6 +5,7 @@ import json
 import ntpath
 from pathlib import Path
 import re
+import shutil
 import struct
 import tempfile
 import zipfile
@@ -31,7 +32,8 @@ def _read(path, entry=None):
 
 def _write_json(path, obj):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(obj, ensure_ascii=False) + "\n", encoding="utf-8")
+    # v1 已交付的包内定义以 CRLF 结尾，换主机不应改变字节。
+    path.write_text(json.dumps(obj, ensure_ascii=False) + "\n", encoding="utf-8", newline="\r\n")
 
 
 def _catalog(catalog, namespace, manifests, default_pack):
@@ -187,7 +189,16 @@ def build(catalog: Path, *, namespace: str, manifests: dict[str, Path], meshes: 
             inventory(package, rows, staged_report, namespace=namespace, pack_name=name, append=bool(staged),
                       special_faces=special_faces, special_kib=special_kib)
             staged[package] = target
-        # 任何一包未通过都不能提前覆盖上一次的成品或总表。
-        for package, target in staged.items():
-            package.replace(target)
-        staged_report.replace(report)
+        # 包与清单是同一批。备份留在各自输出所在卷，后续文件被占用时逆序还原。
+        staged[staged_report] = report
+        with ExitStack() as rollback:
+            for source, target in staged.items():
+                previous = source.with_name(source.name + ".previous")
+                if target.exists():
+                    shutil.copy2(target, previous)
+                source.replace(target)
+                if previous.exists():
+                    rollback.callback(previous.replace, target)
+                else:
+                    rollback.callback(target.unlink, missing_ok=True)
+            rollback.pop_all()

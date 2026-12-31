@@ -7,6 +7,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from PIL import Image
@@ -100,6 +101,35 @@ class CollectionTest(unittest.TestCase):
             self.build(default_pack="snacks")
         for path, expected in backup.items():
             self.assertEqual(expected, path.read_bytes())
+
+    def test_busy_target_rolls_back_replaced_and_new_outputs(self):
+        self.add_pack("bakery")
+        self.source["foods"][1]["pack"] = "bakery"
+        self.build(default_pack="snacks")
+        targets = [*self.outputs.values(), self.report]
+        before = {p: p.read_bytes() for p in targets}
+        self.source["foods"][0]["name"] = "新格子饼"
+        self.source["foods"][1]["name"] = "新面包"
+        replace = Path.replace
+        for busy, fresh in ((targets[1], False), (self.report, False), (self.report, True)):
+            with self.subTest(busy=busy, fresh=fresh):
+                for path, data in before.items():
+                    path.write_bytes(data)
+                if fresh:
+                    targets[0].unlink()
+
+                def install(source, target):
+                    if target == busy:
+                        raise PermissionError("被占用")
+                    return replace(source, target)
+
+                with patch.object(Path, "replace", install), self.assertRaisesRegex(PermissionError, "被占用"):
+                    self.build(default_pack="snacks")
+                for path in targets:
+                    if fresh and path == targets[0]:
+                        self.assertFalse(path.exists())
+                    else:
+                        self.assertTrue(path.read_bytes() == before[path], path.name)
 
     def test_report_cannot_replace_sources_or_packages(self):
         for path in (self.catalog, self.manifests["snacks"], self.ink / "grid.png",

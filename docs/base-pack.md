@@ -49,8 +49,8 @@
 
 改官方菜名、标签、配方或模型，在 **shiyun-food** 做。两个仓库用制作套件 ZIP 和发布目录交换文件，不要求放在相邻目录。
 
-1. **导出套件**：应用仓根目录运行 `python -B tools/release/creator_kit.py --output build/shiyun-pack-kit-1.0.0.zip`。把 ZIP 原样交给餐品仓。套件按 `SDK_VERSION` 单独计版；餐品仓的 `sdk.lock.json` 固定套件版本和文件摘要。第三方作者可直接[用套件做三色团子](../tools/pack/SDK.md)。
-2. **制作餐品**：餐品仓准备 JDK 17、独立 `kotlinc`、Blender 5.3.1、Python 3.13、套件中的 `tools/art/requirements-sdk.txt` 依赖和本地楷体。按下方标准制作、验收。在该仓根目录运行 `python -B build.py --sdk "shiyun-pack-kit-1.0.0.zip"`（替换为实际 ZIP 路径），取得 `build/release/`。无需 Android SDK 或应用源码。
+1. **导出套件**：应用仓根目录运行 `python -B tools/release/creator_kit.py --output build/shiyun-pack-kit-1.0.1.zip`。把 ZIP 原样交给餐品仓。套件按 `SDK_VERSION` 单独计版；餐品仓的 `sdk.lock.json` 固定套件版本和文件摘要。第三方作者可直接[用套件做三色团子](../tools/pack/SDK.md)。
+2. **制作餐品**：餐品仓准备 JDK 17、独立 `kotlinc`、Blender 5.3.1、Python 3.13、套件中的 `tools/art/requirements-sdk.txt` 依赖和本地楷体。按下方标准制作、验收。在该仓根目录运行 `python -B build.py --sdk "shiyun-pack-kit-1.0.1.zip"`（替换为实际 ZIP 路径），取得 `build/release/`。无需 Android SDK 或应用源码。
 3. **采用新批次**：只有确定更新应用随附内容时，才在应用仓设置 `SHIYUN_OFFICIAL` 指向验收后的完整发布目录（含 `legacy/`），执行 `python -B tools/pack/official.py pin "$env:SHIYUN_OFFICIAL"`。复核锁中的目录、包清单和摘要，同步下方餐品清单，再按[准备随附包](#准备随附包)验证。锁随应用源码保存；不要手改锁或提交成品。
 
 ## 手机出厂标准
