@@ -10,6 +10,7 @@ import java.io.File
 import java.io.InputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -63,7 +64,11 @@ class MarketSessionTest {
         }
         override fun refresh(source: MarketSource) = saved.also { calls += "刷新" }
         override fun discardCandidate() { calls += "丢弃" }
-        override fun preview(source: MarketSource, item: MarketItem): ByteArray = byteArrayOf(7)
+        var beforePreview: () -> Unit = {}
+        override fun preview(source: MarketSource, item: MarketItem): ByteArray {
+            beforePreview()
+            return byteArrayOf(7)
+        }
         var beforeDownload: (MarketItem) -> Unit = {}
         override fun download(source: MarketSource, item: MarketItem): MarketFile {
             calls += item.id
@@ -92,6 +97,56 @@ class MarketSessionTest {
     private suspend fun CoroutineScope.idle() {
         val tasks = coroutineContext.job.children.toList()
         withTimeout(5_000) { tasks.joinAll() }
+    }
+
+    @Test fun offscreenPreviewsAreCancellableAndCannotFloodTheWorkerPool() = runBlocking {
+        val items = List(4) { dish("tea$it", "茶$it") }
+        val source = campus.copy(foods = items)
+        feed.saved = listOf(source)
+        val market = open()
+        idle()
+        val entered = AtomicInteger()
+        val ready = CountDownLatch(3)
+        val release = CountDownLatch(1)
+        feed.beforePreview = {
+            entered.incrementAndGet()
+            ready.countDown()
+            assertTrue(release.await(4, TimeUnit.SECONDS))
+        }
+        val jobs = items.map { async(start = CoroutineStart.UNDISPATCHED) { market.preview(source, it) } }
+        try {
+            withContext(Dispatchers.IO) { assertTrue(ready.await(3, TimeUnit.SECONDS)) }
+            jobs.last().cancel()
+            market.close()
+        } finally {
+            release.countDown()
+        }
+        jobs.dropLast(1).forEach { assertNull(it.await()) }
+        jobs.last().join()
+        assertEquals(3, entered.get())
+    }
+
+    @Test fun leavingTheRowInterruptsTheActualPreviewRead() = runBlocking {
+        val item = dish("tea", "茶")
+        val source = campus.copy(foods = listOf(item))
+        feed.saved = listOf(source)
+        val market = open()
+        idle()
+        val started = CountDownLatch(1)
+        val stopped = CountDownLatch(1)
+        feed.beforePreview = {
+            started.countDown()
+            try { Thread.sleep(2500) } catch (e: InterruptedException) {
+                stopped.countDown()
+                throw e
+            }
+        }
+        val task = launch(start = CoroutineStart.UNDISPATCHED) { market.preview(source, item) }
+        assertTrue(started.await(2, TimeUnit.SECONDS))
+        task.cancel()
+        assertTrue(stopped.await(1, TimeUnit.SECONDS))
+        task.join()
+        assertNull(market.view.error)
     }
 
     @Test fun localOpenInspectionAndExplicitConsentAreSeparateAndClosedCallbacksAreIgnored() = runBlocking {

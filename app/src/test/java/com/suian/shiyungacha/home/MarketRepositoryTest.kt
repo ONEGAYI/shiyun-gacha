@@ -8,6 +8,10 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -142,13 +146,10 @@ class MarketRepositoryTest {
     @Test fun cancelledRefreshAfterLastResponseDoesNotCommitANewRevision() {
         val first = open()
         val current = first.subscribe(first.inspect(endpoint)).last()
-        val replacement = "新图".encodeToByteArray()
-        server[endpoint] = author.sign(author.catalog("campus", 2).apply {
-            getJSONArray("foods").getJSONObject(0).put("previewSha256", author.hash(replacement))
-        })
+        val replacement = author.sign(author.catalog("campus", 2))
         val feed = MarketRepository(folder, ::asset) { url, _ ->
-            if (url != image) server.getValue(url).inputStream()
-            else object : java.io.ByteArrayInputStream(replacement) {
+            assertEquals(endpoint, url)
+            object : java.io.ByteArrayInputStream(replacement) {
                 override fun close() { Thread.currentThread().interrupt() }
             }
         }
@@ -159,6 +160,121 @@ class MarketRepositoryTest {
         }
         assertEquals(current, feed.sources().last())
         assertEquals(current, local().sources().last())
+    }
+
+    @Test fun registryChangesDoNotRefetchAnUnchangedPictureAndNewImagesWaitForTheirRow() {
+        val feed = open()
+        val candidate = feed.inspect(endpoint)
+        assertEquals(listOf(endpoint), requests)
+        assertArrayEquals(author.thumb, feed.preview(candidate, candidate.foods.single()))
+        val first = feed.subscribe(candidate).last()
+        repeat(5) { assertArrayEquals(author.thumb, feed.preview(first, first.foods.single())) }
+        assertEquals(listOf(endpoint, image), requests)
+        requests.clear()
+        // 改了菜包版本、缩略图地址和目录版本，图片内容未变。
+        val mirror = "https://cdn.test/new/thumb-coffee.webp"
+        server[endpoint] = author.sign(author.catalog("campus", 2, "1.0.1").apply {
+            getJSONArray("foods").getJSONObject(0).put("preview", mirror)
+        })
+        val same = feed.refresh(first).last()
+        assertArrayEquals(author.thumb, feed.preview(same, same.foods.single()))
+        assertArrayEquals(author.thumb, local().preview(same, same.foods.single()))
+        assertEquals(listOf(endpoint), requests)
+        requests.clear()
+        val changed = "换了图".encodeToByteArray()
+        server[image] = changed
+        server[endpoint] = author.sign(author.catalog("campus", 3, "1.0.2").apply {
+            getJSONArray("foods").getJSONObject(0).put("previewSha256", author.hash(changed))
+        })
+        val next = feed.refresh(same).last()
+        assertNull(feed.preview(same, same.foods.single()))
+        assertEquals(listOf(endpoint), requests)
+        repeat(5) { assertArrayEquals(changed, feed.preview(next, next.foods.single())) }
+        assertEquals(listOf(endpoint, image), requests)
+        assertArrayEquals(changed, local().preview(next, next.foods.single()))
+        assertEquals(1, folder.listFiles()!!.count { it.extension == "webp" })
+    }
+
+    @Test fun aCorruptOrTruncatedThumbnailCanBeRepairedButBadNetworkBytesAreNeverCached() {
+        val feed = open()
+        val source = feed.subscribe(feed.inspect(endpoint)).last()
+        val item = source.foods.single()
+        fun load() = feed.preview(source, item)
+        assertNull(feed.preview(source, item.copy(preview = "https://other.test/thumb-coffee.webp")))
+        for (bad in listOf(ByteArray(author.thumb.size), ByteArray(512 * 1024 + 1))) {
+            server[image] = bad
+            assertNull(load())
+            assertFalse(folder.listFiles()!!.any { it.extension in setOf("webp", "part") })
+        }
+        server[image] = author.thumb
+        assertArrayEquals(author.thumb, load())
+        val cached = folder.listFiles()!!.single { it.extension == "webp" }
+        cached.writeBytes(byteArrayOf(1))
+        assertArrayEquals(author.thumb, load())
+        assertArrayEquals(author.thumb, cached.readBytes())
+        assertEquals(listOf(endpoint, image, image, image, image), requests)
+    }
+
+    @Test fun aFullOrBlockedCacheStillReturnsVerifiedBytesForTheVisibleRow() {
+        val feed = open()
+        val source = feed.subscribe(feed.inspect(endpoint)).last()
+        val item = source.foods.single()
+        val blocked = File(folder, "thumb-${item.previewSha256}.webp")
+        assertTrue(blocked.mkdir())
+        File(blocked, "occupied").writeText("occupied")
+        assertArrayEquals(author.thumb, feed.preview(source, item))
+        assertFalse(folder.listFiles()!!.any { it.extension == "part" })
+        server[image] = byteArrayOf(1)
+        assertNull(feed.preview(source, item))
+    }
+
+    @Test fun slowImageDoesNotBlockUnsubscribeOrReappearAfterIt() {
+        val began = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val feed = MarketRepository(folder, ::asset) { url, _ ->
+            if (url == image) {
+                began.countDown()
+                assertTrue(release.await(5, TimeUnit.SECONDS))
+            }
+            server.getValue(url).inputStream()
+        }
+        val source = feed.subscribe(feed.inspect(endpoint)).last()
+        val io = Executors.newFixedThreadPool(2)
+        try {
+            val job = io.submit<ByteArray?> { feed.preview(source, source.foods.single()) }
+            assertTrue(began.await(3, TimeUnit.SECONDS))
+            io.submit { feed.unsubscribe(source) }.get(2, TimeUnit.SECONDS)
+            release.countDown()
+            assertNull(job.get(3, TimeUnit.SECONDS))
+            assertFalse(folder.listFiles()!!.any { it.extension in setOf("webp", "part") })
+        } finally {
+            release.countDown()
+            io.shutdownNow()
+        }
+    }
+
+    @Test fun simultaneousDetailAndCardShareOneTransfer() {
+        val count = AtomicInteger()
+        val gate = CountDownLatch(1)
+        val feed = MarketRepository(folder, ::asset) { url, _ ->
+            if (url == image) count.incrementAndGet()
+            server.getValue(url).inputStream()
+        }
+        val source = feed.subscribe(feed.inspect(endpoint)).last()
+        assertEquals(0, count.get())
+        val io = Executors.newFixedThreadPool(3)
+        try {
+            val jobs = List(3) { io.submit<ByteArray?> {
+                gate.await()
+                feed.preview(source, source.foods.single())
+            } }
+            gate.countDown()
+            jobs.forEach { assertArrayEquals(author.thumb, it.get(3, TimeUnit.SECONDS)) }
+            assertEquals(1, count.get())
+        } finally {
+            gate.countDown()
+            io.shutdownNow()
+        }
     }
 
     private fun MarketFeed.take(source: MarketSource): ByteArray {
@@ -293,6 +409,7 @@ class MarketRepositoryTest {
         assertThrows(PackError::class.java) { feed.subscribe(candidate) }
         val current = feed.subscribe(feed.inspect(endpoint))
         assertEquals(listOf(builtIn, candidate), current)
+        assertArrayEquals(author.thumb, feed.preview(candidate, candidate.foods.single()))
         val offline = local()
         assertEquals(current, offline.sources())
         assertArrayEquals(author.thumb, offline.preview(candidate, candidate.foods.single()))

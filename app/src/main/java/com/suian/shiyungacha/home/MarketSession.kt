@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.io.InputStream
 
 /** 家庭版进程内共用一份只读菜品库快照和一个目录仓库。 */
@@ -23,6 +25,7 @@ internal class MarketSession(
 ) : MarketActions {
     var view by mutableStateOf(MarketView(installed = library.market, missing = requested.orEmpty()))
         private set
+    private val pictures = Semaphore(3)
     private var running: Job? = null
     private var leaving = false
     var needsPicker by mutableStateOf(false)
@@ -113,9 +116,10 @@ internal class MarketSession(
         }
     }
 
-    override suspend fun preview(source: MarketSource, item: MarketItem): ByteArray? {
-        if (leaving || source != view.candidate && source !in view.sources) return null
-        return withContext(Dispatchers.IO) { host.marketFeed.preview(source, item) }
+    override suspend fun preview(source: MarketSource, item: MarketItem): ByteArray? = pictures.withPermit {
+        fun active() = !leaving && (source == view.candidate || source in view.sources)
+        if (!active()) return@withPermit null
+        runInterruptible(Dispatchers.IO) { host.marketFeed.preview(source, item) }.takeIf { active() }
     }
 
     override fun subscribe() {

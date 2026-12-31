@@ -19,6 +19,25 @@ class MarketPickerTest {
     private fun local(food: MarketItem, version: String = food.version) =
         MarketInstalled(food.id, version, food.name, "known", true, false, "食运官方")
 
+    @Test fun visibleRowsShareSuccessfulPicturesButAReopenedCandidateChecksDiskAgain() {
+        val cache = MarketPictures<String>(8) { it.length }
+        val first = source(food("coffee"))
+        val row = cache.slot(first, "coffee-image")
+        assertNull(row.value)
+        // 列表上次没能读图。详情读成功后，列表不用再发起请求。
+        cache.slot(first, "coffee-image").show("coffee")
+        assertEquals("coffee", row.value)
+        assertNull(cache.slot(first, "changed").value)
+        // 取消候选会清理磁盘，重新预览等值目录时必须允许仓库重新填充。
+        val again = first.copy()
+        assertEquals(first, again)
+        assertNull(cache.slot(again, "coffee-image").value)
+        cache.slot(again, "coffee-image").show("coffee")
+        assertNull(cache.slot(first, "coffee-image").value)
+        assertEquals("coffee", row.value)
+        assertEquals("coffee", cache.slot(again, "coffee-image").value)
+    }
+
     @Test fun updatesOnlyIncludeCompatibleNewerVersionsFromTheSamePublisherForActiveInstalls() {
         val fresh = food("coffee", "1.10.0")
         val same = food("latte")

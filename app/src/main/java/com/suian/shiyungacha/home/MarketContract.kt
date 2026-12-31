@@ -23,6 +23,8 @@ internal data class MarketSource(
     val fingerprint: String, val foods: List<MarketItem>, val endpoint: String,
     val offline: Boolean = false,
 ) {
+    // 相同目录取消后再打开也要重新查磁盘，不能借上一次候选的内存图跳过持久化。
+    val previewScope = Any()
     val official get() = namespace == "shiyun"
     fun local(item: MarketItem) = offline || item.bundled
 }

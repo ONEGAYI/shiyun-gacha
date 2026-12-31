@@ -3,6 +3,7 @@ package com.suian.shiyungacha
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.net.URI
 import java.nio.file.Files
@@ -20,7 +21,8 @@ private const val RETIRED_LIMIT = 4096
 private val recordName = Regex("""source-(${PackSchema.SEG})-([0-9a-f]{64})\.json""")
 private val archiveName = Regex("""offline-[a-f0-9-]{36}\.zip""")
 private val thumbName = Regex("""thumb-[0-9a-f]{64}\.webp""")
-private val stagingName = Regex("""(?:source|dish)-[0-9-]+\.part""")
+private val stagingName = Regex("""(?:source|dish|thumb)-[0-9-]+\.part""")
+private data class ThumbStamp(val bytes: Long, val modified: Long)
 
 private data class Release(val version: String, val sha256: String, val bytes: Long)
 
@@ -47,7 +49,7 @@ private data class Edition(
     }
 }
 
-/** 只有明确订阅或刷新才能替换目录；浏览、候选预览和启动只读私有文件或随附素材。 */
+/** 启动只读本机目录；查看在线来源时按需读取预览，订阅、刷新和安装均需用户主动操作。 */
 internal class MarketRepository(
     private val folder: File,
     private val asset: (String) -> InputStream,
@@ -60,6 +62,8 @@ internal class MarketRepository(
     private val bindings = mutableMapOf<String, String>()
     private val saved by lazy { load() }
     private var pending: Edition? = null
+    private val verified = mutableMapOf<File, ThumbStamp>()
+    private val thumbLoads = Array(32) { Any() }
 
     /** 精选只以 APK 为准。界面和实际读取都比对同一个原件，不采信远端或调用者声称的随附状态。 */
     private fun bundledCopy(item: MarketItem) = bundledItems[item.id]?.takeIf {
@@ -126,6 +130,7 @@ internal class MarketRepository(
                 if (bundledItems[item.id]?.previewSha256 != item.previewSha256) keep.add(picture(item))
             }
         }
+        verified.keys.retainAll(keep)
         for (file in folder.listFiles().orEmpty()) {
             if (thumbName.matches(file.name) && file !in keep) file.delete()
         }
@@ -179,17 +184,7 @@ internal class MarketRepository(
         val signed = fetch.open(endpoint, MARKET_INDEX_LIMIT).use { it.marketBytes(MARKET_INDEX_LIMIT) }
         val source = readMarketIndex(signed, endpoint).withAvailability()
         if (previous != null && source.namespace != previous.namespace) throw PackError(NO_SOURCE)
-        val edition = Edition(source, signed, retired = check(source))
-        // 只在用户明确检查目录时取首屏小图，不因滑动列表连接互联网。
-        source.foods.take(3).filter { thumbnail(it) == null }.forEach { item ->
-            optionalPreview {
-                val bytes = fetch.open(resolve(source, item.preview), MARKET_THUMB_LIMIT).use { it.thumb(item) }
-                if (Thread.currentThread().isInterrupted) throw CancellationException()
-                picture(item).writeBytes(bytes)
-                bytes
-            }
-        }
-        edition
+        Edition(source, signed, retired = check(source))
     }
 
     @Synchronized override fun inspect(address: String): MarketSource {
@@ -260,17 +255,76 @@ internal class MarketRepository(
         null // 预览不可读时仍可按菜名找菜。
     }
 
-    private fun thumbnail(item: MarketItem): ByteArray? = optionalPreview {
-        if (bundledItems[item.id]?.previewSha256 == item.previewSha256) {
-            asset("market/" + item.preview.substringAfterLast('/')).use { it.thumb(item) }
-        } else picture(item).takeIf { it.isFile }?.inputStream()?.use { it.thumb(item) }
+    /** 只有签名目录中的条目可以发起请求。预览候选、换源、取消订阅都可能与读图并发。 */
+    private fun previewEdition(source: MarketSource): Edition =
+        pending?.takeIf { it.source == source } ?: current(source)
+
+    private fun File.stamp() = ThumbStamp(length(), lastModified())
+
+    // 新下载的文件已验过。冷启动后也只在第一次用到或文件变动时复核，不扫目录算摘要。
+    private fun cached(item: MarketItem): ByteArray? {
+        val file = picture(item)
+        val stamp = file.stamp()
+        if (stamp.bytes !in 1..MARKET_THUMB_LIMIT) return null
+        return optionalPreview {
+            if (verified[file] == stamp) file.inputStream().use { it.marketBytes(MARKET_THUMB_LIMIT) }
+            else file.inputStream().use { it.thumb(item) }.also { verified[file] = stamp }
+        }
     }
 
-    @Synchronized override fun preview(source: MarketSource, item: MarketItem): ByteArray? = optionalPreview {
-        val edition = pending?.takeIf { it.source == source } ?: current(source)
-        if (item !in source.foods) return@optionalPreview null
-        if (edition.archive != null) MarketDownload.read(edition.archive, item.preview) { it.thumb(item) }
-        else thumbnail(item)
+    // 不占用来源锁等待网络。提交前再次检查来源，防止已退订、旧版或取消的候选留下缓存。
+    private fun fetchPicture(source: MarketSource, item: MarketItem): ByteArray {
+        val bytes = fetch.open(resolve(source, item.preview), MARKET_THUMB_LIMIT).use { it.thumb(item) }
+        if (Thread.currentThread().isInterrupted) throw CancellationException()
+        try {
+            persistPicture(source, item, bytes)
+        } catch (_: IOException) {
+            // 磁盘空间不足时仍可展示已校验的图片；来源撤销和取消不能降级为成功。
+            if (Thread.currentThread().isInterrupted) throw CancellationException()
+            synchronized(this) { previewEdition(source) }
+        }
+        return bytes
+    }
+
+    private fun persistPicture(source: MarketSource, item: MarketItem, bytes: ByteArray) {
+        val tmp = File.createTempFile("thumb-", ".part", folder)
+        try {
+            tmp.writeBytes(bytes)
+            synchronized(this) {
+                if (Thread.currentThread().isInterrupted) throw CancellationException()
+                previewEdition(source)
+                val file = picture(item)
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                verified[file] = file.stamp()
+            }
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    override fun preview(source: MarketSource, item: MarketItem): ByteArray? = optionalPreview {
+        val edition = synchronized(this) {
+            previewEdition(source).also { require(item in it.source.foods) }
+        }
+        // APK 构建和离线 ZIP 入库已经逐件校验，私有只读副本不必每次解码都重算。
+        if (edition.archive != null) return@optionalPreview MarketDownload.read(edition.archive, item.preview) {
+            it.marketBytes(MARKET_THUMB_LIMIT)
+        }
+        val builtIn = bundledItems[item.id]
+        if (builtIn?.previewSha256 == item.previewSha256) {
+            return@optionalPreview asset("market/" + builtIn.preview.substringAfterLast('/')).use {
+                it.marketBytes(MARKET_THUMB_LIMIT)
+            }
+        }
+        // 同一张图的列表、详情请求排在一起。只在缺图时等待，不为每道菜常驻一个锁。
+        val lane = thumbLoads[Math.floorMod(item.previewSha256.hashCode(), thumbLoads.size)]
+        synchronized(lane) {
+            if (Thread.currentThread().isInterrupted) throw CancellationException()
+            synchronized(this) {
+                previewEdition(source)
+                cached(item)
+            } ?: fetchPicture(source, item)
+        }
     }
 
     @Synchronized override fun download(source: MarketSource, item: MarketItem): MarketFile =

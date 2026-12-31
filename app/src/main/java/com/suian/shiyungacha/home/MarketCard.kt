@@ -1,5 +1,6 @@
 package com.suian.shiyungacha
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -14,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.*
@@ -30,29 +30,65 @@ internal val MarketRow.origin: String
         return if (source?.official == true) "食运官方" else "@$namespace · $name"
     }
 
+// 列表、详情、来源预览只观察自己的格子；详情读图成功后，同图的字牌也能立即换成图片。
+// 仅在主线程登记和淘汰，离屏后仍持有图片的组件可以继续显示，不主动 recycle。
+internal class MarketPictures<T : Any>(private val budget: Int, private val bytes: (T) -> Int) {
+    private val recent = LinkedHashMap<Pair<Any, String>, Slot>(16, .75f, true)
+    private var used = 0
+
+    inner class Slot(private val key: Pair<Any, String>) {
+        var value by mutableStateOf<T?>(null)
+            private set
+
+        fun show(image: T) {
+            if (value != null) return
+            value = image
+            if (recent[key] !== this) return
+            used += bytes(image)
+            trim()
+        }
+    }
+
+    fun slot(source: MarketSource, hash: String): Slot {
+        val key = source.previewScope to hash
+        return recent.getOrPut(key) { Slot(key) }.also { trim() }
+    }
+
+    private fun trim() {
+        // 失败或取消时格子还没有图片，额外限制空格子的个数。
+        while (used > budget || recent.size > 64) {
+            val first = recent.values.iterator()
+            first.next().value?.let { used -= bytes(it) }
+            first.remove()
+        }
+    }
+}
+
+private val marketPictures = MarketPictures<Bitmap>(4 * 1024 * 1024) { it.allocationByteCount }
+
 @Composable
 internal fun MarketPhoto(
     source: MarketSource?, item: MarketItem?, title: String, actions: MarketActions, modifier: Modifier,
 ) {
-    // 列表复用同一餐品 ID 时，切目录或换图不沿用上一版缩略图。
-    key(source?.fingerprint, source?.revision, source?.offline, item?.previewSha256) {
-        val image by produceState<ImageBitmap?>(null) {
-            if (source != null && item != null) {
-                val bytes = actions.preview(source, item) ?: return@produceState
-                value = withContext(PackImage.previewWorker) {
-                    marketThumbnail(bytes, PackImage::decode)?.asImageBitmap()
-                }
-            }
+    val slot = remember(source?.previewScope, item?.previewSha256) {
+        if (source == null || item == null) null else marketPictures.slot(source, item.previewSha256)
+    }
+    LaunchedEffect(slot) {
+        if (source != null && item != null && slot != null && slot.value == null) {
+            val bytes = actions.preview(source, item) ?: return@LaunchedEffect
+            withContext(PackImage.previewWorker) {
+                if (slot.value == null) marketThumbnail(bytes, PackImage::decode) else null
+            }?.let(slot::show)
         }
-        Box(modifier.clip(RoundedCornerShape(13.dp)).background(Pantry.soft),
-            contentAlignment = Alignment.Center) {
-            val bitmap = image
-            if (bitmap != null) {
-                Image(bitmap, null, Modifier.matchParentSize(), contentScale = ContentScale.Fit)
-            } else {
-                Text(title.take(2), Modifier.clearAndSetSemantics {}, style = ink(21, Pantry.hint),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+    }
+    Box(modifier.clip(RoundedCornerShape(13.dp)).background(Pantry.soft),
+        contentAlignment = Alignment.Center) {
+        val bitmap = slot?.value
+        if (bitmap != null) {
+            Image(remember(bitmap) { bitmap.asImageBitmap() }, null, Modifier.matchParentSize(), contentScale = ContentScale.Fit)
+        } else {
+            Text(title.take(2), Modifier.clearAndSetSemantics {}, style = ink(21, Pantry.hint),
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
