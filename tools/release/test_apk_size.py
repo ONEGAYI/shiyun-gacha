@@ -68,7 +68,10 @@ class ApkSizeTests(unittest.TestCase):
                        ("assets/packs/western.sypack", b"burger"),
                        ("assets/packs/extra.sypack", b"other"))
         data = apk_size.report(new, old)
-        self.assertTrue(data["passed"])
+        # 此处对账的是两份历史包。按当前发行规则，旧包仍逐项计量，但不再能作为候选。
+        self.assertFalse(data["passed"])
+        self.assertEqual(4, data["current"]["issue_count"])
+        self.assertEqual(1, data["baseline"]["issue_count"])
         for key, size, before in [("base_pack", 4, 8), ("drinks_soups_pack", 3, 0),
                                   ("western_pack", 6, 0), ("other", 5, 0)]:
             self.assertEqual(size, data["current"]["groups"][key]["stored_bytes"])
@@ -78,6 +81,33 @@ class ApkSizeTests(unittest.TestCase):
         self.assertRegex(table, r"食运家常[^\n]*\| -4 \|")
         self.assertRegex(table, r"饮品与汤[^\n]*\| \+3 \|")
         self.assertRegex(table, r"西餐[^\n]*\| \+6 \|")
+
+    def test_market_size_is_only_featured_archives_previews_and_index_not_stage(self):
+        old = self.apk(("assets/packs/base.sypack", b"base"), name="旧单包.apk")
+        new = self.apk(("assets/market/dish-egg-1.0.0.sypack", b"egg"),
+                       ("assets/market/dish-soy_milk-1.0.1.sypack", b"milk"),
+                       ("assets/market/thumb-coffee.webp", b"coffee"),
+                       ("assets/market/thumb-egg.webp", b"egg"),
+                       ("assets/market/shiyun-index.json", b"index"),
+                       ("assets/stage/market/stalls.json", b"stall"))
+        data = apk_size.report(new, old)
+        self.assertTrue(data["passed"])
+        self.assertEqual(0, self.run_cli(new, "--baseline", old, "--check")[0])
+        groups = data["current"]["groups"]
+        self.assertEqual(5, groups["stage"]["stored_bytes"])
+        market = groups["market"]
+        self.assertEqual(21, market["stored_bytes"])
+        self.assertEqual(5, market["count"])
+        self.assertEqual(0, data["baseline"]["groups"]["market"]["stored_bytes"])
+        self.assertNotIn("migration", market["parts"])
+        for key, size in [("featured", 7), ("previews", 9), ("index", 5)]:
+            self.assertEqual(size, market["parts"][key]["stored_bytes"])
+        table = apk_size.markdown(data)
+        self.assertRegex(table, r"餐品市场[^\n]*\| \+21 \|")
+        self.assertRegex(table, r"食运家常[^\n]*\| -4 \|")
+        self.assertNotIn("迁移", table)
+        for label in ("精选", "缩略图", "目录"):
+            self.assertIn(label, table)
 
     def test_three_meals_separate_old_frames_from_audio_and_reusable_art(self):
         apk = self.apk(("assets/sparrow/frames/000.jpg", b"aaa"),
@@ -121,7 +151,7 @@ class ApkSizeTests(unittest.TestCase):
         extras = ["assets/animatic/board.bin", "assets/triptych/hand.png", "res/raw/plunge.ogg",
                   "res/raw/board_mix.ogg", "assets/feast/mesh/egg.tray", "assets/feast/catalog/egg.png"]
         keep = ["assets/feast/lacquer.jpg", "assets/feast/ink/book.png", "assets/feast/tap.wav",
-                "assets/sparrow/frames/", "assets/fold/paper.webp", "assets/packs/base.sypack"]
+                "assets/sparrow/frames/", "assets/fold/paper.webp", "assets/market/shiyun-index.json"]
         apk = self.apk(*[(path, b"x") for path in home + old + extras + keep],
                        ("assets/fold/reel.MP4", b"movie"))
         result = apk_size.measure(apk)
@@ -187,6 +217,9 @@ class ApkSizeTests(unittest.TestCase):
 
     def test_small_apk_still_reports_each_kind_of_residue_before_optional_gate(self):
         for key in ("assets/fold/cover.bin", "assets/sparrow/frames/002.jpg",
+                    "assets/packs/base.sypack", "assets/packs/extra.sypack", "assets/market/shiyun-offline.zip",
+                    "assets/market/base.sypack", "assets/legacy/base.sypack", "assets/legacy/old.tray",
+                    "assets/other/western.sypack", "assets/shiyun-offline.zip", "assets/market/legacy.json",
                     "assets/triptych/music.ogg", "assets/stage/acting/acting.bin", "assets/fold/show.webm"):
             with self.subTest(key=key):
                 path = self.root / "size.json"

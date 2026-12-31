@@ -14,6 +14,22 @@ from package_room import MODULES, publish
 
 
 class MenuTests(unittest.TestCase):
+    def test_program_and_launchers_are_replaced_from_their_final_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "样片 交付"
+            sources = {}
+            replace = Path.replace
+
+            def install(source, target):
+                if target.parent == dest:
+                    sources[target.name] = source.parent
+                return replace(source, target)
+
+            with patch.object(Path, "replace", install):
+                publish(dest)
+            self.assertEqual({"Shiyun-Screening.pyz": dest, "打开样片室.cmd": dest, "关闭样片室.cmd": dest},
+                             sources)
+
     def test_final_cuts_have_independent_editions(self):
         for path, meal, title in (
             ("v22_3-animatic/V22.3-一匙载舟·过桥听水（实录拟音版）.mp4", "午餐", "一匙载舟"),

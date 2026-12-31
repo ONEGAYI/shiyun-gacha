@@ -24,9 +24,7 @@ LIST = "/releases?per_page=100"
 REFS = "/git/matching-refs/tags/v"
 DETAIL = f"/releases/tags/{TAG}"
 NOTES = "这次可以离线安装。\n\n### 新增\n\n- 家庭菜谱\n"
-FILES = {"shiyun-v1.2.3.apk": b"signed", "shiyun-base-0.9.2.sypack": b"pack",
-         "shiyun-drinks-soups-1.0.0.sypack": b"tea", "shiyun-western-2.0.1.sypack": b"burger",
-         "shiyun-pack-kit-v1.2.3.zip": b"kit"}
+FILES = {"shiyun-v1.2.3.apk": b"signed", "shiyun-pack-kit-v1.2.3.zip": b"kit"}
 
 
 def ref(name, sha, kind="commit"):
@@ -118,16 +116,15 @@ class LocalPublishTests(unittest.TestCase):
         for tag, commit in ((TAG + "/extra", COMMIT), ("v1.02.3", COMMIT), (TAG, "abc")):
             with self.subTest(tag=tag, commit=commit), self.assertRaises(ValueError):
                 local_publish.preflight(tag, commit)
+        legacy = {"shiyun-base-0.9.2.sypack": b"pack", "shiyun-drinks-soups-1.0.0.sypack": b"tea",
+                  "shiyun-western-2.0.1.sypack": b"burger"}
         for changed, remove in [({"extra": b"x"}, ""), ({"notes.md": b"  "}, ""),
-                                ({"shiyun-v1.2.3.apk": b""}, ""), ({}, "shiyun-pack-kit-v1.2.3.zip"),
+                                *(({}, name) for name in self.inputs),
+                                *(({name: b""}, "") for name in self.inputs),
+                                *(({name.replace(TAG, OLD_TAG): b"old"}, name) for name in FILES),
                                 ({"family-unsigned.apk": b"x"}, "shiyun-v1.2.3.apk"),
-                                ({"shiyun-base-1.0.0.sypack": b"x"}, ""),
-                                ({}, "shiyun-drinks-soups-1.0.0.sypack"),
-                                ({"shiyun-western-2.0.1.sypack": b""}, ""),
-                                ({"shiyun-western-1.0.1.sypack": b"x"}, "shiyun-drinks-soups-1.0.0.sypack"),
-                                ({"shiyun-drinks-soups-1.0-rc.sypack": b"x"}, "shiyun-drinks-soups-1.0.0.sypack"),
-                                ({"shiyun-extra-1.0.0.sypack": b"x"}, "shiyun-western-2.0.1.sypack"),
-                                ({"shiyun-base-1.0-rc.sypack": b"x"}, "shiyun-base-0.9.2.sypack")]:
+                                (legacy, ""), *(({name: data}, "") for name, data in legacy.items()),
+                                ({"dish-tea-1.0.0.sypack": b"tea"}, ""), ({"shiyun-offline.zip": b"x"}, "")]:
             with self.subTest(changed=changed, remove=remove), tempfile.TemporaryDirectory() as temp:
                 for name, data in (self.inputs | changed).items():
                     if name != remove:
@@ -208,7 +205,7 @@ class LocalPublishTests(unittest.TestCase):
             {"draft": True}, {"prerelease": True}, {"published_at": None}, {"published_at": True},
             {"tag_name": "v1.2.4"}, {"name": "wrong"}, {"html_url": URL + "-wrong"},
             {"body": NOTES + "改动"}, {"assets": others}, {"assets": self.assets + [first]},
-            {"assets": [a for a in self.assets if not a["name"].startswith("shiyun-western-")]},
+            {"assets": [first]}, {"assets": [*self.assets, {**first, "name": "shiyun-base-1.3.0.sypack"}]},
             {"assets": [{**first, "name": "wrong.apk"}, *others]},
             {"assets": [{**first, "size": 42}, *others]},
             {"assets": [{**first, "state": "starter"}, *others]},

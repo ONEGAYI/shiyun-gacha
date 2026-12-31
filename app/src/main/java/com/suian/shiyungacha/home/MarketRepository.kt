@@ -1,0 +1,298 @@
+package com.suian.shiyungacha
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.InputStream
+import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.CancellationException
+
+private const val NO_SOURCE = "来源已更改，请重新选择餐品"
+private const val LOCAL_ERROR = "未能保存餐品来源，请检查手机存储空间"
+private const val NETWORK_ERROR = "无法读取餐品目录，请检查网络或导入离线 ZIP"
+private const val PIN_ERROR = "来源签名密钥与已绑定的身份不同"
+private const val RECORD_LIMIT = 4 * 1024 * 1024L
+private const val RETIRED_LIMIT = 4096
+private val recordName = Regex("""source-(${PackSchema.SEG})-([0-9a-f]{64})\.json""")
+private val archiveName = Regex("""offline-[a-f0-9-]{36}\.zip""")
+private val thumbName = Regex("""thumb-[0-9a-f]{64}\.webp""")
+private val stagingName = Regex("""(?:source|dish)-[0-9-]+\.part""")
+
+private data class Release(val version: String, val sha256: String, val bytes: Long)
+
+private data class Edition(
+    val source: MarketSource, val signed: ByteArray, val subscribed: Boolean = true,
+    val retired: Map<String, Release> = emptyMap(), val archive: File? = null,
+) {
+    /** 下架不撤销 ID、版本和文件的绑定。重上架也必须遵守原来的单菜版本。 */
+    fun advance(next: MarketSource): Map<String, Release> {
+        if (source.fingerprint != next.fingerprint || source.namespace != next.namespace) throw PackError(PIN_ERROR)
+        if (next.revision < source.revision) throw PackError("这个目录比本机的旧，请换用较新版本")
+        if (next.revision == source.revision && source.copy(endpoint = next.endpoint, offline = next.offline) != next)
+            throw PackError("同一版本的目录内容发生变化，请核对来源")
+        val known = retired.toMutableMap()
+        source.foods.associateTo(known) { it.id to Release(it.version, it.sha256, it.bytes) }
+        for (item in next.foods) {
+            val last = known.remove(item.id) ?: continue
+            if (!PackSchema.meets(item.version, last.version)) throw PackError("${item.name} 的版本比上次低")
+            if (item.version == last.version && (item.sha256 != last.sha256 || item.bytes != last.bytes))
+                throw PackError("${item.name} 的同版本文件与上次不符")
+        }
+        if (known.size > RETIRED_LIMIT) throw PackError("来源的历史餐品数量超出上限")
+        return known
+    }
+}
+
+/** 只有明确订阅或刷新才能替换目录；浏览、候选预览和启动只读私有文件或随附素材。 */
+internal class MarketRepository(
+    private val folder: File,
+    private val asset: (String) -> InputStream,
+    private val fetch: MarketFetch,
+) : MarketFeed {
+    constructor(folder: File, asset: (String) -> InputStream) : this(folder, asset, MarketHttp())
+
+    private val official by lazy { readOfficialMarket(asset) }
+    private val bundledItems by lazy { official.foods.associateBy { it.id } }
+    private val bindings = mutableMapOf<String, String>()
+    private val saved by lazy { load() }
+    private var pending: Edition? = null
+
+    /** 精选只以 APK 为准。界面和实际读取都比对同一个原件，不采信远端或调用者声称的随附状态。 */
+    private fun bundledCopy(item: MarketItem) = bundledItems[item.id]?.takeIf {
+        it.featured && it.version == item.version && it.sha256 == item.sha256 && it.bytes == item.bytes
+    }
+
+    private fun MarketSource.withAvailability(): MarketSource {
+        if (!official || fingerprint != this@MarketRepository.official.fingerprint) return this
+        return copy(foods = foods.map { it.copy(bundled = bundledCopy(it) != null) })
+    }
+
+    private fun load(): MutableMap<String, Edition> = marketRead(LOCAL_ERROR) {
+        if (!folder.isDirectory && !folder.mkdirs()) throw PackError(LOCAL_ERROR)
+        val loaded = linkedMapOf(official.namespace to Edition(official, byteArrayOf()))
+        val files = requireNotNull(folder.listFiles())
+        for (file in files.sortedBy { it.name }) {
+            val (namespace, fingerprint) = recordName.matchEntire(file.name)?.destructured ?: continue
+            if (namespace == official.namespace && fingerprint != official.fingerprint) continue
+            bindings[namespace] = fingerprint
+            try {
+                val data = file.inputStream().use { ArchiveJson(it.marketBytes(RECORD_LIMIT), 8, RETIRED_LIMIT).read() }
+                val signed = (data.get("signed") as String).encodeToByteArray()
+                val endpoint = data.getString("endpoint").let { if (it.isEmpty()) it else marketEndpoint(it) }
+                val source = readMarketIndex(signed, endpoint, offline = endpoint.isEmpty()).withAvailability()
+                require(file == location(source))
+                val subscribed = data.get("subscribed") as Boolean
+                val archive = data.optString("archive").takeIf { it.isNotEmpty() }?.let {
+                    require(archiveName.matches(it))
+                    File(folder, it)
+                }
+                require((source.offline && subscribed) == (archive != null))
+                if (source.official) {
+                    require(subscribed)
+                    loaded.getValue(namespace).advance(source)
+                }
+                val old = data.getJSONArray("retired")
+                val retired = buildMap {
+                    repeat(old.length()) { i ->
+                        val row = old.getJSONObject(i)
+                        put(row.getString("id"), Release(row.getString("version"), row.getString("sha256"), row.getLong("bytes")))
+                    }
+                }
+                loaded[namespace] = Edition(source, signed, subscribed, retired, archive)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // 单个缓存损坏时其他来源仍可用，官方始终能退回 APK。
+            }
+        }
+        // 上次进程可能在确认或丢弃前退出。只回收没有生效目录引用的自有暂存文件。
+        val archives = loaded.values.mapNotNullTo(hashSetOf()) { it.archive }
+        for (file in files) {
+            if (stagingName.matches(file.name) || archiveName.matches(file.name) && file !in archives) file.delete()
+        }
+        pruneThumbnails(loaded.values)
+        loaded
+    }
+
+    private fun pruneThumbnails(editions: Collection<Edition>) {
+        val keep = hashSetOf<File>()
+        for (edition in editions) {
+            if (!edition.subscribed || edition.source.offline) continue
+            for (item in edition.source.foods) {
+                if (bundledItems[item.id]?.previewSha256 != item.previewSha256) keep.add(picture(item))
+            }
+        }
+        for (file in folder.listFiles().orEmpty()) {
+            if (thumbName.matches(file.name) && file !in keep) file.delete()
+        }
+    }
+
+    private fun location(source: MarketSource) = File(folder, "source-${source.namespace}-${source.fingerprint}.json")
+
+    /** 目录与订阅开关同一提交点；取消订阅保留身份，安装的菜由 PackStore 独立管理。 */
+    private fun save(edition: Edition) = marketRead(LOCAL_ERROR) {
+        if (Thread.currentThread().isInterrupted) throw CancellationException()
+        val source = edition.source
+        val retired = JSONArray()
+        for ((id, last) in edition.retired) {
+            retired.put(JSONObject().put("id", id).put("version", last.version)
+                .put("sha256", last.sha256).put("bytes", last.bytes))
+        }
+        val data = JSONObject().put("endpoint", source.endpoint).put("subscribed", edition.subscribed)
+            .put("archive", edition.archive?.name.orEmpty())
+            .put("signed", edition.signed.decodeToString()).put("retired", retired).toString().encodeToByteArray()
+        require(data.size <= RECORD_LIMIT)
+        val temp = File.createTempFile("source-", ".part", folder)
+        try {
+            temp.outputStream().use { out ->
+                out.write(data)
+                out.fd.sync()
+            }
+            if (Thread.currentThread().isInterrupted) throw CancellationException()
+            Files.move(temp.toPath(), location(source).toPath(),
+                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            val previous = saved.put(source.namespace, edition)
+            bindings[source.namespace] = source.fingerprint
+            if (previous?.archive != edition.archive) previous?.archive?.delete()
+            pruneThumbnails(saved.values)
+        } finally {
+            temp.delete()
+        }
+    }
+
+    @Synchronized override fun sources() = saved.values.filter { it.subscribed }.map { it.source }
+
+    private fun current(source: MarketSource): Edition =
+        saved[source.namespace]?.takeIf { it.subscribed && it.source == source } ?: throw PackError(NO_SOURCE)
+
+    private fun check(source: MarketSource): Map<String, Release> {
+        val previous = saved[source.namespace]
+        if (bindings[source.namespace]?.let { it != source.fingerprint } == true) throw PackError(PIN_ERROR)
+        return previous?.advance(source).orEmpty()
+    }
+
+    private fun online(endpoint: String, previous: MarketSource? = null): Edition = marketRead(NETWORK_ERROR) {
+        val signed = fetch.open(endpoint, MARKET_INDEX_LIMIT).use { it.marketBytes(MARKET_INDEX_LIMIT) }
+        val source = readMarketIndex(signed, endpoint).withAvailability()
+        if (previous != null && source.namespace != previous.namespace) throw PackError(NO_SOURCE)
+        val edition = Edition(source, signed, retired = check(source))
+        // 只在用户明确检查目录时取首屏小图，不因滑动列表连接互联网。
+        source.foods.take(3).filter { thumbnail(it) == null }.forEach { item ->
+            optionalPreview {
+                val bytes = fetch.open(resolve(source, item.preview), MARKET_THUMB_LIMIT).use { it.thumb(item) }
+                if (Thread.currentThread().isInterrupted) throw CancellationException()
+                picture(item).writeBytes(bytes)
+                bytes
+            }
+        }
+        edition
+    }
+
+    @Synchronized override fun inspect(address: String): MarketSource {
+        discardCandidate()
+        val edition = online(marketEndpoint(address))
+        pending = edition
+        return edition.source
+    }
+
+    @Synchronized override fun inspectZip(input: InputStream): MarketSource = marketRead("无法读取离线 ZIP，请检查文件和手机存储空间") {
+        discardCandidate()
+        val archive = File(folder, "offline-${UUID.randomUUID()}.zip")
+        try {
+            input.use {
+                sources()
+                archive.outputStream().use { out ->
+                    it.copyMarket(out, MARKET_ZIP_LIMIT)
+                    out.fd.sync()
+                }
+            }
+            val (catalog, signed) = MarketDownload.inspect(archive)
+            val source = catalog.withAvailability()
+            pending = Edition(source, signed, retired = check(source), archive = archive)
+            source
+        } finally {
+            if (pending == null) archive.delete()
+        }
+    }
+
+    @Synchronized override fun discardCandidate() {
+        val candidate = pending ?: return
+        pending = null
+        if (candidate.archive != null) candidate.archive.delete() else pruneThumbnails(saved.values)
+    }
+
+    @Synchronized override fun subscribe(candidate: MarketSource): List<MarketSource> {
+        val edition = pending?.takeIf { it.source == candidate } ?: throw PackError("请先预览来源")
+        save(edition.copy(retired = check(candidate)))
+        pending = null
+        return sources()
+    }
+
+    @Synchronized override fun unsubscribe(source: MarketSource): List<MarketSource> {
+        if (source.official) throw PackError("请保留官方来源，可更换镜像或导入离线 ZIP")
+        save(current(source).copy(subscribed = false, archive = null))
+        return sources()
+    }
+
+    @Synchronized override fun refresh(source: MarketSource): List<MarketSource> {
+        current(source)
+        if (source.offline) throw PackError("请重新导入离线 ZIP，或添加同一来源的在线地址")
+        save(online(source.endpoint, source))
+        return sources()
+    }
+
+    private fun resolve(source: MarketSource, path: String) = URI(source.endpoint).resolve(path).toString()
+    private fun picture(item: MarketItem) = File(folder, "thumb-${item.previewSha256}.webp")
+
+    private fun InputStream.thumb(item: MarketItem) = marketBytes(MARKET_THUMB_LIMIT).also {
+        require(it.isNotEmpty() && MessageDigest.getInstance("SHA-256").digest(it).marketHex() == item.previewSha256)
+    }
+
+    private inline fun optionalPreview(read: () -> ByteArray?): ByteArray? = try {
+        read()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null // 预览不可读时仍可按菜名找菜。
+    }
+
+    private fun thumbnail(item: MarketItem): ByteArray? = optionalPreview {
+        if (bundledItems[item.id]?.previewSha256 == item.previewSha256) {
+            asset("market/" + item.preview.substringAfterLast('/')).use { it.thumb(item) }
+        } else picture(item).takeIf { it.isFile }?.inputStream()?.use { it.thumb(item) }
+    }
+
+    @Synchronized override fun preview(source: MarketSource, item: MarketItem): ByteArray? = optionalPreview {
+        val edition = pending?.takeIf { it.source == source } ?: current(source)
+        if (item !in source.foods) return@optionalPreview null
+        if (edition.archive != null) MarketDownload.read(edition.archive, item.preview) { it.thumb(item) }
+        else thumbnail(item)
+    }
+
+    @Synchronized override fun download(source: MarketSource, item: MarketItem): MarketFile =
+        marketRead("下载未完成，请检查网络、手机存储或改用离线 ZIP") {
+            val edition = current(source)
+            if (item !in source.foods) throw PackError(NO_SOURCE)
+            if (!item.compatible) throw PackError("请升级应用后再下载这道菜")
+            val bundled = bundledCopy(item)
+            val file = File.createTempFile("dish-", ".part", folder)
+            try {
+                file.outputStream().use { out ->
+                    fun copy(input: InputStream) = input.copyVerified(item.bytes, item.sha256, out)
+                    when {
+                        edition.archive != null -> MarketDownload.read(edition.archive, item.url, ::copy)
+                        bundled != null -> asset("market/" + bundled.url.substringAfterLast('/')).use(::copy)
+                        else -> fetch.open(resolve(source, item.url), item.bytes).use(::copy)
+                    }
+                }
+                MarketFile(source, item, file)
+            } catch (e: Exception) {
+                file.delete()
+                throw e
+            }
+        }
+}

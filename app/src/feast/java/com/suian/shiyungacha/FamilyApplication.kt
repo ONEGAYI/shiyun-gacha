@@ -6,7 +6,7 @@ import android.content.Intent
 import java.io.File
 
 /** 家庭包专用。进程中断后不重播开场，首页按菜单 ID 恢复持久化的原桌。 */
-internal class FamilyApplication : Application(), DiningRoom {
+internal class FamilyApplication : Application(), DiningRoom, MarketHost {
     val quality = MealQuality()
     val ledger by lazy { MealLedger(File(filesDir, "dining.json")) }
     var table: DiningTable? = null
@@ -16,7 +16,11 @@ internal class FamilyApplication : Application(), DiningRoom {
     override fun openRecords() { ledger }
 
     override val packs by lazy {
-        PackStore.family(File(noBackupFilesDir, "packs"), openAsset = assets::open)
+        PackStore.marketFamily(File(noBackupFilesDir, "packs"), openAsset = assets::open)
+    }
+
+    override val marketFeed: MarketFeed by lazy {
+        MarketRepository(File(noBackupFilesDir, "market"), assets::open)
     }
 
     override fun migrate(old: MenuBook, menus: List<MealMenu>, legacyCount: Int): List<MealMenu> =

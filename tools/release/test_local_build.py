@@ -80,7 +80,24 @@ class BuildTests(LocalFixture):
         self.stage = self.enterContext(patch.object(dist, "stage"))
         self.run = self.enterContext(patch.object(subprocess, "run"))
 
-    def test_all_gates_use_the_same_build_and_only_unit_tests_force_a_rerun(self):
+    def test_market_release_needs_no_old_packs_or_full_offline_zip(self):
+        old = ("SHIYUN_BASE_PACK", "SHIYUN_DRINKS_SOUPS_PACK", "SHIYUN_WESTERN_PACK")
+        os.environ.update(dict.fromkeys(old, "stale"))
+        os.environ["SHIYUN_MARKET_ASSETS"] = "stale"
+        local_build.build(TAG, self.output, True)
+        tasks = [arg for call in self.run.call_args_list for arg in call.args[0]
+                 if str(arg).startswith(":app:")]
+        self.assertEqual([":app:prepareMarketAssets", ":app:testProbeUnitTest",
+                          ":app:lintProbe", ":app:assembleProbe"], tasks)
+        for call in self.run.call_args_list:
+            for name in (*old, "SHIYUN_MARKET_DIR"):
+                self.assertNotIn(name, call.kwargs["env"])
+            if ":app:testProbeUnitTest" in call.args[0]:
+                self.assertEqual(dist.BUILD / "generated/market/assets/market",
+                                 Path(call.kwargs["env"]["SHIYUN_MARKET_ASSETS"]))
+        self.stage.assert_called_once_with("1.2.3", 15, TAG, output=self.output, repo="ONEGAYI/shiyun-gacha")
+
+    def test_old_pack_acceptance_also_checks_the_market_and_only_forces_unit_tests(self):
         for offline, device in [(True, None), (False, "CPU")]:
             with self.subTest(offline=offline, device=device):
                 self.run.reset_mock()
@@ -93,12 +110,15 @@ class BuildTests(LocalFixture):
                     os.environ.pop("SHIYUN_OFFICIAL", None)
                 if device:
                     os.environ["SHIYUN_RENDER_DEVICE"] = device
-                local_build.build(TAG, self.output, offline)
+                market = source / "market"
+                os.environ["SHIYUN_MARKET_DIR"] = str(market)
+                local_build.build(TAG, self.output, offline, check_legacy=True)
                 self.stage.assert_called_once_with("1.2.3", 15, TAG, output=self.output,
                                                    repo="ONEGAYI/shiyun-gacha")
                 calls = self.run.call_args_list
                 commands = [list(map(str, call.args[0])) for call in calls]
                 self.assertIn(":app:prepareBasePack", commands[0])
+                self.assertIn(":app:prepareMarketAssets", commands[0])
                 wrapper = dist.ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
                 tasks = []
                 for call, argv in zip(calls, commands):
@@ -116,7 +136,7 @@ class BuildTests(LocalFixture):
                         tasks.extend(arg for arg in argv if arg.startswith(":app:"))
                     else:
                         self.assertEqual(sys.executable, argv[0])
-                self.assertEqual([":app:prepareBasePack", ":app:testProbeUnitTest",
+                self.assertEqual([":app:prepareMarketAssets", ":app:prepareBasePack", ":app:testProbeUnitTest",
                                   ":app:lintProbe", ":app:assembleProbe"], tasks)
                 self.assertEqual([
                     ("tools/release", "test_*.py"), ("tools/breakfast", "test_compact.py"),
@@ -131,21 +151,26 @@ class BuildTests(LocalFixture):
                 self.assertFalse(patterns.exists())
                 for marker in ["tools/pack", ":app:testProbeUnitTest"]:
                     env = next(call.kwargs["env"] for call in calls if marker in call.args[0])
+                    self.assertEqual(market, Path(env["SHIYUN_MARKET_DIR"]))
+                    self.assertEqual(dist.BUILD / "generated/market/assets/market", Path(env["SHIYUN_MARKET_ASSETS"]))
                     self.assertEqual(dist.BUILD / "packs/base.sypack", Path(env["SHIYUN_BASE_PACK"]))
                     self.assertEqual(dist.BUILD / "packs/drinks-soups.sypack", Path(env["SHIYUN_DRINKS_SOUPS_PACK"]))
                     self.assertEqual(dist.BUILD / "packs/western.sypack", Path(env["SHIYUN_WESTERN_PACK"]))
                     self.assertNotIn("SHIYUN_BAKED", env)
                     self.assertEqual(patterns / "shiyun-red.sypack", Path(env["SHIYUN_EGG_PATTERN"]))
 
-    def test_missing_or_mismatched_official_release_stops_before_other_work(self):
-        def fail(argv, **kwargs):
-            if ":app:prepareBasePack" in argv:
-                raise subprocess.CalledProcessError(1, argv)
-        self.run.side_effect = fail
-        with self.assertRaises(subprocess.CalledProcessError):
-            local_build.build(TAG, self.output, True)
-        self.assertEqual(1, self.run.call_count)
-        self.stage.assert_not_called()
+    def test_missing_market_or_requested_legacy_release_stops_before_other_work(self):
+        for legacy, task in [(False, ":app:prepareMarketAssets"), (True, ":app:prepareBasePack")]:
+            def fail(argv, **kwargs):
+                if task in argv:
+                    raise subprocess.CalledProcessError(1, argv)
+            with self.subTest(task=task):
+                self.run.reset_mock()
+                self.run.side_effect = fail
+                with self.assertRaises(subprocess.CalledProcessError):
+                    local_build.build(TAG, self.output, True, check_legacy=legacy)
+                self.assertEqual(1, self.run.call_count)
+                self.stage.assert_not_called()
 
     def test_no_rebuild_over_a_previous_preview_or_without_sdk(self):
         self.output.mkdir()

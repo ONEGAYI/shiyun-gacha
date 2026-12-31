@@ -11,7 +11,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
+
+if __package__:
+    from . import creator_kit
+else:
+    import creator_kit
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -28,9 +34,9 @@ class CreatorKitTest(unittest.TestCase):
         self.work = Path(tmp.name)
         self.output = self.work / "交付 目录/shiyun-pack-kit-v1.0.0.zip"
         self.kit = self.work / "解开 工具包"
-        # 不继承工作树、其他套件等 PYTHONPATH；只透传图像、模型和预览依赖的安装目录。
+        # 不继承工作树、其他套件等 PYTHONPATH；只透传外部依赖的安装目录。
         libraries = dict.fromkeys(str(Path(spec.origin).resolve().parents[1])
-                                  for name in ("numpy", "PIL", "numba", "llvmlite")
+                                  for name in ("numpy", "PIL", "numba", "llvmlite", "cryptography")
                                   if (spec := find_spec(name)))
         self.env = dict(os.environ, PYTHONNOUSERSITE="1", PYTHONPATH=os.pathsep.join(libraries))
         self.run_ok([*PYTHON, "-E", BUILDER, "--output", self.output], self.work)
@@ -42,6 +48,24 @@ class CreatorKitTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, f"{command}\n{result.stdout}\n{result.stderr}")
         return result.stdout + result.stderr
 
+    def test_kit_is_replaced_from_the_delivery_directory(self):
+        original = self.output.read_bytes()
+        self.output.write_bytes(b"previous")
+        replace = Path.replace
+        installed = []
+
+        def install(source, target):
+            if target == self.output:
+                self.assertEqual(b"previous", target.read_bytes())
+                installed.append(source.parent)
+            return replace(source, target)
+
+        with patch.object(Path, "replace", install):
+            creator_kit.publish(self.output)
+        self.assertEqual([self.output.parent], installed)
+        self.assertEqual(original, self.output.read_bytes())
+        self.assertEqual([self.output], list(self.output.parent.iterdir()))
+
     def test_repeatable_and_only_creator_files(self):
         second = self.work / "另一版附件/shiyun-pack-kit-v3.8.1.zip"
         self.run_ok([*PYTHON, BUILDER, "--output", second], self.work)
@@ -50,7 +74,7 @@ class CreatorKitTest(unittest.TestCase):
             self.assertEqual({(1980, 1, 1, 0, 0, 0)}, {item.date_time for item in archive.infolist()})
             self.assertCountEqual(archive.namelist(), [
                 "README.md", "SDK_VERSION", "shiyun-pack.cmd",
-                "tools/art/requirements.txt", "tools/art/requirements-sdk.txt",
+                "tools/art/requirements.txt", "tools/art/requirements-sdk.txt", "tools/art/requirements-market.txt",
                 *("tools/breakfast/" + name for name in (
                     "kitchen.py", "tray_core.py", "mobile_trays.py", "compact.py",
                     "tray_quality.py", "catalog_stills.py",
@@ -58,6 +82,7 @@ class CreatorKitTest(unittest.TestCase):
                 *("tools/pack/" + name for name in (
                     "cli.py", "sypack.py", "glb.py", "tray_model.py", "templates.py", "egg_patterns.py",
                     "template_shapes.py", "shape_glb.py", "lettering.py", "collection.py", "food_cost.py",
+                    "handoff.py", "market_publish.py", "MARKET.md",
                     "MODEL.md", "TEXTURES.md", "LABELS.md", "SDK.md",
                     "example/LICENSE", "example/manifest.json", "example/assets/teahouse/food/egg/food.json",
                     "steamer/manifest.json", "steamer/assets/river/food/cheung_fun/food.json",
@@ -69,13 +94,39 @@ class CreatorKitTest(unittest.TestCase):
             for path in archive.namelist():
                 if path.endswith((".py", ".cmd", ".json", "/LICENSE")):
                     self.assertEqual((ROOT / path).read_bytes(), archive.read(path), path)
-            self.assertEqual(b"1.0.1\n", archive.read("SDK_VERSION"))
+            self.assertEqual(b"1.1.0\n", archive.read("SDK_VERSION"))
             pins = archive.read("tools/art/requirements.txt").decode().splitlines()
             self.assertEqual(["numpy", "pillow"], sorted(line.split("==")[0].lower() for line in pins))
             advanced = archive.read("tools/art/requirements-sdk.txt").decode().splitlines()
             self.assertEqual(["-r requirements.txt", "numba"], [line.split("==")[0].lower() for line in advanced])
+            market = archive.read("tools/art/requirements-market.txt").decode().splitlines()
+            self.assertEqual(["-r requirements.txt", "cryptography==46.0.3"], market)
             locked = (ROOT / "tools/art/requirements.txt").read_text().splitlines()
-            self.assertTrue(set(pins + advanced[1:]) <= set(locked))
+            self.assertTrue(set(pins + advanced[1:] + market[1:]) <= set(locked))
+
+    @unittest.skipUnless(find_spec("PIL") and find_spec("cryptography"), "市场发布需要 Pillow 与 cryptography")
+    def test_unpacked_market_cli_publishes_a_complete_offline_example(self):
+        from PIL import Image
+
+        example = self.kit / "tools/pack/example"
+        Image.new("RGB", (12, 8), "orange").save(example / "assets/teahouse/food/egg/preview.webp")
+        self.run_ok([*PYTHON, CLI, "build", example, "-o", "egg.sypack"], self.kit)
+        meta = {"namespace": "teahouse", "name": "小茶馆", "author": "茶馆", "license": "示例",
+                "description": "点心单", "homepage": "", "revision": 1, "themes": {"点心": ["egg"]},
+                "featured": ["egg"], "versions": {"egg": "1.2.0"}}
+        (self.work / "market.json").write_text(json.dumps(meta), encoding="utf-8")
+        self.run_ok([*PYTHON, self.kit / "tools/pack/market_publish.py", "--demo", "--metadata", "market.json",
+                     "--out", "dist", self.kit / "egg.sypack"], self.work)
+        out = self.work / "dist"
+        dish = "dish-egg-1.2.0.sypack"
+        public = ["shiyun-index.json", "thumb-egg.webp", dish]
+        self.assertCountEqual([*public, "shiyun-offline.zip"], [p.name for p in out.iterdir()])
+        with zipfile.ZipFile(out / "shiyun-offline.zip") as archive:
+            self.assertCountEqual(public, archive.namelist())
+            for name in public:
+                self.assertEqual((out / name).read_bytes(), archive.read(name))
+        status = self.run_ok([*PYTHON, self.kit / CLI, "validate", out / dish], self.work)
+        self.assertIn("@teahouse/food-egg 1.2.0", status)
 
     def test_local_guide_links_and_sections_exist_inside_zip(self):
         with zipfile.ZipFile(self.output) as archive:

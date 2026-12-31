@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       official_url: &official-url
-        description: 食品仓成品的公开 HTTPS 目录（须与应用仓锁一致）
+        description: 直接含 shiyun-index.json 和精选制品的公开 HTTPS 目录（须与市场锁一致）
         type: string
         required: true
   workflow_call:
@@ -31,7 +31,7 @@ concurrency:
 
 jobs:
   build:
-    name: 家庭版与官方资源包
+    name: 家庭版与餐品市场
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     outputs:
@@ -73,7 +73,7 @@ jobs:
           python -B -m unittest -v tools.release.test_notes \
             tools.release.test_creator_kit.CreatorKitTest.test_local_guide_links_and_sections_exist_inside_zip \
             tools.release.test_creator_kit.CreatorKitTest.test_two_file_example_without_site_packages
-      - name: 取本次指定的官方成品和出厂报告
+      - name: 只取应用锁定的市场目录、缩略图和精选单菜
         if: env.FULL_BUILD == 'true'
         shell: bash
         env:
@@ -84,12 +84,25 @@ jobs:
             echo "::error::official_url 必须是公开 HTTPS 目录，不带凭据、查询串或片段"
             exit 1
           fi
+          # 先验证整个锁，包括文件名。命令替换保留 Python 失败状态，不能沿用空清单。
+          manifest=$(python -B - <<'PY'
+          import sys
+          sys.path.insert(0, "tools/pack")
+          from market_assets import read_lock
+          for name, digest in read_lock()["files"].items():
+              sys.stdout.buffer.write(f"{digest}  {name}\n".encode("ascii"))
+          PY
+          )
           mkdir "$SHIYUN_OFFICIAL"
-          for file in base.sypack drinks-soups.sypack western.sypack catalog.json catalog.csv plates.json bowl.json; do
-            curl -q -fsSL --globoff --proto '=https' --proto-redir '=https' --retry 3 --max-filesize 134217728 \
-              "${OFFICIAL_URL%/}/$file" -o "$SHIYUN_OFFICIAL/$file"
-            test -s "$SHIYUN_OFFICIAL/$file"
-          done
+          mkdir "$SHIYUN_OFFICIAL/market"
+          cd "$SHIYUN_OFFICIAL/market"
+          while read -r digest file; do
+            curl -q -fsSL --globoff --proto '=https' --proto-redir '=https' --disallow-username-in-url \
+              --retry 3 --max-redirs 5 --connect-timeout 10 --max-time 120 --max-filesize 134217728 \
+              "${OFFICIAL_URL%/}/$file" -o "$file"
+            test -s "$file"
+          done <<< "$manifest"
+          sha256sum --check --strict - <<< "$manifest"
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         if: steps.scope.outputs.docs_only != 'true'
         with:
@@ -112,7 +125,7 @@ jobs:
       - name: 编译家庭版并运行无需制片资产的单测
         if: env.FULL_BUILD != 'true' && steps.scope.outputs.docs_only != 'true'
         run: |
-          python -m pip install -c tools/art/requirements.txt numpy Pillow numba PyYAML==6.0.3
+          python -m pip install -c tools/art/requirements.txt numpy Pillow numba cryptography PyYAML==6.0.3
           # 仅供日常 SDK 管线测试，沿用 test_lettering 的字体夹具。完整验收使用中文楷体。
           python -c 'import sys; from PIL import ImageFont; open(sys.argv[1], "wb").write(ImageFont.load_default(106).font_bytes)' "$RUNNER_TEMP/test.ttf"
           echo "SHIYUN_CALLIGRAPHY=$RUNNER_TEMP/test.ttf" >> "$GITHUB_ENV"
@@ -122,9 +135,9 @@ jobs:
         run: |
           python -m pip install -r tools/art/requirements.txt PyYAML==6.0.3
           echo "SHIYUN_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
-      - name: 制片前按应用仓锁核对三份官方包、目录和出厂报告
+      - name: 制片前验签市场目录并按锁核对 APK 随附内容
         if: env.FULL_BUILD == 'true'
-        run: ./gradlew --no-daemon --max-workers=2 -PshiyunDistribution=true :app:prepareBasePack
+        run: ./gradlew --no-daemon --max-workers=2 -PshiyunDistribution=true :app:prepareMarketAssets
       - name: 准备美术工具
         if: env.FULL_BUILD == 'true'
         run: |
@@ -156,12 +169,10 @@ jobs:
           python -m unittest discover -s tools/breakfast -p 'test_mobile_trays.py' -v
           python -m unittest discover -s tools/breakfast -p 'test_tray_quality.py' -v
           python tools/pack/egg_patterns.py build/patterns
-      - name: 实包、红曲覆盖、旧菜单和全部家庭版单测
+      - name: 资源包格式、餐品市场和家庭版单测
         if: env.FULL_BUILD == 'true'
         env:
-          SHIYUN_BASE_PACK: ${{ github.workspace }}/app/build/packs/base.sypack
-          SHIYUN_DRINKS_SOUPS_PACK: ${{ github.workspace }}/app/build/packs/drinks-soups.sypack
-          SHIYUN_WESTERN_PACK: ${{ github.workspace }}/app/build/packs/western.sypack
+          SHIYUN_MARKET_ASSETS: ${{ github.workspace }}/app/build/generated/market/assets/market
           SHIYUN_EGG_PATTERN: ${{ github.workspace }}/build/patterns/shiyun-red.sypack
         run: |
           python -m unittest discover -s tools/pack -p 'test_*.py' -v

@@ -61,6 +61,20 @@ class CollectionTest(unittest.TestCase):
         collection.build(self.catalog, namespace="campus", manifests=self.manifests, meshes=self.meshes,
                          lettering=self.ink, outputs=self.outputs, report=self.report, **options)
 
+    def test_pack_and_report_inherit_their_own_output_directory(self):
+        targets = [self.outputs["snacks"], self.report]
+        replace = Path.replace
+        installed = []
+
+        def install(source, target):
+            if target in targets:
+                installed.append((target, source.parent))
+            return replace(source, target)
+
+        with patch.object(Path, "replace", install):
+            self.build()
+        self.assertEqual([(p, p.parent) for p in targets], installed)
+
     def test_single_pack_preserves_order_labels_assets_and_actual_cost(self):
         self.build()
         with self.report.open(encoding="utf-8", newline="") as report:

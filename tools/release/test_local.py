@@ -13,7 +13,6 @@ import local_sign
 
 class LocalTests(unittest.TestCase):
     tag = "v1.2.3"
-    packs = ("shiyun-base-1.3.0.sypack", "shiyun-drinks-soups-1.0.0.sypack", "shiyun-western-1.0.0.sypack")
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -38,12 +37,14 @@ class LocalTests(unittest.TestCase):
     def preflight(self, tag, commit):
         self.events.append("preflight")
 
-    def build(self, tag, output, offline):
+    def build(self, tag, output, offline, *, check_legacy=False):
         self.events.append("build")
         self.assertFalse(output.exists())
         output.mkdir(parents=True)
-        for name in ("family-unsigned.apk", *self.packs, "notes.md", f"shiyun-pack-kit-{tag}.zip"):
+        self.staged = {}
+        for name in ("family-unsigned.apk", "notes.md", f"shiyun-pack-kit-{tag}.zip"):
             (output/name).write_bytes(b"fixture")
+            self.staged[name] = (output/name).stat().st_ino
 
     def sign_local(self, unsigned, signed, keystore, credential):
         self.events.append("sign")
@@ -55,7 +56,7 @@ class LocalTests(unittest.TestCase):
         self.events.append("publish")
         self.assertEqual(commit, "a" * 40)
         self.assertEqual(sorted(p.name for p in output.iterdir()), sorted([
-            "shiyun-v1.2.3.apk", "notes.md", *self.packs, "shiyun-pack-kit-v1.2.3.zip"]))
+            "shiyun-v1.2.3.apk", "notes.md", "shiyun-pack-kit-v1.2.3.zip"]))
         self.assertEqual((output/"shiyun-v1.2.3.apk").read_bytes(), b"verified")
         return "https://example.invalid/release"
 
@@ -67,15 +68,36 @@ class LocalTests(unittest.TestCase):
         self.assertEqual((tag, offline), (self.tag, True))
         self.assertNotEqual(staging, output)
         self.assertFalse(staging.exists())
-        self.assertTrue((output/"family-unsigned.apk").is_file())
-        for name in self.packs:
-            self.assertTrue((output / name).is_file())
+        self.assertCountEqual(self.staged, [path.name for path in output.iterdir()])
+        for name, inode in self.staged.items():
+            self.assertEqual(b"fixture", (output / name).read_bytes())
+            # 旧实现整体搬走受限临时目录，成品沿用了暂存区的权限。
+            self.assertNotEqual(inode, (output / name).stat().st_ino)
         with self.assertRaises(FileExistsError):
             local.run([self.tag])
 
+    def test_explicit_legacy_verification_does_not_add_any_public_pack(self):
+        local.run([self.tag, "--check-legacy"])
+        self.assertEqual(self.events, ["source", "build", "source"])
+        self.assertTrue(self.calls["build"].call_args.kwargs["check_legacy"])
+        self.assertCountEqual(["family-unsigned.apk", "notes.md", "shiyun-pack-kit-v1.2.3.zip"],
+                              [p.name for p in (self.root / "build/distribution").iterdir()])
+
+    def test_failed_preview_copy_leaves_no_directory_or_partial_apk(self):
+        def damaged(*args, **kwargs):
+            self.build(*args, **kwargs)
+            notes = args[1] / "notes.md"
+            notes.unlink()
+            notes.mkdir()
+        self.calls["build"].side_effect = damaged
+        with self.assertRaises(OSError):
+            local.run([self.tag])
+        self.assertFalse((self.root / "build/distribution").exists())
+        self.assertEqual([], list(self.root.rglob("*.apk")))
+
     def test_preview_failure_does_not_leave_stale_apks_or_prevent_retry(self):
-        def incomplete(*args):
-            self.build(*args)
+        def incomplete(*args, **kwargs):
+            self.build(*args, **kwargs)
             raise RuntimeError("说明提取失败")
 
         output = self.root / "build/distribution"

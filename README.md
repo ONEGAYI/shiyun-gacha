@@ -6,15 +6,24 @@
 
 ## 手机上装哪一个文件
 
-**只想选一餐，装 `shiyun-vX.Y.Z.apk` 就够了**。应用自带[食运家常、饮品与汤、西餐](docs/base-pack.md)三个包，77 道餐品三餐都能选。需要 Android 9 及以上、arm64-v8a 或 x86_64、OpenGL ES 3。
+**只想选一餐，装 `shiyun-vX.Y.Z.apk` 就够了**。应用内置[16 道精选](docs/adr/0018-food-market.md)，断网也能挑菜、保存和抽取。其余餐品在「餐品市场」按需安装。需要 Android 9 及以上、arm64-v8a 或 x86_64、OpenGL ES 3。
 
 发布页打不开时，可以请家人转发原始 APK。安装后不用登录或联网，菜单、照片签面、待选餐和食记都保存在手机上。升级时直接覆盖安装，别先卸载或清除数据。升级不会自动替换已装的资源包。
 
-**从旧版换到分包版**：在「设置 → 资源包」先点「导入随附饮品与汤包」，确认启用，再点「导入随附基础包」核对并替换。这样咖啡、豆浆等不用重选。想吃汉堡、薯条、拉面、炸鸡，再导入随附西餐包。新装不用做这几步。
+**已有整包怎么办**：内测版的市场从 16 道精选开始，不自动接管旧官方包。原来的整包仍在「资源包」里单独管理。同一道菜同时有整包和市场版时，启用的整包优先；想看市场版，先停用对应整包并应用更改。
 
-要单独转发某个包，可选 `shiyun-base-<包版本>.sypack`、`shiyun-drinks-soups-<包版本>.sypack` 或 `shiyun-western-<包版本>.sypack`。制作自己的包才需要电脑版 `shiyun-pack-kit-vX.Y.Z.zip`。解压后就能[从菜名开始做包](docs/pack-developer.md#第一次做包)，也可以[用代码做三色团子](tools/pack/SDK.md)，无需应用或官方餐品源码。
+## 在餐品市场找菜
+
+1. 从「设置 → 资源包 → 餐品市场」进入。先看图或搜索，按主题挑一道，也能一次选几道。目录里的菜不一定已安装，确认前可查看下载量。
+2. 安装后回到自己的菜单，**勾选并保存**才会抽到。更新模型不会改你起的名字、价格或标签；是否采用新的餐品预设，由你逐项决定。
+3. 在来源管理中填入制作者的公开 GitHub 仓库或 HTTPS 目录地址。先核对作者、来源身份和许可，再确认订阅。更新只下载有新版的已安装餐品；取消社区订阅不会删除已经装好的菜。
+4. 国内网络打不开发布页时，可以请家人转发同一来源的 `shiyun-offline.zip`，在市场里选取离线目录。菜单 ZIP 仍走「导入菜单」，普通 `.sypack` 仍从「资源包」导入，三种文件都不要解压。
+
+当前本地联调版使用随包签名目录和配套离线 ZIP，未在 GitHub 发布市场数据。制作自己的包见[开发者指南](docs/pack-developer.md)，发布来源见[市场协议与示例](tools/pack/MARKET.md)。
 
 ## 选好这一餐
+
+下方例子里没在本机找到的菜，可以先去「餐品市场」安装。
 
 ### 第一次，自己挑菜
 
@@ -73,7 +82,7 @@
 
 在菜单页点顶部菜单名旁的下拉箭头 →「导出菜单」。文件包含已选菜、规格、照片签面、分类、标签和常用搭配（含预算）。单价默认不发，想发时打开「附带价格」。实付、食记、个人设置和资源包不随菜单发送。导出不替你保存草稿。
 
-接收方在任一餐的同一位置点「导入菜单」，预览后确认。系统切到文件所属餐段，另存一套菜单，同名自动编号。缺菜时可以先用菜名签抽，或点「从本机补包」。[分享范围、旧版兼容和补包](docs/menu-sharing.md)
+接收方在任一餐的同一位置点「导入菜单」，预览后确认。系统切到文件所属餐段，另存一套菜单，同名自动编号。缺菜时可以先用菜名签抽，也可以先从餐品市场补齐缺项或从本机补包。[分享范围、旧版兼容和补包](docs/menu-sharing.md)
 
 ### 资源包 .sypack：给菜品库添菜或换外观
 
@@ -100,7 +109,7 @@
 
 ## 在电脑上一键构建
 
-先[准备随附包](docs/base-pack.md#准备随附包)：把 `shiyun-food` 的 `build/release/` 内容放入本仓 `official/`，或将 `SHIYUN_OFFICIAL` 设为发布目录的绝对路径。家庭版需要三包、目录和报告共 7 个文件，不需要餐品仓源码。
+先[准备随附包](docs/base-pack.md#准备随附包)：把与当前版本锁匹配的 `market/` 放入 `official/`，或将 `SHIYUN_OFFICIAL` 指向包含 `market/` 的目录。家庭版只需签名目录、预览图和精选餐品，不读制作者源码。
 
 在 Windows 项目根目录双击 **build.cmd** 或运行 `.\build.cmd`。脚本核对随附包，重建场景模型、纹理、动作、混音与着色器，运行家庭版单元测试。成功后，终端末尾的 `APK:` 会显示安装包路径。构建日志在 `build/logs/one-click.log`，末行是退出码；构建失败时不要取用旧 APK。脚本不会自动连接或安装到手机。
 
@@ -117,7 +126,8 @@
 | --- | --- |
 | 生成共用的模型、纹理、动作和界面图 | `.\gradlew.bat :app:generateStageVisuals` |
 | [还原原件](docs/archive-originals.md)后为原版单抽和独立审片生成完整舞台（含旧混音） | `.\gradlew.bat :app:generateStage` |
-| 校验并同步三个随附包和[餐品报告](docs/base-pack.md#准备随附包) | `.\gradlew.bat :app:prepareBasePack` |
+| 校验签名目录和 16 道精选 | `.\gradlew.bat :app:prepareMarketAssets` |
+| 单独复核旧三包及[出厂报告](docs/base-pack.md#准备随附包) | `.\gradlew.bat :app:prepareBasePack` |
 | 只生成早雀部件、动作谱、帘沿与分轨 | `.\gradlew.bat :app:prepareSparrow` |
 | 只生成午餐摄影表、场景与分轨 | `.\gradlew.bat :app:prepareLunch` |
 | 只生成折夜纸片、折页轨迹与分轨 | `.\gradlew.bat :app:prepareDinner :app:prepareFoldAudio` |
@@ -128,7 +138,7 @@
 ## 改源文件，不要改生成物
 
 - **菜单与抽取**：[挑菜](app/src/main/java/com/suian/shiyungacha/home/PantryEditor.kt) · [搭配与返回](app/src/main/java/com/suian/shiyungacha/home/MealPath.kt) · [分类匹配](app/src/feast/java/com/suian/shiyungacha/Recipe.kt) · [待选与食记](app/src/feast/java/com/suian/shiyungacha/MealLedger.kt) · [页面恢复](docs/adr/0009-family-flow.md)。
-- **随附菜品**：应用按[锁定快照](art/official.lock.json)接收三个包、77 道餐品。改官方配方、菜名、分类、标签或所属包，去 `shiyun-food` 按[手机出厂标准](docs/base-pack.md#手机出厂标准)制作。[导出独立套件、重建餐品与更新快照](docs/base-pack.md#从制作原件重建) · [在源码树里做自己的包](tools/pack/README.md)。
+- **随附菜品**：应用按[市场锁](art/market.lock.json)接收精选和预览。配方、实拍记录、主题和版本由 [shiyun-food](https://github.com/ONEGAYI/shiyun-food) 维护。[出厂标准](docs/base-pack.md#手机出厂标准) · [制作与交接](docs/base-pack.md#从制作原件重建)。
 - **首页与三餐**：[沿街换景](docs/adr/0001-street-rail.md)用同一条轨道连接三个摊位，新增菜单不增机位。改[场景与相机](art/scene/)、[远景](art/illustrations/)、[摊位](art/market/stalls.json)、[早雀](art/gust/)、[折夜](art/fold/)或[音轨](art/audio/)，由[美术任务](app/art.gradle)分组生成。家庭版[按时钟绘制场景](docs/adr/0013-live-scenes.md)，不打包样片。
 - **制作与发行**：[美术制作入口](tools/art/ART_DIRECTION.md) · [着色器](app/src/main/materials/) · [镜头取舍](docs/adr/0002-locked-optics.md) · [资产边界](docs/adr/0003-source-assets.md) · [签名包体积对账](docs/apk-size.md)。构建产物、模拟器、预览和运行日志不进 Git。
 

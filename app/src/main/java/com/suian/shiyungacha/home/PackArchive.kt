@@ -64,7 +64,7 @@ internal object PackArchive {
     }
 
     // 顺序解压不使用目录里的偏移，但上桌时按路径随机读取会用。逐项核对所指本地头的文件名。
-    private fun checkOffsets(file: File, start: Long, size: Int, count: Int, checkActive: () -> Unit) {
+    internal fun checkOffsets(file: File, start: Long, size: Int, count: Int, checkActive: () -> Unit) {
         val central = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN)
         val local = ByteBuffer.allocate(30).order(ByteOrder.LITTLE_ENDIAN)
         RandomAccessFile(file, "r").use { input ->

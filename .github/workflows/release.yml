@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       official_url:
-        description: 食品仓成品的公开 HTTPS 目录（须与应用仓锁一致）
+        description: 直接含 shiyun-index.json 和精选制品的公开 HTTPS 目录（须与市场锁一致）
         type: string
         required: true
 
@@ -106,12 +106,12 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
         run: python3 -I tools/release/sign_android.py candidate/family-unsigned.apk "signed/shiyun-$TAG.apk"
-      - name: 仅交接验签后的 APK、三份官方包、开发者套件与发布说明
+      - name: 仅交接验签后的 APK、对应制作套件与发布说明
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          shopt -s failglob
-          cp candidate/shiyun-base-*.sypack candidate/shiyun-drinks-soups-*.sypack \
-             candidate/shiyun-western-*.sypack candidate/shiyun-pack-kit-*.zip candidate/notes.md signed/
+          cp "candidate/shiyun-pack-kit-$TAG.zip" candidate/notes.md signed/
       - id: send
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -144,17 +144,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob dotglob
-          assets=("shiyun-$TAG.apk")
-          version='(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}'
-          for slug in base drinks-soups western; do
-            packs=(shiyun-"$slug"-*.sypack)
-            if [[ ${#packs[@]} != 1 || ! ${packs[0]} =~ ^shiyun-$slug-$version\.sypack$ ]]; then
-              echo "::error::须有且仅有一份 shiyun-$slug-X.Y.Z.sypack"
-              exit 1
-            fi
-            assets+=("${packs[0]}")
-          done
-          assets+=("shiyun-pack-kit-$TAG.zip")
+          assets=("shiyun-$TAG.apk" "shiyun-pack-kit-$TAG.zip")
           files=(*)
           (( ${#files[@]} == ${#assets[@]} + 1 ))
           for file in notes.md "${assets[@]}"; do

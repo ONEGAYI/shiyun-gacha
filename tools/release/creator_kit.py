@@ -1,12 +1,16 @@
 """打包独立的食运资源包制作工具，不依赖 Android 构建或美术环境。"""
 import argparse
+from io import BytesIO
 from pathlib import Path
-import tempfile
+import sys
 import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SDK_VERSION = "1.0.1"
+sys.path.insert(0, str(ROOT / "tools/pack"))
+from handoff import publish_files
+
+SDK_VERSION = "1.1.0"
 FILES = (
     "shiyun-pack.cmd",
     "tools/pack/cli.py",
@@ -20,6 +24,8 @@ FILES = (
     "tools/pack/lettering.py",
     "tools/pack/collection.py",
     "tools/pack/food_cost.py",
+    "tools/pack/handoff.py",
+    "tools/pack/market_publish.py",
     # 只交付通用造型和手机出厂检查，配方、餐品目录及场景导出留给各自的作者。
     "tools/breakfast/kitchen.py",
     "tools/breakfast/tray_core.py",
@@ -47,20 +53,22 @@ def contents():
     for path in FILES:
         yield path, (ROOT / path).read_bytes()
 
-    # 基础模板和 GLB 作者不必安装 Numba；只有软件渲染、画质检查和批量造包需要。
+    # 普通制包、软件渲染和市场发布分别安装所需依赖。
     requirements = "tools/art/requirements.txt"
     lines = (ROOT / requirements).read_text(encoding="utf-8").splitlines()
     pins = {}
-    for name in ("numpy", "pillow", "numba"):
+    for name in ("numpy", "pillow", "numba", "cryptography"):
         matches = [line for line in lines if line.lower().startswith(name + "==")]
         if len(matches) != 1:
             raise ValueError(f"{requirements} 需要锁定一次 {name} 版本")
         pins[name] = matches[0]
     yield requirements, f"{pins['numpy']}\n{pins['pillow']}\n".encode()
     yield "tools/art/requirements-sdk.txt", f"-r requirements.txt\n{pins['numba']}\n".encode()
+    yield "tools/art/requirements-market.txt", f"-r requirements.txt\n{pins['cryptography']}\n".encode()
 
     # 工具包根指南承接入门和基础包说明，不展示仅在原工程可用的单测和 Android 源码入口。
-    for path in ("tools/pack/MODEL.md", "tools/pack/TEXTURES.md", "tools/pack/LABELS.md", "tools/pack/SDK.md"):
+    for path in ("tools/pack/MODEL.md", "tools/pack/TEXTURES.md", "tools/pack/LABELS.md", "tools/pack/SDK.md",
+                 "tools/pack/MARKET.md"):
         text = (ROOT / path).read_text(encoding="utf-8")
         text = text.replace("](README.md", "](../../README.md")
         text = text.replace("](../../docs/base-pack.md#", "](../../README.md#")
@@ -70,16 +78,14 @@ def contents():
 
 
 def publish(output):
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=output.parent) as stage:
-        candidate = Path(stage) / "kit.zip"
-        with zipfile.ZipFile(candidate, "w") as archive:
-            for name, data in contents():
-                entry = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
-                entry.create_system = 3
-                entry.external_attr = 0o100644 << 16
-                archive.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED)
-        candidate.replace(output)
+    candidate = BytesIO()
+    with zipfile.ZipFile(candidate, "w") as archive:
+        for name, data in contents():
+            entry = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+            entry.create_system = 3
+            entry.external_attr = 0o100644 << 16
+            archive.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED)
+    publish_files({output: candidate.getvalue()})
 
 
 if __name__ == "__main__":

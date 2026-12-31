@@ -33,7 +33,7 @@ internal class PackLabels(library: PackLibrary) {
 
     init {
         val winners = buildMap {
-            for (pack in library.packs) for ((path, file) in pack.labelFiles) {
+            for (pack in library.layers) for ((path, file) in pack.labelFiles) {
                 if (library.provider(path) === pack) put(path, file)
             }
         }

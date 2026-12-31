@@ -9,11 +9,14 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.*
 import java.io.InputStream
 
 internal sealed interface PackPage {
     data object ListPacks : PackPage
+    class Market(val session: MarketSession) : PackPage
     data object Picking : PackPage
     class Reading(val job: Job) : PackPage
     class Preview(val review: PackReview, val fromFamilyAssets: Boolean = false) : PackPage
@@ -29,7 +32,7 @@ private fun Exception.packMessage(fallback: String): String {
 }
 
 /** 选择文件、校验和确认属于同一次导入；转屏沿用预览，不把文件或 URI 写进菜单。 */
-internal class PackTransferState : ViewModel() {
+internal class PackTransferState(private val marketHost: MarketHost? = null) : ViewModel() {
     var library by mutableStateOf<PackLibrary?>(null)
         private set
     var page by mutableStateOf<PackPage?>(null)
@@ -45,6 +48,23 @@ internal class PackTransferState : ViewModel() {
         private set
     var fromMenu = false
         private set
+    val canOpenMarket get() = marketHost != null && library != null && library?.damage == null &&
+        loadError == null && !dirty && (page == null || page == PackPage.ListPacks && !fromMenu)
+
+    /** 资源包页、挑菜页、导入预览借用同一快照；关闭后回到原入口，不触发保存或导入。 */
+    fun showMarket(missing: Set<String>? = null, scope: CoroutineScope = viewModelScope) {
+        if (!canOpenMarket) return
+        val base = library ?: return
+        val requested = missing?.minus(base.foods.keys)
+        if (requested?.isEmpty() == true) return
+        val previous = page
+        val session = MarketSession(scope, checkNotNull(marketHost), base, requested,
+            publish = { library = it; notice = null; applyError = null },
+            exit = { page = previous },
+        )
+        page = PackPage.Market(session)
+        session.load()
+    }
 
     suspend fun load(store: PackStore) {
         if (library != null && loadError == null) return
@@ -108,6 +128,7 @@ internal class PackTransferState : ViewModel() {
     fun dismiss(shown: PackPage) {
         if (page !== shown) return
         when (shown) {
+            is PackPage.Market -> return shown.session.close()
             is PackPage.Reading -> shown.job.cancel()
             is PackPage.Preview -> shown.review.close()
             PackPage.ListPacks -> {
@@ -136,14 +157,8 @@ internal class PackTransferState : ViewModel() {
     private suspend fun previewArchive(store: PackStore, input: () -> InputStream?, bundledId: String? = null) {
         read(fromFamilyAssets = bundledId != null) { stage ->
             val stream = input() ?: throw PackError("没有读到文件，请选择本机的 .sypack 文件")
-            // 管道可能一直卡在 read。让同一 IO 作用域的子任务负责关流，取消时不必等下一块。
-            val closer = launch(start = CoroutineStart.UNDISPATCHED) {
-                try { awaitCancellation() } finally { stream.close() }
-            }
-            try {
-                stage(store.preview(stream, compareUpdates = true, expectedId = bundledId) { ensureActive() })
-            } finally {
-                closer.cancel()
+            readWhileActive(stream) {
+                stage(store.preview(it, compareUpdates = true, expectedId = bundledId) { ensureActive() })
             }
         }
     }
@@ -209,6 +224,7 @@ internal class PackTransferState : ViewModel() {
     }
 
     override fun onCleared() {
+        (page as? PackPage.Market)?.session?.close()
         (page as? PackPage.Preview)?.review?.close()
     }
 }
@@ -219,7 +235,11 @@ internal fun rememberPackTransfer(
 ): PackTransferState {
     val activity = LocalActivity.current as ComponentActivity
     val resolver = activity.applicationContext.contentResolver
-    val state = remember(activity) { ViewModelProvider(activity)[PackTransferState::class.java] }
+    val state = remember(activity) {
+        val host = activity.application as? MarketHost
+        val factory = viewModelFactory { initializer { PackTransferState(host) } }
+        ViewModelProvider(activity, factory)[PackTransferState::class.java]
+    }
     LaunchedEffect(state, store) { if (state.loadError == null) state.load(store) }
     LaunchedEffect(state.loadError) {
         if (state.loadError != null) home.notice = HomeNotice("菜品库未完整载入，可在「设置 → 资源包」重新读取")
@@ -244,6 +264,7 @@ internal fun rememberPackTransfer(
     val pick = { state.pick { picker.launch(arrayOf("*/*")) } }
     when (val page = state.page) {
         null, PackPage.Picking -> Unit
+        is PackPage.Market -> MarketEntry(page.session, resolver)
         PackPage.Installed -> LaunchedEffect(page) {
             state.dismiss(page)
             home.edit()

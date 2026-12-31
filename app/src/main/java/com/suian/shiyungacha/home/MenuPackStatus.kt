@@ -31,7 +31,7 @@ internal fun MenuPackStatus(menu: MealMenu, state: PackTransferState) {
     var limit by remember(status) { mutableIntStateOf(5) }
     if (status.missingCount > 0) {
         Text("${status.missingCount} 道菜有外观缺失", Modifier.padding(top = 10.dp), style = ink(17, Pantry.seal))
-        Text("可以先导入，缺的外观暂用菜名签。启用资源包后会自动恢复。", Modifier.padding(top = 4.dp),
+        Text("可以先导入，缺的外观暂用菜名签。补齐并启用后会自动恢复。", Modifier.padding(top = 4.dp),
             color = Pantry.ink, fontSize = 15.sp, lineHeight = 22.sp)
         MissingSources(status.missing.take(limit))
     }
@@ -48,6 +48,11 @@ internal fun MenuPackStatus(menu: MealMenu, state: PackTransferState) {
     }
     if (status.missing.size > limit || status.missingPresets.size > limit || status.art.size > limit) {
         PantryLink("查看更多来源", Pantry.jade) { limit += 10 }
+    }
+    if (state.canOpenMarket && (status.missingCount > 0 || status.missingPresetCount > 0)) {
+        PantryButton("去餐品市场补齐", Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            state.showMarket(status.missingIds)
+        }
     }
     if (status.missingCount > 0 || status.missingPresetCount > 0 || status.art.isNotEmpty()) {
         PantryLink("从本机补包 · 导入或启用", Pantry.jade) { state.show(fromMenu = true) }

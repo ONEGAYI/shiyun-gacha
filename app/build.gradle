@@ -214,21 +214,66 @@ def controlsTask = tasks.register('prepareFeastControls', Exec) {
     }
 }
 
-// 家庭版只校验本地发行目录。制菜、压缩和画质测量在餐品仓完成。
+// 家庭版只读取锁内的市场目录、缩略图和精选单菜。其余餐品按需下载。
 def releaseDir = rootProject.file(providers.environmentVariable('SHIYUN_OFFICIAL').getOrElse('official'))
+def marketAssets = layout.buildDirectory.dir('generated/market/assets')
+android.sourceSets.probe.assets.srcDir(marketAssets)
+def marketTask = tasks.register('prepareMarketAssets', Exec) {
+    group = 'art'
+    workingDir rootProject.projectDir
+    def python = providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python')
+    def source = new File(releaseDir, 'market')
+    def lock = rootProject.file('art/market.lock.json')
+    def snapshot = new groovy.json.JsonSlurper().parse(lock, 'UTF-8')
+    if (snapshot.format != 1 || !(snapshot.files instanceof Map) || !snapshot.files ||
+            !snapshot.files.keySet().every { it == 'shiyun-index.json' || it ==~ /[a-z0-9][a-z0-9_.-]*\.(webp|sypack)/ }) {
+        throw new GradleException('请恢复 art/market.lock.json 的精选清单')
+    }
+    def names = snapshot.files.keySet()
+    def paths = names.collect { "market/$it".toString() }
+    inputs.property('python', python)
+    inputs.file(lock)
+    inputs.files(rootProject.files('tools/pack/market_assets.py', 'tools/pack/market_publish.py',
+        'tools/pack/handoff.py', 'tools/pack/sypack.py', 'tools/pack/tray_model.py'))
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(names.collect { new File(source, it) })
+    outputs.dir(marketAssets)
+    outputs.upToDateWhen { exactFiles(marketAssets, paths) }
+    def verified = new File(temporaryDir, 'assets')
+    environment 'PYTHONUTF8', '1'
+    commandLine python, '-B', 'tools/pack/market_assets.py', 'prepare', source, verified
+    doFirst { project.delete(verified) }
+    doLast {
+        // 校验完成才同步；清掉上一批已撤下的单菜及误放在 assets/ 下的旧整包。
+        try {
+            if (!paths.every { new File(verified, it).isFile() }) throw new GradleException('精选交付不完整')
+            project.sync {
+                from(verified) { include paths }
+                into marketAssets
+            }
+        } finally {
+            project.delete(verified)
+        }
+    }
+}
+tasks.matching {
+    it.name in ['mergeProbeAssets', 'generateProbeLintVitalReportModel', 'lintVitalAnalyzeProbe',
+                'generateProbeLintReportModel', 'lintAnalyzeProbe']
+}.configureEach { dependsOn marketTask }
+
+// 旧三包与验收报告保留手工交接入口，不再挂载到 APK 或家庭版任务图。
 def packLock = rootProject.file('art/official.lock.json')
 def officialAssets = layout.buildDirectory.dir('generated/base-pack/assets')
 def archives = ['base.sypack', 'drinks-soups.sypack', 'western.sypack']
 def reports = ['catalog.csv', 'plates.json', 'bowl.json']
 def officialFiles = archives.collect { layout.buildDirectory.file("packs/$it") }
-android.sourceSets.probe.assets.srcDir(officialAssets)
 def bakePack = tasks.register('buildBasePack', Exec) {
     group = 'art'
     workingDir rootProject.projectDir
     def python = providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python')
     inputs.property('python', python)
     inputs.file(packLock)
-    inputs.files(rootProject.files('tools/pack/official.py', 'tools/pack/collection.py',
+    inputs.files(rootProject.files('tools/pack/official.py', 'tools/pack/collection.py', 'tools/pack/handoff.py',
         'tools/pack/food_cost.py', 'tools/pack/sypack.py', 'tools/pack/tray_model.py',
         'tools/breakfast/tray_quality.py')).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files((archives + reports + 'catalog.json').collect { new File(releaseDir, it) })
@@ -236,18 +281,13 @@ def bakePack = tasks.register('buildBasePack', Exec) {
     environment 'PYTHONUTF8', '1'
     commandLine python, '-B', 'tools/pack/official.py', 'prepare', releaseDir, layout.buildDirectory.get().asFile
 }
-// 所有包都验收后才执行 Sync，撤下的主题不会因上次构建残留而进入 APK。
-def packTask = tasks.register('prepareBasePack', Sync) {
+tasks.register('prepareBasePack', Sync) {
     group = 'art'
     dependsOn bakePack
     outputs.upToDateWhen { exactFiles(officialAssets, archives.collect { "packs/$it".toString() }) }
     from(officialFiles) { into 'packs' }
     into officialAssets
 }
-tasks.matching {
-    it.name in ['mergeProbeAssets', 'generateProbeLintVitalReportModel', 'lintVitalAnalyzeProbe',
-                'generateProbeLintReportModel', 'lintAnalyzeProbe']
-}.configureEach { dependsOn packTask }
 
 // 独立审片仍读取 TR01、菜名题字和小图，不把它们并入家庭版。
 // 用锁里的模型键（不是餐品 ID）列出每个必需文件；Sync 本身会静默跳过缺件。

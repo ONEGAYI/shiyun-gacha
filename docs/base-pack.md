@@ -1,57 +1,51 @@
-# 官方餐品：三个包，77 道可搭配
+# 官方餐品：从 16 道精选到 77 道目录
 
-第一次打开家庭版，三个包一起装好。早餐、午餐和晚餐都能跨包选菜。菜单从空开始；导入资源包不会替你选菜，更新也不会改动待选餐和食记。
-
-| 随附包 | 包 ID | 包版本 | 选哪些菜 |
-| --- | --- | --- | --- |
-| 食运家常 | `@shiyun/base` | 1.3.0 | 66 道。家常菜、米饭、粉面和早点，包括豆浆油条、皮蛋瘦肉粥和鲜肉小馄饨。 |
-| 饮品与汤 | `@shiyun/drinks-soups` | 1.0.0 | 7 道。单杯豆浆、鲜果燕麦酸奶杯、胡辣汤、咖啡、紫菜蛋花汤、可乐、冰淇淋。 |
-| 西餐 | `@shiyun/western` | 1.0.0 | 4 道。汉堡、薯条、拉面和炸鸡。 |
-
-**从单包升级**：先导入并启用「饮品与汤」，再换「食运家常」，最后按需导入「西餐」。如果先换了基础包，菜单里的咖啡等会暂时用菜名签，补上饮品与汤包即可恢复。详见[更新与回退](resource-pack-updates.md)。
+家庭版内置[十个主题里的 16 道精选](adr/0018-food-market.md)，其余餐品从市场取得。菜单从空开始，只有用户选中并保存的菜可以抽取。
 
 ## 在手机上换回原样
 
-首页点齿轮 →「资源包」。资源包保存在本机，不需要代理、账号或网络。
+- **找回一道菜**：打开「设置 → 资源包 → 餐品市场」。停用的餐品可以再启用，移除过的餐品可以重新安装。不方便联网时从来源管理导入同一发布者的离线目录 ZIP。
+- **只想换回原茶纹**：停用蛋纹覆盖包，再点「应用更改」。手工整包仍按原有的优先级逐文件叠加。市场单菜更新不会盖住手工覆盖包。
+- **只更新咖啡**：先核对来源、版本和体积，再选择安装。更新改变的是这道餐品的资源与建议，不自动改掉用户的菜名、价格、照片或标签。可[逐项套用建议或回退](resource-pack-updates.md)。
+- **重开时缺包**：如果餐品定义暂不可用，菜单保留引用，仍能用菜名签抽取；补齐后原格恢复，无须重抽。目录打不开也不影响已保存的菜单和本机资源。
 
-- **只想换回茶纹**：把提供蛋纹的包移到「食运家常」下方，或停用它，再点「应用更改」。菜单缩略图随生效的食器重拍；一桌从开始到结束只使用开席时的版本。
-- **想更新或回退**：点「从手机导入资源包」，选择新 `.sypack`，核对包 ID、版本、作者和变化，确认后才替换。停用状态和顺序不变。点包名 →「回退上一版」→「确认回退」，可换回上一次安装的版本。回退不撤销自己改的菜名、分类和搭配。
-- **恢复随附包**：停用过的包在「已停用」中启用，再应用。卸载过的包可以分别点「导入随附基础包」「导入随附饮品与汤包」或「导入随附西餐包」，预览后确认。此入口取的是当前应用附带的版本，和「回退上一版」不同。已经装有同 ID 的包时也要先确认替换。
-- **缺包或中断**：少了最后一份餐品定义，已选行仍能用菜名签抽取；补齐后点「接着选」可恢复原格。首次安装随附包失败时保留原菜品库，检查空间后在资源包页点「重新读取」。删除下载文件、断网重开均不影响已装包。
+### 整包和单菜分开管理
 
-只有初次交付会把随附包放在已有启用包的下方。同 ID 已安装时保留原版，不自动替换；停用或卸载后也不会在重启时自动恢复。第三方包和随附包都按同一完整路径、同一排序选取文件。安装前请自己核对来源，包名和作者名不是签名。
+首次启用市场时只安装这 16 道。内测版不识别或接管旧官方包，现有整包仍由「资源包」管理，不计入市场安装数。整包和市场版提供了同一路径时，启用的整包优先。想看市场更新后的样子，可以先停用对应整包并应用更改。市场里移除过的精选不会因重开而补装。
 
 ## 准备随附包
 
-构建家庭版只需要 `shiyun-food` 交付的成品，不用检出餐品仓或重做 77 道菜。把该仓 `build/release/` 的**内容**复制到应用仓根目录的 `official/`，或将环境变量 `SHIYUN_OFFICIAL` 设为发布目录的绝对路径。两种方式都可用本地文件，不联网取最新版。
+家庭版消费 [市场锁](../art/market.lock.json) 列出的 94 个文件：`market/shiyun-index.json`、77 张预览和 16 份精选单菜。把 `market/` 复制到应用仓根目录的 `official/`，或将 `SHIYUN_OFFICIAL` 设为其父目录的绝对路径。不需要餐品仓源码、签名私钥或旧整包。不要把离线 ZIP 解压到 APK 源集。
+
+按[一键构建环境](../README.md#在电脑上一键构建)准备依赖。运行 `.\gradlew.bat --offline :app:prepareMarketAssets`，由[市场交接工具](../tools/pack/market_assets.py)校验并同步到 `app/build/generated/market/assets/market/`。普通家庭构建也会执行此任务。文件不符时请找回匹配的那一批交付物，不要通过改锁跳过检查。
+
+### 旧整包和独立审片
+
+以下输入仍可放入同一发布目录，家庭 APK 不嵌入它们。手动运行 `.\gradlew.bat --offline :app:prepareBasePack`，按[历史快照](../art/official.lock.json)核对[三包及出厂报告](../tools/pack/official.py)，输出到 `app/build/packs/` 和 `app/build/reports/base-pack/`。这一步也可用于下方的茶叶蛋示例。
+
+以下为拆分前的随附包快照，供核对制作批次，不是市场安装清单。
+
+| 随附包 | 包 ID | 包版本 | 餐品数 |
+| --- | --- | --- | ---: |
+| 食运家常 | `@shiyun/base` | 1.3.0 | 66 |
+| 饮品与汤 | `@shiyun/drinks-soups` | 1.0.0 | 7 |
+| 西餐 | `@shiyun/western` | 1.0.0 | 4 |
 
 | 发布目录中的文件 | 用途 |
 | --- | --- |
-| `base.sypack`、`drinks-soups.sypack`、`western.sypack` | 随附的三个原包，文件名不带版本号 |
+| `base.sypack`、`drinks-soups.sypack`、`western.sypack` | 拆分单菜前的三个原包，文件名不带版本号 |
 | `catalog.json` | 餐品、所属包、分栏和标签的目录 |
 | `catalog.csv`、`plates.json`、`bowl.json` | 实包体积与面数、76 道食器及红烧肉饭的画质报告 |
 | `legacy/` | 仅复建独立审片、旧食器和题字时另需；家庭版不用 |
 
-按[一键构建环境](../README.md#在电脑上一键构建)准备工具，在应用仓根目录运行：
-
-~~~powershell
-.\gradlew.bat :app:prepareBasePack
-.\shiyun-pack.cmd validate app/build/packs/base.sypack
-.\shiyun-pack.cmd validate app/build/packs/drinks-soups.sypack
-.\shiyun-pack.cmd validate app/build/packs/western.sypack
-~~~
-
-`build.cmd` 也会自动准备随附包。Gradle 依赖已缓存时可以加 `--offline`。[构建任务](../app/build.gradle)调用[成品校验器](../tools/pack/official.py)，对照[锁定快照](../art/official.lock.json)核对三包、目录和报告。缺件或不符时先换回匹配的整套成品，不要改锁跳过检查。
-
-成功后，从 `app/build/packs/` 取单独转发给手机的 `.sypack`，从 `app/build/reports/base-pack/` 查实包与画质报告。只有三包进入 `assets/packs/`；公共按钮和食记字形由应用单独制作，不随菜停用。只查[样片室文字菜单](../tools/screening/README.md#像在手机上一样搜菜)、跑日常菜单单测或核对下方餐品清单时，仓内快照就够了。
-
 ## 从制作原件重建
 
-改官方菜名、标签、配方或模型，在 **shiyun-food** 做。两个仓库用制作套件 ZIP 和发布目录交换文件，不要求放在相邻目录。
+应用仓和 [shiyun-food](https://github.com/ONEGAYI/shiyun-food) 交换版本锁定的文件，不互相读取源码。只更换市场目录时，不必重烘焙场景。
 
-1. **导出套件**：应用仓根目录运行 `python -B tools/release/creator_kit.py --output build/shiyun-pack-kit-1.0.1.zip`。把 ZIP 原样交给餐品仓。套件按 `SDK_VERSION` 单独计版；餐品仓的 `sdk.lock.json` 固定套件版本和文件摘要。第三方作者可直接[用套件做三色团子](../tools/pack/SDK.md)。
-2. **制作餐品**：餐品仓准备 JDK 17、独立 `kotlinc`、Blender 5.3.1、Python 3.13、套件中的 `tools/art/requirements-sdk.txt` 依赖和本地楷体。按下方标准制作、验收。在该仓根目录运行 `python -B build.py --sdk "shiyun-pack-kit-1.0.1.zip"`（替换为实际 ZIP 路径），取得 `build/release/`。无需 Android SDK 或应用源码。
-3. **采用新批次**：只有确定更新应用随附内容时，才在应用仓设置 `SHIYUN_OFFICIAL` 指向验收后的完整发布目录（含 `legacy/`），执行 `python -B tools/pack/official.py pin "$env:SHIYUN_OFFICIAL"`。复核锁中的目录、包清单和摘要，同步下方餐品清单，再按[准备随附包](#准备随附包)验证。锁随应用源码保存；不要手改锁或提交成品。
+1. **导出套件**：应用仓运行 `python -B tools/release/creator_kit.py --output build/shiyun-pack-kit-1.1.0.zip`，将 ZIP 原样交给餐品仓。制作方用 `sdk.lock.json` 核对版本和摘要。第三方也能[用套件做三色团子](../tools/pack/SDK.md)。
+2. **制作餐品**：在餐品仓准备独立 Kotlin/JVM、JDK 17、Blender、楷体和套件依赖，按该仓 README 运行 `python -B build.py`。三包作为拆分前的出厂对照。
+3. **生成市场**：餐品仓在已有三包上运行 `python -B market.py --demo` 可得到 `build/release/market/`。演示密钥仅本次有效。正式出品需要稳定的发布身份；上一批目录、单菜版本及固定地址的约定见[发布指南](../tools/pack/MARKET.md)。
+4. **采用新批次**：核对签名身份和选菜后，在应用仓运行 `python -B tools/pack/market_assets.py pin official/market`，审阅生成的锁，再执行 `:app:prepareMarketAssets`。普通构建不会自动改锁。另有旧包或审片原件变动时，再单独用 `python -B tools/pack/official.py pin official` 更新历史快照，复核下方清单。
 
 ## 手机出厂标准
 
