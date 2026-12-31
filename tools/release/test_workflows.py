@@ -184,17 +184,17 @@ class WorkflowTests(unittest.TestCase):
           done
           [[ "$url" != */fail/* ]] || return 22
           [[ "$url" != */empty/shiyun-index.json ]] || { : > "$dest"; return; }
-          [[ "$url" != */wrong/thumb-meal76.webp ]] || { printf stale > "$dest"; return; }
+          [[ "$url" != */wrong/thumb-meal99.webp ]] || { printf stale > "$dest"; return; }
           printf '%s' "$url" > "$dest"
         }
         """
         bash = bash_path()
-        files = ["shiyun-index.json", *(f"thumb-meal{i}.webp" for i in range(77)),
+        files = ["shiyun-index.json", *(f"thumb-meal{i}.webp" for i in range(100)),
                  *(f"dish-meal{i}-1.0.0.sypack" for i in range(16))]
         host = "https://test.invalid"
         rejected = ("", "http://test.invalid", "file:///tmp", "https://name:key@test.invalid",
                     host + "/?token=invalid", host + "/#frag", host + "/bad path", host + "/bad-lock",
-                    host + "/old-lock")
+                    host + "/old-lock", host + "/unpaired-dish")
         for url in (*rejected, host + "/fail", host + "/empty", host + "/wrong",
                     host + "/a/v1.2.3/", host + "/b/v1.2.3"):
             with self.subTest(url=url), TemporaryDirectory() as cwd:
@@ -208,6 +208,8 @@ class WorkflowTests(unittest.TestCase):
                     locked["../escape"] = locked.pop("shiyun-index.json")
                 if url.endswith("old-lock"):
                     locked["legacy.json"] = "0" * 64
+                if url.endswith("unpaired-dish"):
+                    locked["dish-meal100-1.0.0.sypack"] = locked.pop("dish-meal15-1.0.0.sypack")
                 (root / "art/market.lock.json").write_text(json.dumps(
                     {"format": 1, "files": locked}), encoding="utf-8")
                 env = {k: os.environ[k] for k in ("SYSTEMROOT", "TMP", "TEMP") if k in os.environ}
@@ -223,7 +225,7 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(0, result.returncode, result.stderr)
                 dest = root / env["SHIYUN_OFFICIAL"]
                 self.assertEqual(["market"], [p.name for p in dest.iterdir()])
-                self.assertEqual(94, len((root / "downloads").read_text().splitlines()))
+                self.assertEqual(117, len((root / "downloads").read_text().splitlines()))
                 self.assertEqual(expected, {p.name: p.read_text() for p in (dest / "market").iterdir()})
 
     def test_ci_requires_neither_historical_packs_nor_the_full_market_zip(self):

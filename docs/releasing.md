@@ -36,10 +36,10 @@ python -B tools/ci/doc_links.py
 
 ### 完整构建用哪批餐品
 
-本机把餐品仓交付的 `market/` 放在应用工作树的 `official/` 下，也可把 `SHIYUN_OFFICIAL` 设为 `market/` 的**父目录**（绝对路径）。文件可离线转交，不用检出餐品仓，也不用配置餐品密钥。按 `art/market.lock.json` 备齐 94 个文件即可：
+本机把餐品仓交付的 `market/` 放在应用工作树的 `official/` 下，也可把 `SHIYUN_OFFICIAL` 设为 `market/` 的**父目录**（绝对路径）。文件可离线转交，不用检出餐品仓，也不用配置餐品密钥。按 `art/market.lock.json` 备齐 117 个文件即可：
 
 - `shiyun-index.json`：官方市场目录。
-- 77 张 `thumb-<短 ID>.webp`：断网也能浏览整批餐品。
+- 100 张 `thumb-<短 ID>.webp`：断网也能浏览整批餐品。
 - 16 份 `dish-<短 ID>-<单菜版本>.sypack`：首次启用餐品市场时提供的精选。未精选的单菜、旧整包、离线 ZIP 和 `legacy/` 审片原件都不进 APK。
 
 本机和云端都先运行 `:app:prepareMarketAssets`，按锁核对目录、精选清单和每个文件的摘要。缺件或不符时，取回与当前提交匹配的成品，不改锁绕过检查。脚本将 `SHIYUN_MARKET_ASSETS` 指向 `app/build/generated/market/assets/market/`，让 Android 测试用实际随附内容检查首次安装、停用、移除和断网重开。
@@ -52,8 +52,8 @@ python -B tools/ci/doc_links.py
 
 | 要复现的场景 | 输入 |
 | --- | --- |
-| 导入菜单，只补选中的缺项 | `SHIYUN_MARKET_DIR` 指向含首版完整 `shiyun-offline.zip` 的市场目录 |
-| 安装咖啡后只更新这一道，失败保留原版、成功后可回退 | 保留上述目录，再将 `SHIYUN_MARKET_UPDATE_ZIP` 指向同一来源第 2 版离线 ZIP，仅咖啡改为 1.0.1 |
+| 导入菜单，只补选中的缺项 | `SHIYUN_MARKET_DIR` 指向含第 2 版完整 `shiyun-offline.zip` 的市场目录 |
+| 安装咖啡后只更新这一道，失败保留原版、成功后可回退 | 保留上述目录，再将 `SHIYUN_MARKET_UPDATE_ZIP` 指向同一来源第 3 版测试用离线 ZIP，仅咖啡改为 1.0.1 |
 
 ### 可选的历史整包对账
 
@@ -145,7 +145,7 @@ python -B tools/release/local.py v1.2.3 --publish --keystore "E:/keys/shiyun-rel
 
 ### 备用：在云端手动执行
 
-**云端完整构建**需要已有的公开 HTTPS 目录，能按原名直接下载[锁定的 94 件成品](#完整构建用哪批餐品)。手动 CI 和 Release 都必须填 `official_url`：填**直接包含目录文件的地址**，例如 `https://example.org/release/v1/market/`，不带凭据、查询串或片段。工作流只按应用锁取件，核对摘要后才交给 Gradle；不从手机订阅地址追随最新版。只有本地文件时，用本机路径。
+**云端完整构建**需要已有的公开 HTTPS 目录，能按原名直接下载[锁定的 117 件成品](#完整构建用哪批餐品)。手动 CI 和 Release 都必须填 `official_url`：填**直接包含目录文件的地址**，例如 `https://example.org/release/v1/market/`，不带凭据、查询串或片段。工作流只按应用锁取件，核对摘要后才交给 Gradle；不从手机订阅地址追随最新版。只有本地文件时，用本机路径。
 
 **云端发布**仅在本地发版已终止、没有同名 Release 或草稿、没有别的发布在运行时使用。在仓库根目录显式指定正式标签和目录：
 

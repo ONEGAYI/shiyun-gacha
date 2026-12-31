@@ -25,10 +25,10 @@ ATTACHMENTS = {slug: f"shiyun-{slug}-{version}.sypack" for slug, (_, version) in
 STAGED = ["family-unsigned.apk", "shiyun-pack-kit-v1.2.3.zip", "notes.md"]
 
 
-def market_files():
+def market_files(featured):
     return {"shiyun-index.json": b"index",
-            **{f"thumb-meal{i}.webp": f"preview{i}".encode() for i in range(77)},
-            **{f"dish-meal{i}-1.0.0.sypack": f"dish{i}".encode() for i in range(16)}}
+            **{f"thumb-meal{i}.webp": f"preview{i}".encode() for i in range(100)},
+            **{f"dish-meal{i}-1.0.0.sypack": f"dish{i}".encode() for i in range(featured)}}
 
 
 def market_lock(files):
@@ -110,12 +110,12 @@ class DistributionTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     dist.check_embedded(apk,archive)
 
-    def stage_fixture(self):
+    def stage_fixture(self, *, featured=16):
         root = Path(self.enterContext(TemporaryDirectory()))
         build = root / "app/build"
         cloud = root / "build/distribution"
         apk = build / "outputs/apk/probe/app-probe-unsigned.apk"
-        files = market_files()
+        files = market_files(featured)
         apk.parent.mkdir(parents=True)
         with ZipFile(apk, "w") as archive:
             for name, data in files.items():
@@ -161,10 +161,11 @@ class DistributionTests(unittest.TestCase):
             self.assertEqual(apk.stat().st_size, data["current"]["apk_bytes"])
             self.assertEqual([], self.validated)
             market = data["current"]["groups"]["market"]
-            self.assertEqual(94, market["count"])
+            self.assertEqual(117, market["count"])
             self.assertEqual(sum(map(len, files.values())), market["stored_bytes"])
+            self.assertEqual(1, market["parts"]["index"]["count"])
             self.assertEqual(16, market["parts"]["featured"]["count"])
-            self.assertEqual(77, market["parts"]["previews"]["count"])
+            self.assertEqual(100, market["parts"]["previews"]["count"])
             self.assertIn("assets/fold/frames/", summary.read_text(encoding="utf-8"))
 
         with redirect_stdout(io.StringIO()):
@@ -211,7 +212,7 @@ class DistributionTests(unittest.TestCase):
                 dist.stage("1.2.3", 15, "")
             self.assertFalse(cloud.exists())
 
-        for name in ("shiyun-index.json", "thumb-meal76.webp", "dish-meal15-1.0.0.sypack"):
+        for name in ("shiyun-index.json", "thumb-meal99.webp", "dish-meal15-1.0.0.sypack"):
             key = "assets/market/" + name
             with self.subTest(missing=name):
                 reject([(k, v) for k, v in entries.items() if k != key])
@@ -220,25 +221,32 @@ class DistributionTests(unittest.TestCase):
             with self.subTest(duplicate=name), self.assertWarns(UserWarning):
                 reject([*entries.items(), (key, entries[key])])
         for extra in ("assets/market/legacy.json", "assets/market/shiyun-offline.zip",
-                      "assets/market/dish-meal16-1.0.0.sypack", "assets/market/thumb-test.webp",
+                      "assets/market/dish-meal16-1.0.0.sypack", "assets/market/dish-meal99-1.0.0.sypack",
+                      "assets/market/thumb-test.webp",
                       "assets/packs/base.sypack", "assets/packs/other.bin",
                       "assets/other/western.sypack", "assets/legacy/old.tray", "assets/shiyun-offline.zip"):
             with self.subTest(extra=extra):
                 reject([*entries.items(), (extra, b"extra")])
 
     def test_another_build_cannot_replace_the_verified_market_during_kit_generation(self):
-        _, apk, _, cloud, _, _ = self.stage_fixture()
+        root, apk, _, cloud, _, _ = self.stage_fixture(featured=15)
         verified = apk.read_bytes()
         publish = creator_kit.publish
 
         def concurrent_build(path):
             publish(path)
+            # 发行说明也要匹配已验的快照，不能重读下一批的锁或 APK。
+            next_files = market_files(16)
+            (root / "art/market.lock.json").write_text(json.dumps(market_lock(next_files)), encoding="utf-8")
             with ZipFile(apk, "a") as archive:
+                added = "dish-meal15-1.0.0.sypack"
+                archive.writestr("assets/market/" + added, next_files[added])
                 archive.writestr("assets/packs/base.sypack", b"another build")
 
         with patch.object(creator_kit, "publish", side_effect=concurrent_build), redirect_stdout(io.StringIO()):
-            dist.stage("1.2.3", 15, "")
+            dist.stage("1.2.3", 15, "v1.2.3")
         self.assertEqual(verified, (cloud / "family-unsigned.apk").read_bytes())
+        self.assertIn("15 道精选", (cloud / "notes.md").read_text(encoding="utf-8"))
 
     def test_stage_requires_the_current_market_lock(self):
         root, _, files, cloud, _, _ = self.stage_fixture()

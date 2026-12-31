@@ -18,8 +18,8 @@ import market_assets
 
 
 INDEX = "shiyun-index.json"
-FEATURED = range(1, 77, 5)  # 有 16 道且不是目录的前 16 道。
-NAMES = {INDEX, *(f"thumb-plate_{i}.webp" for i in range(77)),
+FEATURED = range(1, 80, 5)  # 保留原来的 16 道，新增餐品只随附预览。
+NAMES = {INDEX, *(f"thumb-plate_{i}.webp" for i in range(100)),
          *(f"dish-plate_{i}-1.2.3.sypack" for i in FEATURED)}
 
 
@@ -27,13 +27,13 @@ def write(path, obj):
     path.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
 
 
-def make_market(folder):
+def make_market(folder, count=100):
     folder.mkdir()
     image = BytesIO()
     Image.new("RGB", (16, 16), "red").save(image, "WEBP")
     thumb = image.getvalue()
     foods = []
-    for i in range(77):
+    for i in range(count):
         slug = f"plate_{i}"
         package = f"@shiyun/food-{slug}"
         name = f"点心 {i}"
@@ -68,23 +68,24 @@ class MarketAssetsTest(unittest.TestCase):
         self.lock.parent.mkdir()
 
     def test_read_lock_only_accepts_the_exact_safe_delivery_list(self):
-        files = dict.fromkeys(["shiyun-index.json",
-                               *(f"thumb-plate_{i}.webp" for i in range(77)),
-                               *(f"dish-plate_{i}-1.2.3.sypack" for i in range(16))], "a" * 64)
+        files = dict.fromkeys(NAMES, "a" * 64)
         lock = {"format": 1, "files": files}
         write(self.lock, lock)
         self.assertEqual(lock, market_assets.read_lock(self.lock))
         for bad in (dict(lock, format=True), dict(lock, fingerprint="bad"),
+                    dict(lock, files={INDEX: "a" * 64}),
+                    dict(lock, files={**files, **{f"thumb-plate_{i}.webp": "a" * 64 for i in range(1025)}}),
                     dict(lock, files={**files, "base.sypack": "c" * 64}),
                     dict(lock, files={**files, "legacy.json": "c" * 64}),
+                    dict(lock, files={**files, "dish-plate_1-1.2.4.sypack": "c" * 64}),
                     dict(lock, files={**files, INDEX: "not a digest"})):
             write(self.lock, bad)
             with self.assertRaises(ValueError):
                 market_assets.read_lock(self.lock)
-        for other in (None, "../thumb-plate_0.webp", "thumb-a\\b.webp", "thumb-plate_99.webp",
-                      "dish-plate_0-latest.sypack"):
+        for other in (None, "../thumb-plate_1.webp", "thumb-a\\b.webp", "thumb-plate_100.webp",
+                      "dish-plate_1-latest.sypack"):
             changed = files.copy()
-            changed.pop("thumb-plate_0.webp")
+            changed.pop("thumb-plate_1.webp")
             if other:
                 changed[other] = "a" * 64
             write(self.lock, dict(lock, files=changed))
@@ -102,12 +103,21 @@ class MarketAssetsTest(unittest.TestCase):
                           "files": {name: sha256((folder / name).read_bytes()).hexdigest() for name in NAMES}},
                          market_assets.read_lock(self.lock))
 
+    def test_catalog_controls_both_the_number_of_previews_and_the_selection(self):
+        release = self.root / "market"
+        make_market(release, count=3)
+        market_assets.pin(release, self.lock)
+        assets = self.root / "assets"
+        market_assets.prepare(release, assets, self.lock)
+        self.assertEqual({INDEX, "thumb-plate_0.webp", "thumb-plate_1.webp", "thumb-plate_2.webp",
+                          "dish-plate_1-1.2.3.sypack"}, {p.name for p in (assets / "market").iterdir()})
+
     def test_pin_rejects_invalid_selection_before_touching_the_lock(self):
         release = self.root / "market"
         catalog = make_market(release)
         self.lock.write_bytes(b"previous")
         first = catalog["foods"][1]
-        for change in ({"minFormat": 2}, {"featured": False}, {"packId": "@shiyun/base"},
+        for change in ({"minFormat": 2}, {"featured": 1}, {"packId": "@shiyun/base"},
                        {"preview": "../thumb-plate_1.webp"}, {"bytes": first["bytes"] + 1}):
             foods = catalog["foods"].copy()
             foods[1] = dict(first, **change)
@@ -162,6 +172,23 @@ class MarketAssetsTest(unittest.TestCase):
                 market_assets.prepare(release, self.root / "assets", self.lock)
             self.assertFalse((self.root / "assets").exists())
 
+    def test_prepare_requires_the_exact_previews_and_featured_dishes_of_the_pinned_catalog(self):
+        release = self.root / "market"
+        make_market(release)
+        market_assets.pin(release, self.lock)
+        lock = market_assets.read_lock(self.lock)
+        for name in ("thumb-plate_100.webp", "dish-plate_0-1.2.3.sypack",
+                     "thumb-plate_99.webp", "dish-plate_1-1.2.3.sypack"):
+            files = lock["files"].copy()
+            if name in files:
+                del files[name]
+            else:
+                files[name] = "a" * 64
+            write(self.lock, dict(lock, files=files))
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
+                market_assets.prepare(release, self.root / "assets", self.lock)
+            self.assertFalse((self.root / "assets").exists())
+
     def test_bad_format_and_each_unpinned_input_leave_the_last_delivery_untouched(self):
         folder = self.root / "market"
         make_market(folder)
@@ -172,7 +199,7 @@ class MarketAssetsTest(unittest.TestCase):
         target.mkdir(parents=True)
         old = target / "dish-plate_1-1.2.2.sypack"
         old.write_bytes(b"previous")
-        for name in (INDEX, "thumb-plate_0.webp", "dish-plate_76-1.2.3.sypack"):
+        for name in (INDEX, "thumb-plate_99.webp", "dish-plate_76-1.2.3.sypack"):
             path = folder / name
             saved = path.read_bytes()
             path.write_bytes(saved + b" ")
@@ -209,7 +236,7 @@ class MarketAssetsTest(unittest.TestCase):
             market_assets.prepare(folder, assets, self.lock)
         self.assertEqual({INDEX: b"previous"}, {p.name: p.read_bytes() for p in target.iterdir()})
 
-    def test_cli_builds_offline_from_94_files_and_drops_old_versions(self):
+    def test_cli_builds_offline_from_the_locked_slice_and_drops_old_versions(self):
         # 把命令行入口放进独立小工程，不能触及本仓真实锁。
         tools = self.root / "tools/pack"
         tools.mkdir(parents=True)
