@@ -19,6 +19,17 @@ class MarketPickerTest {
     private fun local(food: MarketItem, version: String = food.version) =
         MarketInstalled(food.id, version, food.name, "known", true, false, "食运官方")
 
+    @Test fun rejoiningAnOldAddressNeverLooksLikeARefreshOrAChangeOfRepository() {
+        val first = source(food("coffee"), namespace = "campus")
+        val inactive = MarketView(replacing = first, candidate = first.copy(revision = 2))
+        assertEquals("重新订阅", inactive.sourceAction)
+        assertEquals("更新目录", inactive.copy(sources = listOf(first)).sourceAction)
+        val other = first.copy(endpoint = "https://other.test/menu.json")
+        assertEquals("确认换源", inactive.copy(candidate = other).sourceAction)
+        val zip = first.copy(offline = true, endpoint = "")
+        assertEquals("确认使用 ZIP", inactive.copy(candidate = zip).sourceAction)
+    }
+
     @Test fun visibleRowsShareSuccessfulPicturesButAReopenedCandidateChecksDiskAgain() {
         val cache = MarketPictures<String>(8) { it.length }
         val first = source(food("coffee"))
@@ -50,7 +61,7 @@ class MarketPickerTest {
         val installed = listOf(
             local(fresh, "1.9.9"), local(same), local(older, "1.10.0"),
             local(paused, "1.0.0").copy(enabled = false),
-            local(other, "1.0.0").copy(fingerprint = "someone-else"), local(future, "1.0.0"),
+            local(other, "1.0.0").copy(subscriptionId = "someone-else"), local(future, "1.0.0"),
         ).associateBy { it.id }
 
         val picker = MarketPicker(MarketView(listOf(all), installed))
@@ -63,7 +74,7 @@ class MarketPickerTest {
         val rice = food("rice").copy(name = "白米饭", aliases = emptyList(), tags = listOf("蒸制"),
             categories = listOf("主食"), theme = "米饭与饭团")
         val campus = food("coffee", origin = "campus")
-        val local = source(campus, namespace = "campus").copy(fingerprint = "other", name = "小食堂")
+        val local = source(campus, namespace = "campus").copy(subscriptionId = "other", name = "小食堂")
         val picker = MarketPicker(MarketView(listOf(source(coffee, rice), local)))
 
         fun find(text: String, theme: String? = null, namespace: String? = null) =
@@ -99,7 +110,7 @@ class MarketPickerTest {
         val other = food("rice").copy(theme = "米饭与饭团")
         val tea = food("tea")
         val pause = food("milk")
-        val offline = source(campus, namespace = "campus").copy(fingerprint = "campus", offline = true)
+        val offline = source(campus, namespace = "campus").copy(subscriptionId = "campus", offline = true)
         val picker = MarketPicker(MarketView(listOf(source(coffee, other, tea, pause), offline),
             mapOf(pause.id to local(pause).copy(enabled = false))))
         val shown = picker.shown(MarketTab.BROWSE, theme = "饮品与甜点")

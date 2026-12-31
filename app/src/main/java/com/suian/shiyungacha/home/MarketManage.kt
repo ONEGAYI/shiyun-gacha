@@ -67,10 +67,11 @@ internal fun ColumnScope.MarketManage(sources: List<MarketSource>, actions: Mark
                 Modifier.padding(vertical = 5.dp), fontSize = 15.sp, color = Pantry.jade)
             if (expanded) SourceInfo(source)
             else if (source.offline) SettingNote("要切回在线目录，请重新添加来源网址。")
-            else Text(source.endpoint, color = Pantry.hint, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            else Text(source.location, color = Pantry.hint, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 PantryLink(if (expanded) "收起" else "详情", Pantry.hint) { expanded = !expanded }
-                if (!source.official) PantryLink("取消订阅") { removing = source }
+                if (!source.builtIn) PantryLink("取消订阅") { removing = source }
+                else if (!source.official) PantryLink("官方地址") { actions.inspect(MARKET_OFFICIAL) }
                 Spacer(Modifier.weight(1f))
                 if (source.offline) PantryLink("重新导入 ZIP", Pantry.jade, actions::pickZip)
                 else PantryLink("刷新目录", Pantry.jade) { actions.refresh(source) }
@@ -95,33 +96,45 @@ internal fun ColumnScope.MarketManage(sources: List<MarketSource>, actions: Mark
 }
 
 @Composable
-private fun SourceInfo(source: MarketSource) {
+private fun SourceInfo(source: MarketSource, showAddress: Boolean = true) {
     Text("作者：${source.author}", color = Pantry.ink, fontSize = 15.sp)
     Text("许可：${source.license}", color = Pantry.ink, fontSize = 15.sp)
     if (source.description.isNotBlank()) SettingNote(source.description, Modifier.padding(top = 6.dp))
     if (source.homepage.isNotBlank()) SettingNote("主页：${source.homepage}", Modifier.padding(top = 6.dp))
-    SettingNote(if (source.offline) "来自本机 ZIP · 目录第 ${source.revision} 版"
-        else "目录第 ${source.revision} 版：${source.endpoint}", Modifier.padding(top = 6.dp))
-    SettingNote("签名指纹：${source.fingerprint}", Modifier.padding(top = 6.dp))
+    if (showAddress) SettingNote("目录第 ${source.revision} 版 · ${source.location}", Modifier.padding(top = 6.dp))
 }
 
-@Composable
-internal fun MarketCandidate(source: MarketSource, current: MarketSource?, actions: MarketActions, error: String?) {
-    val foods = source.foods
-    val label = when {
-        current == null -> "确认订阅"
-        source.offline -> "使用离线目录"
-        current.offline -> "使用在线目录"
-        else -> "更换目录"
+internal val MarketView.sourceAction: String
+    get() {
+        val next = requireNotNull(candidate)
+        return when {
+            next.offline -> if (replacing == null) "使用离线目录" else "确认使用 ZIP"
+            replacing == null -> "确认订阅"
+            replacing.endpoint != next.endpoint -> "确认换源"
+            replacing !in sources -> "重新订阅"
+            else -> "更新目录"
+        }
     }
-    val matches = current == null || source.fingerprint == current.fingerprint
-    Sheet("来源预览", actions::discardCandidate, {
-        SheetActions(actions::discardCandidate, label, enabled = matches, confirm = actions::subscribe)
+
+@Composable
+internal fun MarketCandidate(view: MarketView, actions: MarketActions) {
+    val source = requireNotNull(view.candidate)
+    val current = view.replacing
+    val foods = source.foods
+    val switching = current != null && (source.offline || current.endpoint != source.endpoint)
+    Sheet(if (switching) "更换餐品来源？" else "来源预览", actions::discardCandidate, {
+        SheetActions(actions::discardCandidate, view.sourceAction, confirm = actions::subscribe)
     }) {
-        error?.let { PantryError(it) }
+        view.error?.let { PantryError(it) }
         Text(source.name, style = ink(20, Pantry.ink))
         Text("@${source.namespace} · ${foods.size} 道 · 兼容 ${foods.count { it.compatible }} 道",
             Modifier.padding(vertical = 5.dp), color = Pantry.jade, fontSize = 15.sp)
+        if (switching) {
+            val caption = if (current in view.sources) "当前" else "上次"
+            SettingNote("$caption：${current.location}" + if (current.offline) " · 第 ${current.revision} 版" else "")
+        }
+        Text((if (switching) "改用：" else "来源：") + source.location + " · 第 ${source.revision} 版",
+            color = Pantry.jade, fontSize = 15.sp, lineHeight = 21.sp)
         Text("全部餐品文件共 ${marketSize(foods.sumOf { it.bytes })}", color = Pantry.ink, fontSize = 15.sp)
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (item in foods.take(3)) {
@@ -132,10 +145,12 @@ internal fun MarketCandidate(source: MarketSource, current: MarketSource?, actio
                 }
             }
         }
-        if (!matches) PantryError("发布者身份与已订阅来源不符，不能更换。")
-        else if (current != null) SettingNote("将切换「${current.name}」的目录，已安装版本不变。")
-        else SettingNote("确认后只添加目录，不会自动安装餐品。")
+        when {
+            switching && source.offline -> SettingNote("只使用信任的 ZIP。确认后从这份文件选装，已有餐品不会自动替换。")
+            switching -> SettingNote("确认后从新地址检查更新。已安装的餐品不变，更新时还会再确认。")
+            else -> SettingNote("确认后只保存目录，不会自动安装餐品。")
+        }
         Spacer(Modifier.height(10.dp))
-        SourceInfo(source)
+        SourceInfo(source, showAddress = false)
     }
 }

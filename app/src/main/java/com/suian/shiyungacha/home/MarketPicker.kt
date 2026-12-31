@@ -41,7 +41,7 @@ internal class MarketRow(
 
     // 详情、按主题下载和全部更新共用同一份判断，回退和启用必须另经确认。
     val offer = item?.takeIf { dish ->
-        dish.compatible && (local == null || local.enabled && source?.fingerprint == local.fingerprint &&
+        dish.compatible && (local == null || local.enabled && source?.subscriptionId == local.subscriptionId &&
             !PackSchema.meets(local.version, dish.version))
     }
 

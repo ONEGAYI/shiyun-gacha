@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-private fun MarketCopy.json() = JSONObject().put("file", pack.file.name).put("fingerprint", fingerprint)
+private fun MarketCopy.json() = JSONObject().put("file", pack.file.name).put("subscriptionId", subscriptionId)
     .put("source", sourceName).put("sha256", sha256)
 
 /** 与资源包排序共享一个索引，避免先换菜、后写来源或启停状态。 */
@@ -27,7 +27,7 @@ internal fun readMarketLayer(
         fun readCopy(entry: JSONObject, label: String): MarketCopy? {
             return try {
                 val file = archives[entry.getString("file")] ?: throw PackError("找不到本机副本")
-                val copy = MarketCopy(load(file), entry.getString("fingerprint"), entry.getString("source"),
+                val copy = MarketCopy(load(file), entry.getString("subscriptionId"), entry.getString("source"),
                     entry.getString("sha256"))
                 copy.verify()
                 if (copy.pack.foods.keys != setOf(id)) throw PackError("餐品 ID 不符")

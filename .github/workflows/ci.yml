@@ -125,7 +125,7 @@ jobs:
       - name: 编译家庭版并运行无需制片资产的单测
         if: env.FULL_BUILD != 'true' && steps.scope.outputs.docs_only != 'true'
         run: |
-          python -m pip install -c tools/art/requirements.txt numpy Pillow numba cryptography PyYAML==6.0.3
+          python -m pip install -c tools/art/requirements.txt numpy Pillow numba PyYAML==6.0.3
           # 仅供日常 SDK 管线测试，沿用 test_lettering 的字体夹具。完整验收使用中文楷体。
           python -c 'import sys; from PIL import ImageFont; open(sys.argv[1], "wb").write(ImageFont.load_default(106).font_bytes)' "$RUNNER_TEMP/test.ttf"
           echo "SHIYUN_CALLIGRAPHY=$RUNNER_TEMP/test.ttf" >> "$GITHUB_ENV"
@@ -135,7 +135,7 @@ jobs:
         run: |
           python -m pip install -r tools/art/requirements.txt PyYAML==6.0.3
           echo "SHIYUN_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
-      - name: 制片前验签市场目录并按锁核对 APK 随附内容
+      - name: 制片前按市场锁核对 APK 随附内容
         if: env.FULL_BUILD == 'true'
         run: ./gradlew --no-daemon --max-workers=2 -PshiyunDistribution=true :app:prepareMarketAssets
       - name: 准备美术工具

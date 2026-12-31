@@ -36,7 +36,7 @@ class CreatorKitTest(unittest.TestCase):
         self.kit = self.work / "解开 工具包"
         # 不继承工作树、其他套件等 PYTHONPATH；只透传外部依赖的安装目录。
         libraries = dict.fromkeys(str(Path(spec.origin).resolve().parents[1])
-                                  for name in ("numpy", "PIL", "numba", "llvmlite", "cryptography")
+                                  for name in ("numpy", "PIL", "numba", "llvmlite")
                                   if (spec := find_spec(name)))
         self.env = dict(os.environ, PYTHONNOUSERSITE="1", PYTHONPATH=os.pathsep.join(libraries))
         self.run_ok([*PYTHON, "-E", BUILDER, "--output", self.output], self.work)
@@ -74,7 +74,7 @@ class CreatorKitTest(unittest.TestCase):
             self.assertEqual({(1980, 1, 1, 0, 0, 0)}, {item.date_time for item in archive.infolist()})
             self.assertCountEqual(archive.namelist(), [
                 "README.md", "SDK_VERSION", "shiyun-pack.cmd",
-                "tools/art/requirements.txt", "tools/art/requirements-sdk.txt", "tools/art/requirements-market.txt",
+                "tools/art/requirements.txt", "tools/art/requirements-sdk.txt",
                 *("tools/breakfast/" + name for name in (
                     "kitchen.py", "tray_core.py", "mobile_trays.py", "compact.py",
                     "tray_quality.py", "catalog_stills.py",
@@ -99,12 +99,11 @@ class CreatorKitTest(unittest.TestCase):
             self.assertEqual(["numpy", "pillow"], sorted(line.split("==")[0].lower() for line in pins))
             advanced = archive.read("tools/art/requirements-sdk.txt").decode().splitlines()
             self.assertEqual(["-r requirements.txt", "numba"], [line.split("==")[0].lower() for line in advanced])
-            market = archive.read("tools/art/requirements-market.txt").decode().splitlines()
-            self.assertEqual(["-r requirements.txt", "cryptography==46.0.3"], market)
+            self.assertNotIn("tools/art/requirements-market.txt", archive.namelist())
             locked = (ROOT / "tools/art/requirements.txt").read_text().splitlines()
-            self.assertTrue(set(pins + advanced[1:] + market[1:]) <= set(locked))
+            self.assertTrue(set(pins + advanced[1:]) <= set(locked))
 
-    @unittest.skipUnless(find_spec("PIL") and find_spec("cryptography"), "市场发布需要 Pillow 与 cryptography")
+    @unittest.skipUnless(find_spec("PIL"), "市场发布需要 Pillow")
     def test_unpacked_market_cli_publishes_a_complete_offline_example(self):
         from PIL import Image
 
@@ -115,7 +114,7 @@ class CreatorKitTest(unittest.TestCase):
                 "description": "点心单", "homepage": "", "revision": 1, "themes": {"点心": ["egg"]},
                 "featured": ["egg"], "versions": {"egg": "1.2.0"}}
         (self.work / "market.json").write_text(json.dumps(meta), encoding="utf-8")
-        self.run_ok([*PYTHON, self.kit / "tools/pack/market_publish.py", "--demo", "--metadata", "market.json",
+        self.run_ok([*PYTHON, self.kit / "tools/pack/market_publish.py", "--metadata", "market.json",
                      "--out", "dist", self.kit / "egg.sypack"], self.work)
         out = self.work / "dist"
         dish = "dish-egg-1.2.0.sypack"

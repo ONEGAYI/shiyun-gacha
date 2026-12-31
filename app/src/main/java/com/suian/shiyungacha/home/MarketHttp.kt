@@ -32,14 +32,17 @@ private val repository = Regex("/([a-zA-Z0-9][a-zA-Z0-9-]{0,38})/([a-zA-Z0-9._-]
 
 internal fun marketEndpoint(address: String): String = marketRead("请填写 GitHub 仓库或 HTTPS 目录地址") {
     val uri = marketUri(address.trim())
+    val host = uri.host.lowercase()
     val path = uri.rawPath
-    if (uri.host.equals("github.com", true) && !path.endsWith(".json")) {
-        val (owner, repo) = requireNotNull(repository.matchEntire(path)).destructured
-        val name = repo.removeSuffix(".git")
+    val suffix = "/releases/latest/download/$MARKET_INDEX"
+    if (host == "github.com" && (!path.endsWith(".json") || path.endsWith(suffix))) {
+        val (owner, repo) = requireNotNull(repository.matchEntire(path.removeSuffix(suffix))).destructured
+        val name = repo.lowercase().removeSuffix(".git")
         require(name.length in 1..100 && name != "." && name != "..")
-        "https://github.com/$owner/$name/releases/latest/download/$MARKET_INDEX"
+        "https://github.com/${owner.lowercase()}/$name$suffix"
     } else {
-        if (path.endsWith(".json")) uri.toString() else uri.toString().trimEnd('/') + "/$MARKET_INDEX"
+        val index = if (path.endsWith(".json")) path else path.trimEnd('/') + "/$MARKET_INDEX"
+        "https://$host$index"
     }
 }
 
@@ -61,6 +64,11 @@ private fun URI.redirect(location: String): URI {
         "release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com",
     )
     if (!host.equals(next.host, true) && !githubAsset) throw PackError("下载地址跳转到了其他网站，请核对来源")
+    // GitHub 的 latest 可以跳到同仓的版本附件或下载节点，不能静默转交给另一仓库。
+    if (host.equals("github.com", true) && !githubAsset) {
+        fun URI.project() = rawPath.trimStart('/').split('/', limit = 3).take(2).map { it.lowercase() }
+        if (project() != next.project()) throw PackError("仓库地址已更改，请核对新地址并在来源页重新添加")
+    }
     return next
 }
 

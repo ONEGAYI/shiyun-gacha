@@ -63,9 +63,7 @@ internal fun FoodMarket(view: MarketView, actions: MarketActions) {
                 }
             }
         }
-        view.candidate?.let { source ->
-            MarketCandidate(source, view.sources.find { it.namespace == source.namespace }, actions, view.error)
-        }
+        if (view.candidate != null) MarketCandidate(view, actions)
         view.busy?.let { progress ->
             PackProgress(progress.removePrefix("正在").removeSuffix("…"),
                 if (view.cancellable) "取消" else null, actions::close)

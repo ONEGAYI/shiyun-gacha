@@ -3,9 +3,9 @@ package com.suian.shiyungacha
 import java.io.File
 import java.security.MessageDigest
 
-/** 私有副本独立于订阅和下载缓存。索引只记来源身份、摘要和副本名，展示信息从包本身读。 */
+/** 私有副本独立于订阅和下载缓存。索引只记订阅编号、摘要和副本名，展示信息从包本身读。 */
 internal data class MarketCopy(
-    val pack: ResourcePack, val fingerprint: String, val sourceName: String, val sha256: String,
+    val pack: ResourcePack, val subscriptionId: String, val sourceName: String, val sha256: String,
 ) {
     fun verify() {
         if (pack.file.marketDigest() != sha256) throw PackError("${pack.manifest.id} 与目录校验值不符，请重新下载")
@@ -29,14 +29,14 @@ internal data class MarketChange(
     val current: MarketCopy, val previous: MarketCopy? = null, val enabled: Boolean = true,
 )
 
-/** 市场单菜只来自签名目录。整包可以覆盖展示文件，但不会参与计版和回退。 */
+/** 市场单菜只来自已确认的目录。整包可以覆盖展示文件，但不会参与计版和回退。 */
 internal class MarketLayer(val items: Map<String, MarketChange> = emptyMap()) {
     val copies = items.values.flatMap { listOfNotNull(it.current, it.previous) }
     val active = items.values.filter { it.enabled }.map { it.current.pack }
     val installed = items.mapValues { (id, item) ->
         val copy = item.current
         MarketInstalled(id, copy.pack.manifest.version, copy.pack.foods.getValue(id).name,
-            copy.fingerprint, item.enabled, item.previous != null, copy.sourceName)
+            copy.subscriptionId, item.enabled, item.previous != null, copy.sourceName)
     }
 
     /** 同一来源下，定义的稳定路径含命名空间。不能因安装顺序让同版的含义变化。 */

@@ -1,6 +1,5 @@
-"""把同一来源的完整资源包拆成可独立更新的单菜、签名目录和离线 ZIP。不联网。"""
+"""把同一来源的完整资源包拆成可独立更新的单菜、市场目录和离线 ZIP。不联网。"""
 import argparse
-import base64
 import filecmp
 from hashlib import sha256
 from io import BytesIO
@@ -8,13 +7,8 @@ import json
 from pathlib import Path
 import re
 import shutil
-import sys
 import tempfile
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
-
-from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
 
 import sypack
 from sypack import require
@@ -49,54 +43,25 @@ def _object(raw):
     return obj
 
 
-def _der(key):
-    require(isinstance(key, ec.EllipticCurvePublicKey) and isinstance(key.curve, ec.SECP256R1),
-            "餐品目录需要 P-256 公钥")
-    return key.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+def _index_bytes(payload):
+    raw = _encode({"format": 2, **payload})
+    require(len(raw) <= MAX_INDEX, "餐品目录超过 2 MiB")
+    return raw
 
 
-def sign_index(payload: dict, key: ec.EllipticCurvePrivateKey) -> bytes:
-    """签名覆盖 payload 的原始 UTF-8 字节，而非外层 JSON 或 Base64 文本。"""
-    require(isinstance(key, ec.EllipticCurvePrivateKey), "请提供 P-256 私钥")
-    der = _der(key.public_key())
-    raw = _encode(payload)
-    signature = key.sign(raw, ec.ECDSA(hashes.SHA256()))
-    signed = _encode({"format": 1, "key": base64.b64encode(der).decode(),
-                      "signature": base64.b64encode(signature).decode(),
-                      "payload": base64.b64encode(raw).decode()})
-    require(len(signed) <= MAX_INDEX, "签名目录超过 2 MiB")
-    return signed
+def _read(path):
+    require(0 < path.stat().st_size <= MAX_INDEX, "餐品目录为空或超过 2 MiB")
+    raw = path.read_bytes()
+    data = _object(raw)
+    version = data.pop("format", None)
+    require(type(version) is int and version == 2, "餐品目录格式不符，需要 format 2")
+    validate_payload(data)
+    return data, raw
 
 
-def _index_bytes(path):
-    require(0 < path.stat().st_size <= MAX_INDEX, "签名目录为空或超过 2 MiB")
-    return path.read_bytes()
-
-
-def _verify(data):
-    def decode(value):
-        raw = base64.b64decode(value, validate=True)
-        require(base64.b64encode(raw).decode() == value, "请使用标准 Base64")
-        return raw
-
-    wire = _object(data)
-    keys = ("key", "signature", "payload")
-    require(wire.keys() == {"format", *keys} and type(wire["format"]) is int and wire["format"] == 1
-            and all(isinstance(wire[k], str) for k in keys), "签名目录格式错误")
-    der, signature, raw = (decode(wire[k]) for k in keys)
-    require(len(der) == 91 and 8 <= len(signature) <= 72, "P-256 公钥或签名长度错误")
-    try:
-        public = serialization.load_der_public_key(der)
-        require(der == _der(public), "请使用标准 DER 公钥")
-        public.verify(signature, raw, ec.ECDSA(hashes.SHA256()))
-    except (InvalidSignature, UnsupportedAlgorithm) as error:
-        raise ValueError("餐品目录签名无效") from error
-    return _object(raw), sha256(der).hexdigest()
-
-
-def read_index(path: Path) -> tuple[dict, str]:
-    """验证签名，返回 payload 和公钥指纹。调用者仍须与可信来源的指纹比对。"""
-    return _verify(_index_bytes(path))
+def read_index(path: Path) -> dict:
+    """检查目录格式并返回餐品清单；来源地址由订阅者选择，不由文件指定。"""
+    return _read(path)[0]
 
 
 def _https(address, *, fixed=False):
@@ -140,7 +105,7 @@ def _filenames(slug, version):
 
 
 def validate_payload(payload: dict) -> None:
-    """核对手机市场协议 v1 的目录字段。签名、成品摘要及具体发行批次另行核对。"""
+    """核对手机市场协议 v2 的目录字段。成品摘要及具体发行批次另行核对。"""
     require(isinstance(payload, dict) and payload.keys() == {*HEADER, "foods"}, "餐品目录字段不全或含未知字段")
     _source(payload)
     foods, ns = payload["foods"], payload["namespace"]
@@ -293,27 +258,23 @@ def _dish(stage, original, labels, ns, slug, version):
     }
 
 
-def _release(payload, key, previous, current):
-    """发布目录必须向前走；未变的附件沿用已签名的固定地址，不随主题或批次重新上传。"""
+def _release(payload, previous, current):
+    """发布目录必须向前走；未变的附件沿用已发布的固定地址，不随主题或批次重新上传。"""
     history = {}
-    signer = sha256(_der(key.public_key())).hexdigest()
     for path in dict.fromkeys([previous, current if current.exists() else None]):
         if path is None:
             continue
-        signed = _index_bytes(path)
-        old, fingerprint = _verify(signed)
-        validate_payload(old)
-        require(old["namespace"] == payload["namespace"] and signer == fingerprint,
-                f"{path} 与本次发布来源或签名密钥不一致")
+        old, raw = _read(path)
+        require(old["namespace"] == payload["namespace"], f"{path} 与本次发布的命名空间不同")
         revision = old["revision"]
         require(payload["revision"] >= revision, "目录 revision 不能倒退")
         require(revision not in history or old == history[revision][0], "同一 revision 的两份历史目录有冲突")
-        history[revision] = old, signed
+        history[revision] = old, raw
     if not history:
-        return sign_index(payload, key)
+        return _index_bytes(payload)
 
-    # 先确定最新一批的地址，再按所有已知历史检查版本。不要签名后又被另一份旧目录改写。
-    latest, signed = history[max(history)]
+    # 先确定最新一批的地址，再按所有已知历史检查版本。避免被另一份旧目录改写。
+    latest, raw = history[max(history)]
     by_id = {item["id"]: item for item in payload["foods"]}
     for last in latest["foods"]:
         item = by_id.get(last["id"])
@@ -336,17 +297,16 @@ def _release(payload, key, previous, current):
                 require(last["previewSha256"] == item["previewSha256"], f"{name} 缩略图有变，请使用新固定地址")
     if payload["revision"] == latest["revision"]:
         require(payload == latest, "目录内容有变，请提升 revision")
-        return signed
-    return sign_index(payload, key)
+        return raw
+    return _index_bytes(payload)
 
 
-def publish(packs: list[Path], metadata: dict, out: Path, key: ec.EllipticCurvePrivateKey, *,
+def publish(packs: list[Path], metadata: dict, out: Path, *,
             base_url: str = "", previous: Path | None = None) -> dict:
-    """从所有在售餐品的源包生成一批完整交付物，返回签过名的目录内容。"""
+    """从所有在售餐品的源包生成一批完整交付物，返回本批次目录内容。"""
     from handoff import publish_files
 
     themes = _plan(metadata)
-    require(isinstance(key, ec.EllipticCurvePrivateKey), "请提供 P-256 私钥")
     targets = {INDEX, OFFLINE}
     for slug, version in metadata["versions"].items():
         targets.update(_filenames(slug, version).values())
@@ -375,35 +335,19 @@ def publish(packs: list[Path], metadata: dict, out: Path, key: ec.EllipticCurveP
                 entry[field] = base_url + name
             require(total <= MAX_OFFLINE, "离线包超过 512 MiB")
         validate_payload(payload)
-        signed = _release(payload, key, previous, out / INDEX)
+        index = _release(payload, previous, out / INDEX)
         # 已下架的历史附件可能还在本地，但不再列入最新索引。它的版本仍不能被复用。
         for target, source in files.items():
             if target.suffix == ".sypack" and target.exists():
                 require(not target.is_symlink() and filecmp.cmp(target, source, shallow=False),
                         f"同名单菜包 {target.name} 内容不同，请提升单菜版本")
         with ZipFile(stage / OFFLINE, "w") as offline:
-            _write(offline, INDEX, signed)
+            _write(offline, INDEX, index)
             for path in files.values():
                 _write(offline, path.name, path.read_bytes())
         require((stage / OFFLINE).stat().st_size <= MAX_OFFLINE, "离线包超过 512 MiB")
-        publish_files({**files, out / OFFLINE: stage / OFFLINE, out / INDEX: signed})
+        publish_files({**files, out / OFFLINE: stage / OFFLINE, out / INDEX: index})
     return payload
-
-
-def _private_key(path):
-    if path is None:
-        return ec.generate_private_key(ec.SECP256R1())
-    pem = path.read_bytes()
-    password = None
-    if b"ENCRYPTED" in pem:
-        from getpass import getpass
-
-        require(sys.stdin.isatty(), "加密私钥请在交互终端中输入口令")
-        password = getpass("私钥口令：").encode()
-    try:
-        return serialization.load_pem_private_key(pem, password)
-    except (TypeError, ValueError, UnsupportedAlgorithm) as error:
-        raise ValueError("无法读取 P-256 私钥，请核对 PEM 文件和口令") from error
 
 
 def main():
@@ -413,23 +357,14 @@ def main():
     parser.add_argument("--out", type=Path, required=True, help="公开交付目录")
     parser.add_argument("--base-url", default="", help="本次新增附件的固定 HTTPS 目录（默认相对文件名）")
     parser.add_argument("--previous", type=Path, help="上次发布的 shiyun-index.json")
-    signing = parser.add_mutually_exclusive_group(required=True)
-    signing.add_argument("--key", type=Path, help="交付目录之外的 P-256 私钥 PEM 文件")
-    signing.add_argument("--demo", action="store_true", help="仅试做：使用一次性内存密钥")
     args = parser.parse_args()
     try:
-        require(args.key is None or not args.key.resolve().is_relative_to(args.out.resolve()),
-                "请把私钥保存在公开交付目录之外")
         metadata = _object(args.metadata.read_bytes().removeprefix(b"\xef\xbb\xbf"))
-        key = _private_key(args.key)
-        payload = publish(args.packs, metadata, args.out, key, base_url=args.base_url, previous=args.previous)
+        payload = publish(args.packs, metadata, args.out, base_url=args.base_url, previous=args.previous)
     except (ValueError, OSError, BadZipFile) as error:
         parser.error(str(error))
-    if args.demo:
-        print("仅供试做：本次使用临时密钥，不能延续这个来源的更新。")
     print(f"{payload['name']} · 第 {payload['revision']} 版 · {len(payload['foods'])} 道餐品")
-    print("来源公钥指纹：" + sha256(_der(key.public_key())).hexdigest())
-    print(f"签名目录：{args.out / INDEX}\n离线包：{args.out / OFFLINE}")
+    print(f"餐品目录：{args.out / INDEX}\n离线包：{args.out / OFFLINE}")
 
 
 if __name__ == "__main__":

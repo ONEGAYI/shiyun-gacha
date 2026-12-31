@@ -15,10 +15,9 @@ import java.util.concurrent.CancellationException
 private const val NO_SOURCE = "来源已更改，请重新选择餐品"
 private const val LOCAL_ERROR = "未能保存餐品来源，请检查手机存储空间"
 private const val NETWORK_ERROR = "无法读取餐品目录，请检查网络或导入离线 ZIP"
-private const val PIN_ERROR = "来源签名密钥与已绑定的身份不同"
 private const val RECORD_LIMIT = 4 * 1024 * 1024L
 private const val RETIRED_LIMIT = 4096
-private val recordName = Regex("""source-(${PackSchema.SEG})-([0-9a-f]{64})\.json""")
+private val recordName = Regex("""source-(${PackSchema.SEG})\.json""")
 private val archiveName = Regex("""offline-[a-f0-9-]{36}\.zip""")
 private val thumbName = Regex("""thumb-[0-9a-f]{64}\.webp""")
 private val stagingName = Regex("""(?:source|dish|thumb)-[0-9-]+\.part""")
@@ -27,12 +26,12 @@ private data class ThumbStamp(val bytes: Long, val modified: Long)
 private data class Release(val version: String, val sha256: String, val bytes: Long)
 
 private data class Edition(
-    val source: MarketSource, val signed: ByteArray, val subscribed: Boolean = true,
+    val source: MarketSource, val indexBytes: ByteArray, val subscribed: Boolean = true,
     val retired: Map<String, Release> = emptyMap(), val archive: File? = null,
 ) {
     /** 下架不撤销 ID、版本和文件的绑定。重上架也必须遵守原来的单菜版本。 */
     fun advance(next: MarketSource): Map<String, Release> {
-        if (source.fingerprint != next.fingerprint || source.namespace != next.namespace) throw PackError(PIN_ERROR)
+        if (source.subscriptionId != next.subscriptionId || source.namespace != next.namespace) throw PackError(NO_SOURCE)
         if (next.revision < source.revision) throw PackError("这个目录比本机的旧，请换用较新版本")
         if (next.revision == source.revision && source.copy(endpoint = next.endpoint, offline = next.offline) != next)
             throw PackError("同一版本的目录内容发生变化，请核对来源")
@@ -59,7 +58,6 @@ internal class MarketRepository(
 
     private val official by lazy { readOfficialMarket(asset) }
     private val bundledItems by lazy { official.foods.associateBy { it.id } }
-    private val bindings = mutableMapOf<String, String>()
     private val saved by lazy { load() }
     private var pending: Edition? = null
     private val verified = mutableMapOf<File, ThumbStamp>()
@@ -71,7 +69,7 @@ internal class MarketRepository(
     }
 
     private fun MarketSource.withAvailability(): MarketSource {
-        if (!official || fingerprint != this@MarketRepository.official.fingerprint) return this
+        if (!builtIn || subscriptionId != this@MarketRepository.official.subscriptionId) return this
         return copy(foods = foods.map { it.copy(bundled = bundledCopy(it) != null) })
     }
 
@@ -80,14 +78,15 @@ internal class MarketRepository(
         val loaded = linkedMapOf(official.namespace to Edition(official, byteArrayOf()))
         val files = requireNotNull(folder.listFiles())
         for (file in files.sortedBy { it.name }) {
-            val (namespace, fingerprint) = recordName.matchEntire(file.name)?.destructured ?: continue
-            if (namespace == official.namespace && fingerprint != official.fingerprint) continue
-            bindings[namespace] = fingerprint
+            val namespace = recordName.matchEntire(file.name)?.groupValues?.get(1) ?: continue
             try {
                 val data = file.inputStream().use { ArchiveJson(it.marketBytes(RECORD_LIMIT), 8, RETIRED_LIMIT).read() }
-                val signed = (data.get("signed") as String).encodeToByteArray()
+                val indexBytes = data.getString("index").encodeToByteArray()
                 val endpoint = data.getString("endpoint").let { if (it.isEmpty()) it else marketEndpoint(it) }
-                val source = readMarketIndex(signed, endpoint, offline = endpoint.isEmpty()).withAvailability()
+                val id = data.getString("subscriptionId")
+                require(id == "zip:$namespace" || marketEndpoint(id) == id)
+                val source = readMarketIndex(indexBytes, endpoint, offline = endpoint.isEmpty())
+                    .copy(subscriptionId = id).withAvailability()
                 require(file == location(source))
                 val subscribed = data.get("subscribed") as Boolean
                 val archive = data.optString("archive").takeIf { it.isNotEmpty() }?.let {
@@ -95,9 +94,10 @@ internal class MarketRepository(
                     File(folder, it)
                 }
                 require((source.offline && subscribed) == (archive != null))
-                if (source.official) {
-                    require(subscribed)
-                    loaded.getValue(namespace).advance(source)
+                if (source.builtIn) {
+                    require(subscribed && id == official.subscriptionId)
+                    // APK 更新只能推进自己的默认目录，不能覆盖用户确认过的其他仓库或离线 ZIP。
+                    if (source.official) loaded.getValue(namespace).advance(source)
                 }
                 val old = data.getJSONArray("retired")
                 val retired = buildMap {
@@ -106,7 +106,7 @@ internal class MarketRepository(
                         put(row.getString("id"), Release(row.getString("version"), row.getString("sha256"), row.getLong("bytes")))
                     }
                 }
-                loaded[namespace] = Edition(source, signed, subscribed, retired, archive)
+                loaded[namespace] = Edition(source, indexBytes, subscribed, retired, archive)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -136,7 +136,7 @@ internal class MarketRepository(
         }
     }
 
-    private fun location(source: MarketSource) = File(folder, "source-${source.namespace}-${source.fingerprint}.json")
+    private fun location(source: MarketSource) = File(folder, "source-${source.namespace}.json")
 
     /** 目录与订阅开关同一提交点；取消订阅保留身份，安装的菜由 PackStore 独立管理。 */
     private fun save(edition: Edition) = marketRead(LOCAL_ERROR) {
@@ -149,7 +149,8 @@ internal class MarketRepository(
         }
         val data = JSONObject().put("endpoint", source.endpoint).put("subscribed", edition.subscribed)
             .put("archive", edition.archive?.name.orEmpty())
-            .put("signed", edition.signed.decodeToString()).put("retired", retired).toString().encodeToByteArray()
+            .put("subscriptionId", source.subscriptionId)
+            .put("index", edition.indexBytes.decodeToString()).put("retired", retired).toString().encodeToByteArray()
         require(data.size <= RECORD_LIMIT)
         val temp = File.createTempFile("source-", ".part", folder)
         try {
@@ -161,7 +162,6 @@ internal class MarketRepository(
             Files.move(temp.toPath(), location(source).toPath(),
                 StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             val previous = saved.put(source.namespace, edition)
-            bindings[source.namespace] = source.fingerprint
             if (previous?.archive != edition.archive) previous?.archive?.delete()
             pruneThumbnails(saved.values)
         } finally {
@@ -174,17 +174,26 @@ internal class MarketRepository(
     private fun current(source: MarketSource): Edition =
         saved[source.namespace]?.takeIf { it.subscribed && it.source == source } ?: throw PackError(NO_SOURCE)
 
-    private fun check(source: MarketSource): Map<String, Release> {
-        val previous = saved[source.namespace]
-        if (bindings[source.namespace]?.let { it != source.fingerprint } == true) throw PackError(PIN_ERROR)
-        return previous?.advance(source).orEmpty()
+    // 同名目录只能预览，不会自动取代已有来源。显式确认后沿用原订阅，才能逐菜更新已装内容。
+    private fun bindCandidate(index: MarketSource): MarketSource {
+        val old = saved[index.namespace]?.source
+        if (!index.offline && saved.values.any {
+                it.source.endpoint == index.endpoint && it.source.namespace != index.namespace
+            }) throw PackError("这个地址的餐品命名空间已改变，请核对仓库")
+        return index.copy(subscriptionId = old?.subscriptionId ?: index.subscriptionId).withAvailability()
     }
 
+    @Synchronized override fun previous(candidate: MarketSource): MarketSource? =
+        saved[candidate.namespace]?.source
+
+    private fun check(source: MarketSource) = saved[source.namespace]?.advance(source).orEmpty()
+
     private fun online(endpoint: String, previous: MarketSource? = null): Edition = marketRead(NETWORK_ERROR) {
-        val signed = fetch.open(endpoint, MARKET_INDEX_LIMIT).use { it.marketBytes(MARKET_INDEX_LIMIT) }
-        val source = readMarketIndex(signed, endpoint).withAvailability()
-        if (previous != null && source.namespace != previous.namespace) throw PackError(NO_SOURCE)
-        Edition(source, signed, retired = check(source))
+        val indexBytes = fetch.open(endpoint, MARKET_INDEX_LIMIT).use { it.marketBytes(MARKET_INDEX_LIMIT) }
+        val source = bindCandidate(readMarketIndex(indexBytes, endpoint))
+        if (previous != null && (source.namespace != previous.namespace || source.endpoint != previous.endpoint))
+            throw PackError(NO_SOURCE)
+        Edition(source, indexBytes, retired = check(source))
     }
 
     @Synchronized override fun inspect(address: String): MarketSource {
@@ -205,9 +214,9 @@ internal class MarketRepository(
                     out.fd.sync()
                 }
             }
-            val (catalog, signed) = MarketDownload.inspect(archive)
-            val source = catalog.withAvailability()
-            pending = Edition(source, signed, retired = check(source), archive = archive)
+            val (catalog, indexBytes) = MarketDownload.inspect(archive)
+            val source = bindCandidate(catalog)
+            pending = Edition(source, indexBytes, retired = check(source), archive = archive)
             source
         } finally {
             if (pending == null) archive.delete()
@@ -221,14 +230,14 @@ internal class MarketRepository(
     }
 
     @Synchronized override fun subscribe(candidate: MarketSource): List<MarketSource> {
-        val edition = pending?.takeIf { it.source == candidate } ?: throw PackError("请先预览来源")
+        val edition = pending?.takeIf { it.source === candidate } ?: throw PackError("请先预览来源")
         save(edition.copy(retired = check(candidate)))
         pending = null
         return sources()
     }
 
     @Synchronized override fun unsubscribe(source: MarketSource): List<MarketSource> {
-        if (source.official) throw PackError("请保留官方来源，可更换镜像或导入离线 ZIP")
+        if (source.builtIn) throw PackError("请保留内置订阅，可更换地址或导入离线 ZIP")
         save(current(source).copy(subscribed = false, archive = null))
         return sources()
     }
@@ -255,7 +264,7 @@ internal class MarketRepository(
         null // 预览不可读时仍可按菜名找菜。
     }
 
-    /** 只有签名目录中的条目可以发起请求。预览候选、换源、取消订阅都可能与读图并发。 */
+    /** 只有当前目录中的条目可以发起请求。预览候选、换源、取消订阅都可能与读图并发。 */
     private fun previewEdition(source: MarketSource): Edition =
         pending?.takeIf { it.source == source } ?: current(source)
 

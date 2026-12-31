@@ -27,7 +27,11 @@ internal val MarketRow.title get() = item?.name ?: local?.name ?: id.substringAf
 internal val MarketRow.origin: String
     get() {
         val name = source?.name ?: local?.sourceName ?: return "@$namespace"
-        return if (source?.official == true) "食运官方" else "@$namespace · $name"
+        return when {
+            source?.official == true -> "食运官方"
+            source?.builtIn == true -> if (source.offline) "食运 · 本机 ZIP" else "食运 · 自选地址"
+            else -> "@$namespace · $name"
+        }
     }
 
 // 列表、详情、来源预览只观察自己的格子；详情读图成功后，同图的字牌也能立即换成图片。
@@ -128,7 +132,7 @@ internal fun MarketCard(
         missingOnly -> row.id
         offer != null && local != null -> "${local.version} → ${offer.version}"
         local != null && item == null -> "本机 ${local.version} · 目录未收录"
-        local != null && row.source?.fingerprint != local.fingerprint -> "来源与本机不符"
+        local != null && row.source?.subscriptionId != local.subscriptionId -> "来源与本机不符"
         item?.compatible == false -> "请升级应用"
         local != null -> "本机 ${local.version}"
         else -> item?.theme.orEmpty()

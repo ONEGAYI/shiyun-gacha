@@ -17,7 +17,7 @@ internal const val MARKET_ZIP_LIMIT = 512 * 1024 * 1024L
 internal fun InputStream.copyVerified(size: Long, expected: String, out: OutputStream? = null) {
     val digest = MessageDigest.getInstance("SHA-256")
     if (copyMarket(out, size, digest) != size || digest.digest().marketHex() != expected) {
-        throw PackError("餐品文件与签名目录不符，请重新下载")
+        throw PackError("餐品文件与餐品目录不符，请重新下载")
     }
 }
 
@@ -55,8 +55,8 @@ internal object MarketDownload {
             require(remaining.size == count && remaining.values.sumOf { it.size } <= MARKET_ZIP_LIMIT)
             val root = remaining.getValue(MARKET_INDEX)
             require(root.size in 1..MARKET_INDEX_LIMIT)
-            val signed = zip.getInputStream(root).use { it.marketBytes(root.size) }
-            val source = readMarketIndex(signed, endpoint = "", offline = true)
+            val indexBytes = zip.getInputStream(root).use { it.marketBytes(root.size) }
+            val source = readMarketIndex(indexBytes, endpoint = "", offline = true)
             require(count == source.foods.size * 2 + 1)
             val hashes = mutableMapOf<String, String>()
             for (item in source.foods) {
@@ -68,19 +68,19 @@ internal object MarketDownload {
                 hashes[thumb] = item.previewSha256
             }
 
-            // ZipFile 支持任意顺序取签名目录；顺序读再逐项核 CRC、实际大小和签名清单。
+            // ZipFile 支持任意顺序取餐品目录；顺序读再逐项核 CRC、实际大小和目录摘要。
             ZipInputStream(file.inputStream().buffered()).use { stream ->
                 while (true) {
                     val local = stream.nextEntry ?: break
                     val entry = requireNotNull(remaining.remove(local.name))
-                    if (local.name == MARKET_INDEX) require(stream.marketBytes(entry.size).contentEquals(signed))
+                    if (local.name == MARKET_INDEX) require(stream.marketBytes(entry.size).contentEquals(indexBytes))
                     else stream.copyVerified(entry.size, hashes.getValue(local.name))
                     require(local.size == entry.size && local.crc == entry.crc &&
                         local.method == entry.method && local.compressedSize == entry.compressedSize)
                 }
             }
             require(remaining.isEmpty())
-            source to signed
+            source to indexBytes
         }
     }
 

@@ -15,7 +15,7 @@
 
 ## 准备随附包
 
-家庭版消费 [市场锁](../art/market.lock.json) 列出的 94 个文件：`market/shiyun-index.json`、77 张预览和 16 份精选单菜。把 `market/` 复制到应用仓根目录的 `official/`，或将 `SHIYUN_OFFICIAL` 设为其父目录的绝对路径。不需要餐品仓源码、签名私钥或旧整包。不要把离线 ZIP 解压到 APK 源集。
+家庭版消费 [市场锁](../art/market.lock.json) 列出的 94 个文件：`market/shiyun-index.json`、77 张预览和 16 份精选单菜。把 `market/` 复制到应用仓根目录的 `official/`，或将 `SHIYUN_OFFICIAL` 设为其父目录的绝对路径。不需要餐品仓源码或旧整包。不要把离线 ZIP 解压到 APK 源集。
 
 按[一键构建环境](../README.md#在电脑上一键构建)准备依赖。运行 `.\gradlew.bat --offline :app:prepareMarketAssets`，由[市场交接工具](../tools/pack/market_assets.py)校验并同步到 `app/build/generated/market/assets/market/`。普通家庭构建也会执行此任务。文件不符时请找回匹配的那一批交付物，不要通过改锁跳过检查。
 
@@ -44,8 +44,8 @@
 
 1. **导出套件**：应用仓运行 `python -B tools/release/creator_kit.py --output build/shiyun-pack-kit-1.1.0.zip`，将 ZIP 原样交给餐品仓。制作方用 `sdk.lock.json` 核对版本和摘要。第三方也能[用套件做三色团子](../tools/pack/SDK.md)。
 2. **制作餐品**：在餐品仓准备独立 Kotlin/JVM、JDK 17、Blender、楷体和套件依赖，按该仓 README 运行 `python -B build.py`。三包作为拆分前的出厂对照。
-3. **生成市场**：餐品仓在已有三包上运行 `python -B market.py --demo` 可得到 `build/release/market/`。演示密钥仅本次有效。正式出品需要稳定的发布身份；上一批目录、单菜版本及固定地址的约定见[发布指南](../tools/pack/MARKET.md)。
-4. **采用新批次**：核对签名身份和选菜后，在应用仓运行 `python -B tools/pack/market_assets.py pin official/market`，审阅生成的锁，再执行 `:app:prepareMarketAssets`。普通构建不会自动改锁。另有旧包或审片原件变动时，再单独用 `python -B tools/pack/official.py pin official` 更新历史快照，复核下方清单。
+3. **生成市场**：餐品仓在已有三包上运行 `python -B market.py` 可得到 `build/release/market/`，不需要配置发布者密钥。上一批目录、单菜版本及固定地址的约定见[发布指南](../tools/pack/MARKET.md)。
+4. **采用新批次**：核对交付来源和精选清单后，在应用仓运行 `python -B tools/pack/market_assets.py pin official/market`，审阅生成的锁，再执行 `:app:prepareMarketAssets`。普通构建不会自动改锁。另有旧包或审片原件变动时，再单独用 `python -B tools/pack/official.py pin official` 更新历史快照，复核下方清单。
 
 ## 手机出厂标准
 

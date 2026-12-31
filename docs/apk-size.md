@@ -14,7 +14,7 @@ python -B tools/release/apk_size.py build/current.apk --baseline build/previous.
 ## 看哪里省下了空间
 
 - **包内 B** 是 ZIP 目录记录的 `compress_size`；**压缩前 B** 是 `file_size`。以字节计算，MiB 只作显示（1 MiB = 1,048,576 B）。一级分类的包内字节之和，加上 ZIP 文件头、目录、对齐填充及 APK 签名块等开销，等于文件大小。JAR 签名相关条目已在一级分类中，不再算进开销。
-- **餐品市场** 对应 `assets/market/`。只计 16 份精选单菜、77 张缩略图和签名目录 `shiyun-index.json`，共 94 件。其余文件列为异常。每个单菜包只计 APK 里的 ZIP 条目，不再加内层文件。用户另行下载的餐品、离线 ZIP、本地包、菜单和食记不计入 APK。
+- **餐品市场** 对应 `assets/market/`。只计 16 份精选单菜、77 张缩略图和市场目录 `shiyun-index.json`，共 94 件。其余文件列为异常。每个单菜包只计 APK 里的 ZIP 条目，不再加内层文件。用户另行下载的餐品、离线 ZIP、本地包、菜单和食记不计入 APK。
 - **历史整包** 保留三行，方便对照：食运家常、饮品与汤、西餐分别对应 `assets/packs/` 下的 `base.sypack`、`drinks-soups.sypack`、`western.sypack`。早期单包版后两行记 0 B；市场版三行都应是 0 B。
 - **三餐** 对应 `assets/sparrow/`、`assets/noon/`、`assets/fold/`。每餐的音轨、场景与轨道、整屏序列帧分别计量，晚餐另列旧遮罩。午餐重投影素材属于场景。子项已计入上级，原生库按 ABI 拆分也一样。
 - **舞台与材质** 合计 `assets/stage/` 和 `assets/materials/`。首页保留 `stage/market/`、`stage/assets.glb`、`stage/grain.rgba` 和 `black`、`breath`、`canal`、`passage`、`vessel` 五种材质，其余列作旧舞台。旧审片与散装食器另列。

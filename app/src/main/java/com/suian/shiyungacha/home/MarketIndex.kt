@@ -4,19 +4,11 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.security.AlgorithmParameters
-import java.security.KeyFactory
 import java.security.MessageDigest
-import java.security.Signature
-import java.security.interfaces.ECPublicKey
-import java.security.spec.ECGenParameterSpec
-import java.security.spec.ECParameterSpec
-import java.security.spec.X509EncodedKeySpec
-import java.util.Base64
 import java.util.concurrent.CancellationException
 
 internal const val MARKET_INDEX = "shiyun-index.json"
-internal const val MARKET_OFFICIAL = "https://github.com/ONEGAYI/shiyun-food/releases/latest/download/$MARKET_INDEX"
+internal const val MARKET_OFFICIAL = "https://github.com/onegayi/shiyun-food/releases/latest/download/$MARKET_INDEX"
 internal const val MARKET_INDEX_LIMIT = 2 * 1024 * 1024L
 internal const val MARKET_DISHES = 1024
 internal const val MARKET_PACK_LIMIT = 128 * 1024 * 1024L
@@ -24,12 +16,6 @@ internal const val MARKET_THUMB_LIMIT = 512 * 1024L
 
 private val scope = Regex(PackSchema.SEG)
 private val hash = Regex("[a-f0-9]{64}")
-private val p256 by lazy {
-    AlgorithmParameters.getInstance("EC").run {
-        init(ECGenParameterSpec("secp256r1"))
-        getParameterSpec(ECParameterSpec::class.java)
-    }
-}
 
 internal inline fun <T> marketRead(message: String, block: () -> T): T = try {
     block()
@@ -104,32 +90,13 @@ private fun JSONObject.item(namespace: String): MarketItem {
     )
 }
 
-/** 先验原始 payload 再解释字段；APK、ZIP、远端和私有缓存走同一条读取路径。 */
-internal fun readMarketIndex(envelope: ByteArray, endpoint: String, offline: Boolean = false): MarketSource =
-    marketRead("餐品目录格式或签名有误，请核对来源") {
-        require(envelope.size <= MARKET_INDEX_LIMIT)
-        val signed = ArchiveJson(envelope, 4, 0).read()
-        require(signed.get("format") == 1)
-        fun decode(field: String): ByteArray {
-            val value = signed.get(field) as String
-            return Base64.getDecoder().decode(value).also { require(Base64.getEncoder().encodeToString(it) == value) }
-        }
-        val key = decode("key")
-        val signature = decode("signature")
-        require(key.size == 91 && signature.size in 8..72)
-        val payload = decode("payload")
-        val publicKey = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(key)) as ECPublicKey
-        val params = publicKey.params
-        require(publicKey.encoded.contentEquals(key) && params.curve == p256.curve &&
-            params.generator == p256.generator && params.order == p256.order && params.cofactor == p256.cofactor)
-        val verifier = Signature.getInstance("SHA256withECDSA")
-        verifier.initVerify(publicKey)
-        verifier.update(payload)
-        if (!verifier.verify(signature)) throw PackError("餐品目录验签失败，请核对来源")
-        val fingerprint = MessageDigest.getInstance("SHA-256").digest(key).marketHex()
-        with(ArchiveJson(payload, 16, MARKET_DISHES, setOf("revision")).read()) {
+/** 只读取目录内容。地址来自用户输入或应用配置，不允许目录替换它。 */
+internal fun readMarketIndex(bytes: ByteArray, endpoint: String, offline: Boolean = false): MarketSource =
+    marketRead("餐品目录格式不符，请核对来源") {
+        require(bytes.size in 1..MARKET_INDEX_LIMIT && offline == endpoint.isEmpty())
+        with(ArchiveJson(bytes, 16, MARKET_DISHES, setOf("revision")).read()) {
             val namespace = text("namespace")
-            require(length() == 8 && scope.matches(namespace))
+            require(length() == 9 && get("format") == 2 && scope.matches(namespace))
             val homepage = get("homepage") as String
             if (homepage.isNotEmpty()) marketUri(homepage)
             val items = getJSONArray("foods")
@@ -137,12 +104,12 @@ internal fun readMarketIndex(envelope: ByteArray, endpoint: String, offline: Boo
             require(foods.isNotEmpty() && foods.distinctBy { it.id }.size == foods.size)
             MarketSource(
                 namespace, text("name"), text("author"), text("license"), description(),
-                homepage, number("revision"), fingerprint, foods, endpoint, offline,
+                homepage, number("revision"), endpoint.ifEmpty { "zip:$namespace" }, foods, endpoint, offline,
             )
         }
     }
 
-/** 这里的信任锚来自 APK，绝不从订阅缓存加载。 */
+/** 精选清单和官方初始地址只从 APK 获取。 */
 internal fun readOfficialMarket(asset: (String) -> InputStream): MarketSource =
     marketRead("无法读取应用随附的餐品目录") {
         val bytes = asset("market/$MARKET_INDEX").use { it.marketBytes(MARKET_INDEX_LIMIT) }

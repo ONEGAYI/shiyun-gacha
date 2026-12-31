@@ -32,7 +32,7 @@ def market_files():
 
 
 def market_lock(files):
-    return {"format": 1, "fingerprint": "a" * 64,
+    return {"format": 1,
             "files": {k: hashlib.sha256(data).hexdigest() for k, data in files.items()}}
 
 

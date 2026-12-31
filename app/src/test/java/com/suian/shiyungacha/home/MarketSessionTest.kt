@@ -21,7 +21,7 @@ class MarketSessionTest {
     private var closes = 0
 
     private val address = "https://example.org/shiyun-index.json"
-    private val campus = MarketSource("campus", "食堂", "师傅", "CC0", "", "", 1, "a".repeat(64),
+    private val campus = MarketSource("campus", "食堂", "师傅", "CC0", "", "", 1, address,
         emptyList(), address)
     private val originals = mutableMapOf<String, File>()
     private val downloads = mutableListOf<MarketFile>()
@@ -44,6 +44,7 @@ class MarketSessionTest {
         var saved = emptyList<MarketSource>()
 
         override fun sources() = saved.also { calls += "本地" }
+        override fun previous(candidate: MarketSource) = saved.firstOrNull { it.namespace == candidate.namespace }
         override fun inspect(address: String) = campus.also { calls += address }
         override fun inspectZip(input: InputStream): MarketSource {
             calls += "读取ZIP"
@@ -149,6 +150,33 @@ class MarketSessionTest {
         assertNull(market.view.error)
     }
 
+    @Test fun offlineReplacementShowsTheActiveAddressAndRequiresConfirmationBeforeSwitching() = runBlocking {
+        feed.saved = listOf(campus)
+        val market = open()
+        idle()
+        fun inspect() {
+            market.pickZip()
+            market.launchPicker { }
+            market.pickedZip { ByteArrayInputStream(byteArrayOf(1)) }
+        }
+        inspect()
+        idle()
+        assertEquals(address, market.view.replacing!!.endpoint)
+        assertTrue(market.view.candidate!!.offline)
+        assertEquals(listOf(campus), feed.saved)
+        market.discardCandidate()
+        idle()
+        assertNull(market.view.replacing)
+        assertEquals(listOf(campus), feed.saved)
+        inspect()
+        idle()
+        market.subscribe()
+        idle()
+        assertTrue(feed.saved.single().offline)
+        assertNull(market.view.replacing)
+        assertTrue(published.isEmpty())
+    }
+
     @Test fun localOpenInspectionAndExplicitConsentAreSeparateAndClosedCallbacksAreIgnored() = runBlocking {
         val market = open()
         idle()
@@ -198,9 +226,23 @@ class MarketSessionTest {
         idle()
         assertEquals(listOf("本地"), feed.calls)
 
-        feed.beforeDownload = { if (it == tea) throw PackError("奶茶下载中断") }
+        // 明确把第二次点击放在首批仍在读取时，而不是赌工作线程还没返回。
+        val secondStarted = CompletableDeferred<Unit>()
+        val interrupt = CountDownLatch(1)
+        feed.beforeDownload = {
+            if (it == tea) {
+                secondStarted.complete(Unit)
+                assertTrue(interrupt.await(5, TimeUnit.SECONDS))
+                throw PackError("奶茶下载中断")
+            }
+        }
         market.install(listOf(rice, rice, tea))
-        market.install(listOf(tea))
+        try {
+            withTimeout(3_000) { secondStarted.await() }
+            market.install(listOf(tea))
+        } finally {
+            interrupt.countDown()
+        }
         idle()
         assertEquals(listOf("本地", rice.id, tea.id), feed.calls)
         assertTrue(market.view.error.orEmpty().contains("奶茶下载中断"))

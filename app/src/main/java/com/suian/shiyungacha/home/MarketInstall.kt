@@ -2,7 +2,7 @@ package com.suian.shiyungacha
 
 import java.io.InputStream
 
-/** 精选与官方身份以 APK 随附的签名目录为准，不依赖订阅缓存或本地整包。 */
+/** 精选与初始订阅以 APK 随附目录为准，不依赖订阅缓存或本地整包。 */
 internal class MarketAssets(private val openAsset: (String) -> InputStream) {
     val official by lazy { readOfficialMarket(openAsset) }
 
@@ -15,7 +15,7 @@ internal class MarketAssets(private val openAsset: (String) -> InputStream) {
 internal class MarketInstall(val source: MarketSource, val item: MarketItem, val open: () -> InputStream)
 
 internal fun PackLibrary.checkedBatch(incoming: List<MarketInstall>): List<MarketInstall> {
-    val owners = market.values.associate { it.id.substringBefore(':') to it.fingerprint }.toMutableMap()
+    val owners = market.values.associate { it.id.substringBefore(':') to it.subscriptionId }.toMutableMap()
     val result = linkedMapOf<String, MarketInstall>()
     for (request in incoming) {
         val source = request.source
@@ -23,7 +23,7 @@ internal fun PackLibrary.checkedBatch(incoming: List<MarketInstall>): List<Marke
         val scope = source.namespace
         if (item !in source.foods || item.id != "$scope:food/${item.slug}" || item.packId != "@$scope/food-${item.slug}")
             throw PackError("${item.name} 与来源目录不符，请重新检查更新")
-        if (owners.getOrPut(scope) { source.fingerprint } != source.fingerprint)
+        if (owners.getOrPut(scope) { source.subscriptionId } != source.subscriptionId)
             throw PackError("${item.name} 与已安装餐品的来源不同，不能替换")
         if (!item.compatible) throw PackError("${item.name} 需要更新应用后再安装")
         val existing = market[item.id]

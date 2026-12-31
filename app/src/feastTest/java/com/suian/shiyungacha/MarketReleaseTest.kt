@@ -13,7 +13,7 @@ import org.junit.Test
 import org.junit.experimental.categories.Category
 import org.junit.rules.TemporaryFolder
 
-/** 用真实签名目录与单菜验收市场；普通资源包由用例自行构造，发行不需要整包输入。 */
+/** 用真实市场目录与单菜验收市场；普通资源包由用例自行构造，发行不需要整包输入。 */
 @Category(BakedAssets::class)
 class MarketReleaseTest {
     @get:Rule val temp = TemporaryFolder()
@@ -71,7 +71,7 @@ class MarketReleaseTest {
 
     private fun ledger() = MealLedger(temp.root.resolve("dining.json"), now = { 1_800_000_000_000L })
 
-    @Test fun firstInstallHasAllSignedPreviewsButOnlyTheSixteenFeaturedDishes() {
+    @Test fun firstInstallHasAllPreviewsButOnlyTheSixteenFeaturedDishes() {
         val repository = feed()
         val catalog = repository.sources().single()
         assertTrue(catalog.official)
@@ -89,7 +89,7 @@ class MarketReleaseTest {
         assertEquals(featured, library.foods.mapValues { it.value.name })
         assertEquals(featured.keys, library.market.keys)
         for ((id, installed) in library.market) {
-            assertEquals(catalog.fingerprint, installed.fingerprint)
+            assertEquals(catalog.subscriptionId, installed.subscriptionId)
             assertTrue(installed.enabled)
             assertNotNull(id, library.tray(id))
         }
@@ -198,14 +198,14 @@ class MarketReleaseTest {
         val initial = feed()
         val official = initial.sources().single()
         val candidate = file.inputStream().use(initial::inspectZip)
-        assertEquals(official.fingerprint, candidate.fingerprint)
+        assertEquals(official.subscriptionId, candidate.subscriptionId)
         assertEquals(revision, candidate.revision)
         assertEquals(official, initial.sources().single())
         initial.subscribe(candidate)
         return feed().also { reopened ->
             val source = reopened.sources().single()
             assertTrue(source.offline)
-            assertEquals(candidate.fingerprint, source.fingerprint)
+            assertEquals(candidate.subscriptionId, source.subscriptionId)
             assertEquals(candidate.foods, source.foods)
         }
     }
@@ -290,7 +290,7 @@ class MarketReleaseTest {
         assertEquals(menu.dishes.map { it.id }, home.active!!.dishes.map { it.id })
     }
 
-    @Test fun signedCoffeeInstallAndUpdateKeepPersonalInkAndRollBackOffline() {
+    @Test fun coffeeInstallAndUpdateKeepPersonalInkAndRollBackOffline() {
         val archive = input("SHIYUN_MARKET_DIR").resolve("shiyun-offline.zip")
         val update = input("SHIYUN_MARKET_UPDATE_ZIP")
         val phone = store()

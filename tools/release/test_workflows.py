@@ -85,7 +85,7 @@ class WorkflowTests(unittest.TestCase):
         full = steps({"steps": [s for s in pipeline if s.get("if") == "env.FULL_BUILD == 'true'"]})
         # SDK 外部配方和组包测试需要 Numba；日常用测试字体，只有完整构建使用制片楷体。
         self.assertIn("numpy Pillow numba", daily)
-        self.assertIn("cryptography", daily)
+        self.assertNotIn("cryptography", daily)
         self.assertIn("SHIYUN_CALLIGRAPHY=", daily)
         self.assertIn('test -r "$SHIYUN_CALLIGRAPHY"', full)
         for name in ("test_compact.py", "test_kitchen.py", "test_tray_core.py"):
@@ -209,7 +209,7 @@ class WorkflowTests(unittest.TestCase):
                 if url.endswith("old-lock"):
                     locked["legacy.json"] = "0" * 64
                 (root / "art/market.lock.json").write_text(json.dumps(
-                    {"format": 1, "fingerprint": "a" * 64, "files": locked}), encoding="utf-8")
+                    {"format": 1, "files": locked}), encoding="utf-8")
                 env = {k: os.environ[k] for k in ("SYSTEMROOT", "TMP", "TEMP") if k in os.environ}
                 env.update(PATH=os.pathsep.join([str(bash.parent), str(Path(sys.executable).parent)]),
                            OFFICIAL_URL=url, SHIYUN_OFFICIAL="test release")

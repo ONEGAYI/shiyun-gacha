@@ -57,14 +57,13 @@ def contents():
     requirements = "tools/art/requirements.txt"
     lines = (ROOT / requirements).read_text(encoding="utf-8").splitlines()
     pins = {}
-    for name in ("numpy", "pillow", "numba", "cryptography"):
+    for name in ("numpy", "pillow", "numba"):
         matches = [line for line in lines if line.lower().startswith(name + "==")]
         if len(matches) != 1:
             raise ValueError(f"{requirements} 需要锁定一次 {name} 版本")
         pins[name] = matches[0]
     yield requirements, f"{pins['numpy']}\n{pins['pillow']}\n".encode()
     yield "tools/art/requirements-sdk.txt", f"-r requirements.txt\n{pins['numba']}\n".encode()
-    yield "tools/art/requirements-market.txt", f"-r requirements.txt\n{pins['cryptography']}\n".encode()
 
     # 工具包根指南承接入门和基础包说明，不展示仅在原工程可用的单测和 Android 源码入口。
     for path in ("tools/pack/MODEL.md", "tools/pack/TEXTURES.md", "tools/pack/LABELS.md", "tools/pack/SDK.md",

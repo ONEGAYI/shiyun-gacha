@@ -1,5 +1,4 @@
 """随附精选的交接契约；夹具不依赖官方发布目录、旧整包或生产密钥。"""
-import base64
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -13,11 +12,8 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile, ZipInfo
 
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
 from PIL import Image
 
-from market_publish import sign_index
 import market_assets
 
 
@@ -31,7 +27,7 @@ def write(path, obj):
     path.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
 
 
-def make_market(folder, key):
+def make_market(folder):
     folder.mkdir()
     image = BytesIO()
     Image.new("RGB", (16, 16), "red").save(image, "WEBP")
@@ -60,7 +56,7 @@ def make_market(folder, key):
                       "previewSha256": sha256(thumb).hexdigest(), "minFormat": 1})
     catalog = {"namespace": "shiyun", "name": "测试目录", "author": "作者", "revision": 1,
                "description": "", "license": "测试", "homepage": "https://example.org", "foods": foods}
-    (folder / INDEX).write_bytes(sign_index(catalog, key))
+    write(folder / INDEX, {"format": 2, **catalog})
     (folder / "shiyun-offline.zip").write_bytes(b"not for APK")
     return catalog
 
@@ -75,7 +71,7 @@ class MarketAssetsTest(unittest.TestCase):
         files = dict.fromkeys(["shiyun-index.json",
                                *(f"thumb-plate_{i}.webp" for i in range(77)),
                                *(f"dish-plate_{i}-1.2.3.sypack" for i in range(16))], "a" * 64)
-        lock = {"format": 1, "fingerprint": "b" * 64, "files": files}
+        lock = {"format": 1, "files": files}
         write(self.lock, lock)
         self.assertEqual(lock, market_assets.read_lock(self.lock))
         for bad in (dict(lock, format=True), dict(lock, fingerprint="bad"),
@@ -98,35 +94,31 @@ class MarketAssetsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "重复"):
             market_assets.read_lock(self.lock)
 
-    def test_pin_locks_the_signer_and_only_the_featured_slice(self):
-        key = ec.generate_private_key(ec.SECP256R1())
+    def test_pin_locks_the_plain_index_and_only_the_featured_slice(self):
         folder = self.root / "本地 发布"
-        make_market(folder, key)
+        make_market(folder)
         market_assets.pin(folder, self.lock)
-        der = key.public_key().public_bytes(serialization.Encoding.DER,
-                                            serialization.PublicFormat.SubjectPublicKeyInfo)
-        self.assertEqual({"format": 1, "fingerprint": sha256(der).hexdigest(),
+        self.assertEqual({"format": 1,
                           "files": {name: sha256((folder / name).read_bytes()).hexdigest() for name in NAMES}},
                          market_assets.read_lock(self.lock))
 
-    def test_pin_rejects_invalid_signed_selection_before_touching_the_lock(self):
-        key = ec.generate_private_key(ec.SECP256R1())
+    def test_pin_rejects_invalid_selection_before_touching_the_lock(self):
         release = self.root / "market"
-        catalog = make_market(release, key)
+        catalog = make_market(release)
         self.lock.write_bytes(b"previous")
         first = catalog["foods"][1]
         for change in ({"minFormat": 2}, {"featured": False}, {"packId": "@shiyun/base"},
                        {"preview": "../thumb-plate_1.webp"}, {"bytes": first["bytes"] + 1}):
             foods = catalog["foods"].copy()
             foods[1] = dict(first, **change)
-            (release / INDEX).write_bytes(sign_index(dict(catalog, foods=foods), key))
+            write(release / INDEX, {"format": 2, **catalog, "foods": foods})
             with self.subTest(change=change), self.assertRaises(ValueError):
                 market_assets.pin(release, self.lock)
             self.assertEqual(b"previous", self.lock.read_bytes())
 
     def test_old_migration_table_is_ignored_in_release_and_removed_from_build(self):
         release = self.root / "market"
-        make_market(release, ec.generate_private_key(ec.SECP256R1()))
+        make_market(release)
         obsolete = release / "legacy.json"
         obsolete.write_bytes(b"not part of this release")
         market_assets.pin(release, self.lock)
@@ -139,10 +131,9 @@ class MarketAssetsTest(unittest.TestCase):
         self.assertEqual(NAMES, {p.name for p in target.iterdir()})
         self.assertEqual(b"not part of this release", obsolete.read_bytes())
 
-    def test_pin_checks_the_actual_dish_and_preview_even_when_the_author_signed_their_digests(self):
-        key = ec.generate_private_key(ec.SECP256R1())
+    def test_pin_checks_the_actual_dish_and_preview_even_when_the_index_matches_their_digests(self):
         folder = self.root / "market"
-        catalog = make_market(folder, key)
+        catalog = make_market(folder)
         row = catalog["foods"][1]
         other = (folder / "dish-plate_0-1.2.3.sypack").read_bytes()
         for name, data, metadata in (
@@ -152,28 +143,28 @@ class MarketAssetsTest(unittest.TestCase):
             saved = target.read_bytes()
             target.write_bytes(data)
             catalog["foods"][1] = dict(row, **metadata)
-            (folder / INDEX).write_bytes(sign_index(catalog, key))
+            write(folder / INDEX, {"format": 2, **catalog})
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
                 market_assets.pin(folder, self.lock)
             target.write_bytes(saved)
         self.assertFalse(self.lock.exists())
 
-    def test_prepare_refuses_a_different_key_or_lock_before_reading_dishes(self):
+    def test_prepare_refuses_a_different_format_or_lock_before_reading_dishes(self):
         release = self.root / "market"
-        make_market(release, ec.generate_private_key(ec.SECP256R1()))
+        make_market(release)
         market_assets.pin(release, self.lock)
         lock = market_assets.read_lock(self.lock)
         (release / "dish-plate_1-1.2.3.sypack").unlink()
-        for changed, reason in ((dict(lock, fingerprint="f" * 64), "指纹"),
+        for changed, reason in ((dict(lock, format=2), "格式"),
                                 (dict(lock, files={**lock["files"], INDEX: "e" * 64}), INDEX)):
             write(self.lock, changed)
             with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
                 market_assets.prepare(release, self.root / "assets", self.lock)
             self.assertFalse((self.root / "assets").exists())
 
-    def test_bad_signature_and_each_unpinned_input_leave_the_last_delivery_untouched(self):
+    def test_bad_format_and_each_unpinned_input_leave_the_last_delivery_untouched(self):
         folder = self.root / "market"
-        make_market(folder, ec.generate_private_key(ec.SECP256R1()))
+        make_market(folder)
         market_assets.pin(folder, self.lock)
         pinned = self.lock.read_bytes()
         assets = self.root / "assets"
@@ -189,9 +180,9 @@ class MarketAssetsTest(unittest.TestCase):
                 market_assets.prepare(folder, assets, self.lock)
             path.write_bytes(saved)
         wire = json.loads((folder / INDEX).read_bytes())
-        wire["payload"] = base64.b64encode(base64.b64decode(wire["payload"]) + b" ").decode()
+        wire["format"] = 1
         write(folder / INDEX, wire)
-        with self.assertRaisesRegex(ValueError, "签名"):
+        with self.assertRaisesRegex(ValueError, "格式"):
             market_assets.pin(folder, self.lock)
         self.assertEqual(pinned, self.lock.read_bytes())
         self.assertEqual([old], list(target.iterdir()))
@@ -199,7 +190,7 @@ class MarketAssetsTest(unittest.TestCase):
 
     def test_prepare_cannot_overwrite_input_and_restores_files_after_a_late_error(self):
         folder = self.root / "market"
-        make_market(folder, ec.generate_private_key(ec.SECP256R1()))
+        make_market(folder)
         market_assets.pin(folder, self.lock)
         with self.assertRaisesRegex(ValueError, "发布输入"):
             market_assets.prepare(folder, self.root, self.lock)
@@ -231,7 +222,7 @@ class MarketAssetsTest(unittest.TestCase):
                                   env=dict(os.environ, PYTHONUTF8="1"))
 
         release = self.root / "本地 发布"
-        make_market(release, ec.generate_private_key(ec.SECP256R1()))
+        make_market(release)
         result = cli("pin", release)
         self.assertEqual(0, result.returncode, result.stderr)
         pinned = self.lock.read_bytes()

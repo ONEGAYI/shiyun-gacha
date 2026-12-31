@@ -16,10 +16,10 @@
 
 1. 从「设置 → 资源包 → 餐品市场」进入，按主题或关键词找菜。内置的 77 张小图断网可看。在线来源只按需加载小图，已看过且没变的图直接用缓存；确认安装才下载餐品模型。
 2. 安装后回到自己的菜单，**勾选并保存**才会抽到。更新模型不会改你起的名字、价格或标签；是否采用新的餐品预设，由你逐项决定。
-3. 在来源管理中填入制作者的公开 GitHub 仓库或 HTTPS 目录地址。先核对作者、来源身份和许可，再确认订阅。更新只下载有新版的已安装餐品；取消社区订阅不会删除已经装好的菜。
+3. 在来源管理中填入制作者的公开 GitHub 仓库或 HTTPS 目录地址。核对仓库地址和许可后再确认订阅。换网址或用 ZIP 替换原目录时，先对照当前来源与新来源，再决定要不要换。更新只下载有新版的已安装餐品；取消社区订阅不会删除已经装好的菜。
 4. 国内网络打不开发布页时，可以请家人转发同一来源的 `shiyun-offline.zip`，在市场里选取离线目录。菜单 ZIP 仍走「导入菜单」，普通 `.sypack` 仍从「资源包」导入，三种文件都不要解压。
 
-当前本地联调版使用随包签名目录和配套离线 ZIP，未在 GitHub 发布市场数据。制作自己的包见[开发者指南](docs/pack-developer.md)，发布来源见[市场协议与示例](tools/pack/MARKET.md)。
+内测时可直接使用随应用交付的目录和配套离线 ZIP。餐品发布者不需要配置密钥。制作自己的包见[开发者指南](docs/pack-developer.md)，发布来源见[市场协议与示例](tools/pack/MARKET.md)。
 
 ## 选好这一餐
 
@@ -109,7 +109,7 @@
 
 ## 在电脑上一键构建
 
-先[准备随附包](docs/base-pack.md#准备随附包)：把与当前版本锁匹配的 `market/` 放入 `official/`，或将 `SHIYUN_OFFICIAL` 指向包含 `market/` 的目录。家庭版只需签名目录、预览图和精选餐品，不读制作者源码。
+先[准备随附包](docs/base-pack.md#准备随附包)：把与当前版本锁匹配的 `market/` 放入 `official/`，或将 `SHIYUN_OFFICIAL` 指向包含 `market/` 的目录。家庭版只需市场目录、预览图和精选餐品，不读制作者源码。
 
 在 Windows 项目根目录双击 **build.cmd** 或运行 `.\build.cmd`。脚本核对随附包，重建场景模型、纹理、动作、混音与着色器，运行家庭版单元测试。成功后，终端末尾的 `APK:` 会显示安装包路径。构建日志在 `build/logs/one-click.log`，末行是退出码；构建失败时不要取用旧 APK。脚本不会自动连接或安装到手机。
 
@@ -126,7 +126,7 @@
 | --- | --- |
 | 生成共用的模型、纹理、动作和界面图 | `.\gradlew.bat :app:generateStageVisuals` |
 | [还原原件](docs/archive-originals.md)后为原版单抽和独立审片生成完整舞台（含旧混音） | `.\gradlew.bat :app:generateStage` |
-| 校验签名目录和 16 道精选 | `.\gradlew.bat :app:prepareMarketAssets` |
+| 校验市场目录和 16 道精选 | `.\gradlew.bat :app:prepareMarketAssets` |
 | 单独复核旧三包及[出厂报告](docs/base-pack.md#准备随附包) | `.\gradlew.bat :app:prepareBasePack` |
 | 只生成早雀部件、动作谱、帘沿与分轨 | `.\gradlew.bat :app:prepareSparrow` |
 | 只生成午餐摄影表、场景与分轨 | `.\gradlew.bat :app:prepareLunch` |

@@ -2,7 +2,7 @@
 
 日常发布用开发机完成三餐烘焙、检查、签名和上传。**推标签只标记源码，不触发全量烘焙或公开发布**。维护者在独立、干净的工作树内操作。制作自己的菜请看[资源包指南](pack-developer.md)。
 
-应用 Release 只有**正式 APK 和制作套件**两个附件。餐品仓独立维护签名目录、缩略图、单菜包和离线 ZIP。只改一道菜时，更新餐品来源即可，不需要给应用打新标签。[市场发行约定](adr/0018-food-market.md)
+应用 Release 只有**正式 APK 和制作套件**两个附件。餐品仓独立维护市场目录、缩略图、单菜包和离线 ZIP。只改一道菜时，更新餐品来源即可，不需要给应用打新标签。[市场发行约定](adr/0018-food-market.md)
 
 | 入口 | 做什么 | 公开发布 |
 | --- | --- | --- |
@@ -36,13 +36,13 @@ python -B tools/ci/doc_links.py
 
 ### 完整构建用哪批餐品
 
-本机把餐品仓交付的 `market/` 放在应用工作树的 `official/` 下，也可把 `SHIYUN_OFFICIAL` 设为 `market/` 的**父目录**（绝对路径）。文件可离线转交，不用检出餐品仓或取得签名私钥。按 `art/market.lock.json` 备齐 94 个文件即可：
+本机把餐品仓交付的 `market/` 放在应用工作树的 `official/` 下，也可把 `SHIYUN_OFFICIAL` 设为 `market/` 的**父目录**（绝对路径）。文件可离线转交，不用检出餐品仓，也不用配置餐品密钥。按 `art/market.lock.json` 备齐 94 个文件即可：
 
-- `shiyun-index.json`：官方签名目录。
+- `shiyun-index.json`：官方市场目录。
 - 77 张 `thumb-<短 ID>.webp`：断网也能浏览整批餐品。
 - 16 份 `dish-<短 ID>-<单菜版本>.sypack`：首次启用餐品市场时提供的精选。未精选的单菜、旧整包、离线 ZIP 和 `legacy/` 审片原件都不进 APK。
 
-本机和云端都先运行 `:app:prepareMarketAssets`，验签并核对来源指纹、清单和文件摘要。缺件或不符时，取回与当前提交匹配的成品，不改锁绕过检查。脚本将 `SHIYUN_MARKET_ASSETS` 指向 `app/build/generated/market/assets/market/`，让 Android 测试用实际随附内容检查首次安装、停用、移除和断网重开。
+本机和云端都先运行 `:app:prepareMarketAssets`，按锁核对目录、精选清单和每个文件的摘要。缺件或不符时，取回与当前提交匹配的成品，不改锁绕过检查。脚本将 `SHIYUN_MARKET_ASSETS` 指向 `app/build/generated/market/assets/market/`，让 Android 测试用实际随附内容检查首次安装、停用、移除和断网重开。
 
 ### 首次启用与单菜更新验收
 
@@ -93,7 +93,7 @@ python -B tools/ci/doc_links.py
    - 没装包也能先抽，装好后原格自动恢复。
    ~~~
 
-2. 修改 [app/version.properties](../app/version.properties)：`versionName` 与最新版本段一致，`versionCode` 是递增正整数。应用、套件和单菜分别计版。普通发版不重制餐品、不更新锁。只有决定更换随附内容时才[验收新批次](base-pack.md#从制作原件重建)并提交市场锁。正式发行前核对目录使用的是长期维护的官方来源指纹，不能沿用本地联调的临时身份。
+2. 修改 [app/version.properties](../app/version.properties)：`versionName` 与最新版本段一致，`versionCode` 是递增正整数。应用、套件和单菜分别计版。普通发版不重制餐品、不更新锁。只有决定更换随附内容时才[验收新批次](base-pack.md#从制作原件重建)并提交市场锁。正式发行前核对官方仓库地址和实际发布的附件。餐品目录无需签名，应用 APK 仍沿用原发布证书。
 3. 提交前在仓库根目录检查格式并预看正文，例中的版本号要换成计划发布的版本。正文保留原有 Markdown，发版时再附安装、添菜、制作指南；不把开发中或历史版本的条目发出去。
 
    ~~~powershell

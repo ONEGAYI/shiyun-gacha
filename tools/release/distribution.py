@@ -125,7 +125,7 @@ def official_attachments(apk):
 
 
 def check_market_apk(apk):
-    """构建时已验签；交给签名前再按同一份锁检查最终 APK 的文件名和完整内容。"""
+    """构建时已核对市场目录；交给 APK 签名前再按同一份锁检查最终 APK 的文件名和完整内容。"""
     lock = ROOT / "art/market.lock.json"
     prefix = "assets/market/"
     expected = {prefix + name: digest for name, digest in market_assets.read_lock(lock)["files"].items()}

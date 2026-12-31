@@ -359,8 +359,8 @@ internal class PackStore private constructor(
         val staged = mutableListOf<ResourcePack>()
         try {
             for (request in batch) {
-                if (request.source.official && request.source.fingerprint != marketAssets?.official?.fingerprint)
-                    throw PackError("餐品目录与应用随附的官方身份不符")
+                if (request.source.builtIn && request.source.subscriptionId != marketAssets?.official?.subscriptionId)
+                    throw PackError("请先在市场确认更换官方目录")
                 request.open().use { input ->
                     staged += stageArchive(input) { pack ->
                         pack.checkMarketDish(request.item)
@@ -372,7 +372,7 @@ internal class PackStore private constructor(
                 val items = base.marketLayer.items.toMutableMap()
                 for ((file, pack) in batch.zip(copies)) {
                     val old = items[file.item.id]
-                    val copy = MarketCopy(pack, file.source.fingerprint, file.source.name, file.item.sha256)
+                    val copy = MarketCopy(pack, file.source.subscriptionId, file.source.name, file.item.sha256)
                     items[file.item.id] = MarketChange(copy, old?.current, old?.enabled ?: true)
                 }
                 publish(base.withMarket(MarketLayer(items)))

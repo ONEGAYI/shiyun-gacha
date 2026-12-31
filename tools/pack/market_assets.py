@@ -1,4 +1,4 @@
-"""按签名目录锁定或验收 APK 随附的市场目录、缩略图和精选单菜。"""
+"""按餐品目录锁定或验收 APK 随附的市场目录、缩略图和精选单菜。"""
 import argparse
 import hashlib
 import json
@@ -46,9 +46,9 @@ def read_json(path):
 
 def check_lock(lock, label):
     files = lock.get("files")
-    require(lock.keys() == {"format", "fingerprint", "files"} and valid_digest(lock["fingerprint"])
+    require(lock.keys() == {"format", "files"}
             and isinstance(files, dict) and INDEX in files,
-            f"{label} 缺少指纹或交付清单不符")
+            f"{label} 交付清单不符")
     for name, value in files.items():
         require(valid_digest(value), f"{label}：{name} 需要 SHA-256")
     thumbs = {m[1] for name in files if (m := THUMB.fullmatch(name))}
@@ -60,7 +60,7 @@ def check_lock(lock, label):
 
 
 def read_lock(path=LOCK):
-    """供打包和发行入口共用；只读锁不需要安装制片或签名依赖。"""
+    """供打包和发行入口共用；只读锁不需要安装制片依赖。"""
     return check_lock(read_json(path), path.name)
 
 
@@ -92,7 +92,7 @@ def check_dish(path, item):
 
 def stage(release, work, locked=None):
     """先取快照再核对；构建只交付验过的副本，不回读可能已变化的来源。"""
-    from market_publish import read_index, validate_payload
+    from market_publish import read_index
     from sypack import KiB, MiB, MAX_BYTES, check_image
 
     files = {}
@@ -110,10 +110,7 @@ def stage(release, work, locked=None):
             require(files[name] == locked["files"][name], f"{name} 与 {LOCK.name} 不符")
         return dst
 
-    catalog, fingerprint = read_index(receive(INDEX, 2 * MiB))
-    if locked is not None:
-        require(fingerprint == locked["fingerprint"], f"{INDEX} 与 {LOCK.name} 的公钥指纹不符")
-    validate_payload(catalog)
+    catalog = read_index(receive(INDEX, 2 * MiB))
     foods = catalog["foods"]
     require(catalog["namespace"] == "shiyun" and len(foods) == FOODS
             and sum(item["featured"] for item in foods) == FEATURED,
@@ -122,7 +119,7 @@ def stage(release, work, locked=None):
         # validate_payload 已核对固定版本 URL 末段与餐品的短 ID、版本完全一致。
         preview = item["preview"].rsplit("/", 1)[-1]
         image = receive(preview, 512 * KiB)
-        require(files[preview] == item["previewSha256"], f"{preview} 与签名目录不符")
+        require(files[preview] == item["previewSha256"], f"{preview} 与市场目录不符")
         try:
             check_image(preview, image.read_bytes())
         except ValueError as error:
@@ -132,9 +129,9 @@ def stage(release, work, locked=None):
             require(item["minFormat"] == 1, f"{dish} 与当前应用不兼容，不能随附")
             archive = receive(dish, MAX_BYTES)
             require(files[dish] == item["sha256"] and archive.stat().st_size == item["bytes"],
-                    f"{dish} 与签名目录不符")
+                    f"{dish} 与市场目录不符")
             check_dish(archive, item)
-    return check_lock({"format": 1, "fingerprint": fingerprint, "files": files}, INDEX)
+    return check_lock({"format": 1, "files": files}, INDEX)
 
 
 def pin(release, lock=LOCK):

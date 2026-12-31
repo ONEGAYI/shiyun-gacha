@@ -3,11 +3,7 @@ package com.suian.shiyungacha
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
-import java.security.KeyPairGenerator
 import java.security.MessageDigest
-import java.security.Signature
-import java.security.spec.ECGenParameterSpec
-import java.util.Base64
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.json.JSONArray
@@ -46,7 +42,7 @@ class MarketStoreTest {
 
     private fun dish(
         version: String, name: String, id: String = coffee, preview: String? = null,
-        extra: Map<String, String> = emptyMap(), key: String = "a".repeat(64),
+        extra: Map<String, String> = emptyMap(), address: String = "https://example.org/shiyun-index.json",
         tags: String = "[]", dependencies: String = "{}",
     ): MarketFile {
         val namespace = id.substringBefore(':')
@@ -61,7 +57,7 @@ class MarketStoreTest {
         val item = MarketItem(id, pack, version, name, "", "饮品", emptyList(), emptyList(), emptyList(),
             false, bytes.size.toLong(), digest(bytes), "dish.sypack", "thumb.webp", "b".repeat(64), 1)
         val source = MarketSource(namespace, "校园小摊", "家人", "自制", "", "", 1,
-            key, listOf(item), "https://example.org/shiyun-index.json")
+            address, listOf(item), address)
         return MarketFile(source, item, temp.newFile().apply { writeBytes(bytes) })
     }
 
@@ -72,7 +68,7 @@ class MarketStoreTest {
         assertTrue(first.file.delete())
         assertEquals(PackOrder(emptyList(), emptyList()), added.order)
         assertTrue(added.installed.isEmpty())
-        assertEquals(MarketInstalled(coffee, "1.0.0", "咖啡", "a".repeat(64), true, false, "校园小摊"),
+        assertEquals(MarketInstalled(coffee, "1.0.0", "咖啡", "https://example.org/shiyun-index.json", true, false, "校园小摊"),
             added.market.getValue(coffee))
         val offline = store().open()
         assertEquals(added.market, offline.market)
@@ -129,8 +125,8 @@ class MarketStoreTest {
         fun MarketItem.changed() = update.copy(item = this, source = update.source.copy(foods = listOf(this)))
         val rejected = listOf(
             "同版替换" to dish("1.0.0", "冒名拿铁"),
-            "同名空间换密钥" to dish("1.0.1", "咖啡", key = "b".repeat(64)),
-            "同源其他 ID 换密钥" to dish("1.0.1", "奶茶", id = "campus:food/tea", key = "b".repeat(64)),
+            "同名空间换地址未经确认" to dish("1.0.1", "咖啡", address = "https://other.test/shiyun-index.json"),
+            "同源其他 ID 换地址未经确认" to dish("1.0.1", "奶茶", id = "campus:food/tea", address = "https://other.test/shiyun-index.json"),
             "挪用 ID" to update.copy(source = update.source.copy(namespace = "other")),
             "目录未收录" to update.copy(source = update.source.copy(foods = listOf(extra.item))),
             "伪造版本" to update.item.copy(version = "1.1.0").changed(),
@@ -177,24 +173,15 @@ class MarketStoreTest {
                 .put("sha256", item.sha256).put("url", path).put("preview", "thumb-${item.slug}.webp")
                 .put("previewSha256", item.previewSha256).put("minFormat", 1))
         }
-        val payload = JSONObject().put("namespace", "shiyun").put("name", "食运官方")
+        files["market/shiyun-index.json"] = JSONObject().put("format", 2).put("namespace", "shiyun").put("name", "食运官方")
             .put("author", "家人").put("license", "自制").put("description", "")
             .put("homepage", "").put("revision", 2).put("foods", foods).toString().encodeToByteArray()
-        val keys = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
-        val signature = Signature.getInstance("SHA256withECDSA").run {
-            initSign(keys.private)
-            update(payload)
-            sign()
-        }
-        fun encode(data: ByteArray) = Base64.getEncoder().encodeToString(data)
-        files["market/shiyun-index.json"] = JSONObject().put("format", 1).put("key", encode(keys.public.encoded))
-            .put("payload", encode(payload)).put("signature", encode(signature)).toString().encodeToByteArray()
         return files
     }
 
     private fun family(open: (String) -> InputStream) = PackStore.marketFamily(folder, open) { _, _ -> }
 
-    @Test fun firstRunCopiesOnlySignedFeaturedDishesAndNeverRestoresRemovedOnes() {
+    @Test fun firstRunCopiesOnlyFeaturedDishesAndNeverRestoresRemovedOnes() {
         val apk = assets(listOf(dish("1.0.0", "茶叶蛋", egg), dish("1.0.1", "咖啡", official)))
         apk.remove("market/dish-coffee-1.0.1.sypack")
         val store = family { apk.getValue(it).inputStream() }

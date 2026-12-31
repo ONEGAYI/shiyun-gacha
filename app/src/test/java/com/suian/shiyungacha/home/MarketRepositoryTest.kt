@@ -19,8 +19,8 @@ class MarketRepositoryTest {
     @get:Rule val temp = TemporaryFolder()
     private val folder get() = File(temp.root, "market")
     private val apk = MarketFixture()
-    private val author = MarketFixture(17)
-    private val official = apk.sign(apk.catalog().apply { getJSONArray("foods").getJSONObject(0).put("featured", true) })
+    private val author = MarketFixture()
+    private val official = apk.encode(apk.catalog().apply { getJSONArray("foods").getJSONObject(0).put("featured", true) })
     private val assets = mapOf(
         "market/shiyun-index.json" to official, "market/thumb-coffee.webp" to apk.thumb,
         "market/dish-coffee-1.0.0.sypack" to apk.pack,
@@ -30,7 +30,7 @@ class MarketRepositoryTest {
     private val dish = "https://menu.test/campus/dish-coffee-1.0.0.sypack"
     private val requests = mutableListOf<String>()
     private val server = mutableMapOf(
-        endpoint to author.sign(author.catalog("campus")), image to author.thumb, dish to author.pack,
+        endpoint to author.encode(author.catalog("campus")), image to author.thumb, dish to author.pack,
     )
 
     private fun asset(name: String): InputStream = assets.getValue(name).inputStream()
@@ -58,12 +58,14 @@ class MarketRepositoryTest {
         "shiyun-index.json" to server.getValue(endpoint),
     )
 
-    @Test fun sameSignedCatalogSwitchesFromOnlineToPrivateZipAndBackWithoutAPackageRequest() {
+    @Test fun sameCatalogSwitchesFromOnlineToPrivateZipAndBackWithoutAPackageRequest() {
         val feed = open()
         val online = feed.subscribe(feed.inspect(endpoint)).last()
         val closed = local()
         val staged = closed.inspectZip(zip(files).inputStream())
         assertTrue(staged.offline)
+        assertEquals(online, closed.previous(staged))
+        assertThrows(PackError::class.java) { closed.take(staged) }
         assertArrayEquals(author.thumb, closed.preview(staged, staged.foods.single()))
         assertEquals(online, closed.sources().last())
         closed.discardCandidate()
@@ -130,23 +132,92 @@ class MarketRepositoryTest {
         assertFalse(folder.listFiles()!!.any { it.extension == "zip" })
     }
 
-    @Test fun corruptCacheDoesNotInvalidateTheApkOrLetASecondKeyTakeOverTheNamespace() {
+    @Test fun corruptCacheNeverSilentlySubscribesToASelfReportedAddress() {
         val phone = open()
         val campus = phone.subscribe(phone.inspect(endpoint)).last()
         folder.listFiles()!!.single { it.extension == "json" }.writeText("broken")
         val after = open()
         assertTrue(after.sources().single().official)
-        server[endpoint] = apk.sign(apk.catalog("campus", 2))
-        assertThrows(PackError::class.java) { after.inspect(endpoint) }
-        server[endpoint] = author.sign(author.catalog("campus"))
+        assertThrows(PackError::class.java) { after.refresh(campus) }
         assertEquals(campus, after.subscribe(after.inspect(endpoint)).last())
         assertEquals(campus, local().sources().last())
+    }
+
+    @Test fun aDifferentAddressWithTheSameNamesRequiresAConfirmedSwitchAndSurvivesRestart() {
+        val phone = open()
+        val first = phone.subscribe(phone.inspect(endpoint)).last()
+        assertEquals(endpoint, first.subscriptionId)
+        val mirror = "https://other.test/campus/shiyun-index.json"
+        server[mirror] = author.encode(author.catalog("campus", 2, "1.0.1"))
+        val staged = phone.inspect(mirror)
+        assertEquals(first, phone.sources().last())
+        assertEquals(first, phone.previous(staged))
+        assertThrows(PackError::class.java) { phone.take(staged) }
+        assertThrows(PackError::class.java) { phone.refresh(staged) }
+        phone.discardCandidate()
+        assertEquals(first, local().sources().last())
+        val next = phone.inspect(mirror)
+        assertThrows(PackError::class.java) { phone.subscribe(staged) }
+        val changed = phone.subscribe(next).last()
+        assertEquals(mirror, changed.endpoint)
+        assertEquals(first.subscriptionId, changed.subscriptionId)
+        assertEquals(changed, local().sources().last())
+        assertThrows(PackError::class.java) { phone.refresh(first) }
+        val localDish = MarketInstalled("campus:food/coffee", "1.0.0", "咖啡", first.subscriptionId, true, false, "食堂")
+        assertNotNull(MarketRow(localDish.id, changed, changed.foods.single(), localDish).offer)
+        requests.clear()
+        phone.refresh(changed)
+        assertEquals(listOf(mirror), requests)
+        phone.unsubscribe(changed)
+        server[endpoint] = server.getValue(mirror)
+        val restart = open()
+        val rejoin = restart.inspect(endpoint)
+        assertEquals(changed, restart.previous(rejoin))
+        assertEquals(1, restart.sources().size)
+    }
+
+    @Test fun anotherRepositoryCannotClaimOfficialStatusOrChangeAnAddressByEditingItsHomepage() {
+        val phone = open()
+        val official = phone.sources().single()
+        val custom = "https://menu.test/mirror/shiyun-index.json"
+        server[custom] = apk.encode(apk.catalog(revision = 2, version = "1.0.1")
+            .put("homepage", MARKET_OFFICIAL))
+        val candidate = phone.inspect(custom)
+        assertEquals(official, phone.previous(candidate))
+        assertFalse(candidate.official)
+        assertEquals(custom, candidate.endpoint)
+        assertEquals(official, local().sources().single())
+        phone.discardCandidate()
+        assertThrows(PackError::class.java) { phone.subscribe(candidate) }
+        assertEquals(official, phone.sources().single())
+    }
+
+    @Test fun anApkUpgradeDoesNotSwitchBackFromAnApprovedMirrorOrEraseAnOfflineCatalog() {
+        val phone = open()
+        val mirror = "https://mirror.test/food/shiyun-index.json"
+        val index = apk.encode(apk.catalog(revision = 2))
+        server[mirror] = index
+        val chosen = phone.subscribe(phone.inspect(mirror)).single()
+        val updated = apk.encode(apk.catalog(revision = 3).apply {
+            getJSONArray("foods").getJSONObject(0).put("featured", true)
+        })
+        fun restart() = MarketRepository(folder, { name ->
+            if (name == "market/shiyun-index.json") updated.inputStream() else asset(name)
+        }) { _, _ -> throw AssertionError("离线启动不应访问网络") }
+
+        assertEquals(chosen, restart().sources().single())
+        val imported = phone.inspectZip(zip(files + ("shiyun-index.json" to index)).inputStream())
+        val confirmed = phone.subscribe(imported).single()
+        val cold = restart()
+        assertEquals(confirmed, cold.sources().single())
+        assertTrue(confirmed.offline)
+        assertArrayEquals(apk.pack, cold.take(confirmed))
     }
 
     @Test fun cancelledRefreshAfterLastResponseDoesNotCommitANewRevision() {
         val first = open()
         val current = first.subscribe(first.inspect(endpoint)).last()
-        val replacement = author.sign(author.catalog("campus", 2))
+        val replacement = author.encode(author.catalog("campus", 2))
         val feed = MarketRepository(folder, ::asset) { url, _ ->
             assertEquals(endpoint, url)
             object : java.io.ByteArrayInputStream(replacement) {
@@ -173,7 +244,7 @@ class MarketRepositoryTest {
         requests.clear()
         // 改了菜包版本、缩略图地址和目录版本，图片内容未变。
         val mirror = "https://cdn.test/new/thumb-coffee.webp"
-        server[endpoint] = author.sign(author.catalog("campus", 2, "1.0.1").apply {
+        server[endpoint] = author.encode(author.catalog("campus", 2, "1.0.1").apply {
             getJSONArray("foods").getJSONObject(0).put("preview", mirror)
         })
         val same = feed.refresh(first).last()
@@ -183,7 +254,7 @@ class MarketRepositoryTest {
         requests.clear()
         val changed = "换了图".encodeToByteArray()
         server[image] = changed
-        server[endpoint] = author.sign(author.catalog("campus", 3, "1.0.2").apply {
+        server[endpoint] = author.encode(author.catalog("campus", 3, "1.0.2").apply {
             getJSONArray("foods").getJSONObject(0).put("previewSha256", author.hash(changed))
         })
         val next = feed.refresh(same).last()
@@ -290,7 +361,7 @@ class MarketRepositoryTest {
         assertArrayEquals(apk.pack, local().take(original))
 
         // 发布者撤出精选不移除 APK 里的原件；远端 URL 也不是本机文件名。
-        val index = apk.sign(apk.catalog(revision = 2).apply {
+        val index = apk.encode(apk.catalog(revision = 2).apply {
             getJSONArray("foods").getJSONObject(0).put("url", "https://cdn.test/v1/dish-coffee-1.0.0.sypack")
         })
         server[original.endpoint] = index
@@ -316,7 +387,7 @@ class MarketRepositoryTest {
         val future = apk.catalog(revision = 2, version = "1.0.1").apply {
             getJSONArray("foods").getJSONObject(0).put("featured", true)
         }
-        server[original.endpoint] = apk.sign(future)
+        server[original.endpoint] = apk.encode(future)
         val next = feed.refresh(original).single()
         val item = next.foods.single()
         assertTrue(item.featured)
@@ -328,25 +399,24 @@ class MarketRepositoryTest {
         assertArrayEquals(apk.pack, feed.take(next))
         assertEquals(listOf(url), requests)
         future.getJSONArray("foods").getJSONObject(0).put("bundled", true)
-        server[original.endpoint] = apk.sign(future.put("revision", 3))
+        server[original.endpoint] = apk.encode(future.put("revision", 3))
         assertThrows(PackError::class.java) { feed.refresh(next) }
         val other = feed.inspect(endpoint)
         assertFalse(other.local(other.foods.single()))
     }
 
-    @Test fun offlineRestartAndUnsubscribeCannotResetKeyRevisionOrRemovedDishVersion() {
+    @Test fun offlineRestartAndUnsubscribeCannotResetRevisionOrRemovedDishVersion() {
         val feed = open()
-        val signed = author.sign(author.catalog("campus", 2, "1.1.0"))
-        server[endpoint] = signed
+        val earlier = author.encode(author.catalog("campus", 2, "1.1.0"))
+        server[endpoint] = earlier
         val original = feed.subscribe(feed.inspect(endpoint)).last()
         val cold = open()
-        val other = MarketFixture(99)
         for (bad in listOf(
-                other.sign(other.catalog("campus", 3)), author.sign(author.catalog("shiyun", 3)),
-                author.sign(author.catalog("changed", 3)), author.sign(author.catalog("campus", 1, "1.1.0")),
-                author.sign(author.catalog("campus", 2, "1.1.0").put("name", "改名")),
-                author.sign(author.catalog("campus", 3, "1.0.0")),
-                author.sign(author.catalog("campus", 3, "1.1.0", "另一杯".encodeToByteArray())),
+                author.encode(author.catalog("shiyun", 3)),
+                author.encode(author.catalog("changed", 3)), author.encode(author.catalog("campus", 1, "1.1.0")),
+                author.encode(author.catalog("campus", 2, "1.1.0").put("name", "改名")),
+                author.encode(author.catalog("campus", 3, "1.0.0")),
+                author.encode(author.catalog("campus", 3, "1.1.0", "另一杯".encodeToByteArray())),
             )) {
             server[endpoint] = bad
             assertThrows(PackError::class.java) { cold.refresh(original) }
@@ -355,23 +425,23 @@ class MarketRepositoryTest {
         server.remove(endpoint)
         assertThrows(PackError::class.java) { cold.refresh(original) }
         assertEquals(original, local().sources().last())
-        server[endpoint] = author.sign(author.catalog("campus", 3).toString().replace("coffee", "tea"))
+        server[endpoint] = author.catalog("campus", 3).toString().replace("coffee", "tea").encodeToByteArray()
         val next = cold.refresh(original).last()
         assertEquals("campus:food/tea", next.foods.single().id)
         cold.unsubscribe(next)
         val again = open()
-        for (bad in listOf(signed, other.sign(other.catalog("campus", 4)),
-                author.sign(author.catalog("campus", 4, "1.0.0")),
-                author.sign(author.catalog("campus", 4, "1.1.0", "另一杯".encodeToByteArray())))) {
+        for (bad in listOf(earlier,
+                author.encode(author.catalog("campus", 4, "1.0.0")),
+                author.encode(author.catalog("campus", 4, "1.1.0", "另一杯".encodeToByteArray())))) {
             server[endpoint] = bad
             assertThrows(PackError::class.java) { again.inspect(endpoint) }
         }
-        server[endpoint] = author.sign(author.catalog("campus", 4, "1.2.0"))
+        server[endpoint] = author.encode(author.catalog("campus", 4, "1.2.0"))
         assertEquals("1.2.0", again.subscribe(again.inspect(endpoint)).last().foods.single().version)
         assertThrows(PackError::class.java) { again.take(original) }
     }
 
-    @Test fun onlyCompleteCompatibleSignedBytesCanLeaveTheStagingArea() {
+    @Test fun onlyCompleteCompatibleBytesCanLeaveTheStagingArea() {
         val feed = open()
         val source = feed.subscribe(feed.inspect(endpoint)).last()
         val item = source.foods.single()
@@ -382,7 +452,7 @@ class MarketRepositoryTest {
             assertEquals(before, folder.listFiles()!!.toSet())
         }
         val future = author.catalog("campus", 2).apply { getJSONArray("foods").getJSONObject(0).put("minFormat", 2) }
-        server[endpoint] = author.sign(future)
+        server[endpoint] = author.encode(future)
         val updated = feed.refresh(source).last()
         requests.clear()
         assertThrows(PackError::class.java) { feed.take(updated) }

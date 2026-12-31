@@ -50,7 +50,7 @@ internal fun MarketDetails(
             Text("目录 ${item.version} · ${marketSize(item.bytes)}" + if (row.offline) " · 离线" else "",
                 Modifier.padding(vertical = 6.dp), style = ink(16, Pantry.jade))
             when {
-                local != null && local.fingerprint != source.fingerprint -> PantryError("与本机餐品来源不符，不能替换。")
+                local != null && local.subscriptionId != source.subscriptionId -> PantryError("与本机餐品来源不符，不能替换。")
                 !item.compatible -> PantryError("这版餐品需要更新的应用。")
                 local != null && !PackSchema.meets(item.version, local.version) ->
                     SettingNote("本机版本较新，保留本机版本。")

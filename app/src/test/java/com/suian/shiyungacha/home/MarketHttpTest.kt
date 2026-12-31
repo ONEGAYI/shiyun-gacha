@@ -17,8 +17,11 @@ class MarketHttpTest {
     }
 
     @Test fun canonicalAddressAcceptsRepositoriesAndHttpsIndexesNotCredentialsOrLocalPaths() {
-        assertEquals("https://github.com/Home/menu/releases/latest/download/shiyun-index.json",
+        assertEquals("https://github.com/home/menu/releases/latest/download/shiyun-index.json",
             marketEndpoint(" https://github.com/Home/menu.git "))
+        assertEquals(marketEndpoint("https://github.com/Home/menu.git/"),
+            marketEndpoint("https://GITHUB.com:443/home/Menu/releases/latest/download/shiyun-index.json"))
+        assertEquals("https://menu.test/Kitchen/shiyun-index.json", marketEndpoint("https://MENU.test:443/Kitchen/"))
         assertEquals("https://menu.test/kitchen/shiyun-index.json", marketEndpoint("https://menu.test/kitchen/"))
         assertEquals("https://menu.test/kitchen/shiyun-index.json", marketEndpoint("https://menu.test/kitchen"))
         assertEquals("https://menu.test/index.json", marketEndpoint("https://menu.test/index.json"))
@@ -43,6 +46,20 @@ class MarketHttpTest {
         override fun getCipherSuite() = "TLS"
         override fun getLocalCertificates(): Array<Certificate>? = null
         override fun getServerCertificates(): Array<Certificate> = emptyArray()
+    }
+
+    @Test fun aRedirectToAnotherGithubRepositoryCannotChangeTheSubscriptionSilently() {
+        val address = marketEndpoint("https://github.com/home/menu")
+        for (target in listOf("other/menu", "home/elsewhere")) {
+            val opened = mutableListOf<Reply>()
+            val http = MarketHttp { uri ->
+                val redirect = "/$target/releases/latest/download/shiyun-index.json"
+                Reply(uri.toURL(), if (opened.isEmpty()) 301 else 200, redirect, "ok").also(opened::add)
+            }
+            assertThrows(PackError::class.java) { http.open(address, 100).close() }
+            assertEquals(1, opened.size)
+            assertTrue(opened.single().disconnected)
+        }
     }
 
     @Test fun httpsChecksEveryHopAndReleasesConnectionsOnFailureAndSuccess() {

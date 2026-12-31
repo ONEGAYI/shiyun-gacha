@@ -73,10 +73,12 @@ internal class MarketSession(
         if (view.candidate != null) return
         work(label, cancellable = true) {
             try {
-                val candidate = withContext(Dispatchers.IO) {
-                    runInterruptible { read(host.marketFeed) }
+                val (candidate, previous) = withContext(Dispatchers.IO) {
+                    val feed = host.marketFeed
+                    val candidate = runInterruptible { read(feed) }
+                    candidate to feed.previous(candidate)
                 }
-                view = view.copy(candidate = candidate)
+                view = view.copy(candidate = candidate, replacing = previous)
             } catch (e: Exception) {
                 withContext(NonCancellable + Dispatchers.IO) { host.marketFeed.discardCandidate() }
                 throw e
@@ -126,7 +128,8 @@ internal class MarketSession(
         val candidate = view.candidate ?: return
         work("正在保存来源…") {
             val sources = withContext(Dispatchers.IO) { host.marketFeed.subscribe(candidate) }
-            view = view.copy(sources = sources, candidate = null, message = "已订阅 · " + candidate.name)
+            view = view.copy(sources = sources, candidate = null, replacing = null,
+                message = if (candidate.offline) "已使用离线目录 · " + candidate.name else "已订阅 · " + candidate.name)
         }
     }
 
@@ -136,13 +139,13 @@ internal class MarketSession(
         if (view.candidate == null) return
         work("正在关闭预览…") {
             withContext(NonCancellable + Dispatchers.IO) { host.marketFeed.discardCandidate() }
-            view = view.copy(candidate = null)
+            view = view.copy(candidate = null, replacing = null)
             leaving = closing
         }
     }
 
     override fun unsubscribe(source: MarketSource) {
-        if (view.candidate != null || source !in view.sources || source.official) return
+        if (view.candidate != null || source !in view.sources || source.builtIn) return
         work("正在取消订阅…") {
             val sources = withContext(Dispatchers.IO) { host.marketFeed.unsubscribe(source) }
             view = view.copy(sources = sources, message = "已取消订阅，已安装的餐品仍可使用")

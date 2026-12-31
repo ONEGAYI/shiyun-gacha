@@ -27,7 +27,7 @@ PARTS["fold"] += ("cover",)
 PARTS["stage"] = ("home", "legacy")
 PARTS["market"] = ("featured", "previews", "index", "unexpected")
 PART_NAMES = {"scene": "场景与轨道", "audio": "音轨", "frames": "整屏序列帧",
-              "featured": "精选单菜", "previews": "缩略图", "index": "签名目录",
+              "featured": "精选单菜", "previews": "缩略图", "index": "市场目录",
               "unexpected": "其他市场文件",
               "cover": "旧遮罩 cover.bin", "home": "首页街景与材质", "legacy": "旧舞台与材质"}
 HOME_MATERIALS = {f"assets/materials/{name}.filamat"

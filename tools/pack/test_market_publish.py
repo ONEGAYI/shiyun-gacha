@@ -1,5 +1,4 @@
-"""从普通 sypack 到手机可验签的市场目录。"""
-import base64
+"""从普通 sypack 到可直接阅读的市场目录。"""
 import hashlib
 from io import BytesIO
 import json
@@ -12,8 +11,6 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
 from PIL import Image
 
 import market_publish as market
@@ -44,7 +41,6 @@ class PublishTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.key = ec.generate_private_key(ec.SECP256R1())
         self.out = self.root / "交付 1"
         self.entries = {
             "manifest.json": {"format": 1, "id": "@campus/menu", "name": "食堂全餐", "version": "3.0.0",
@@ -68,46 +64,33 @@ class PublishTest(unittest.TestCase):
 
     def publish(self, **kwargs):
         pack = make_pack(self.root / "整包.sypack", self.entries)
-        return market.publish([pack], self.meta, self.out, self.key, **kwargs)
+        return market.publish([pack], self.meta, self.out, **kwargs)
 
-    def test_signature_covers_original_utf8_bytes_with_spki_identity(self):
-        payload = {"namespace": "campus", "name": "校园食堂", "revision": 1, "foods": []}
-        path = self.root / INDEX
-        path.write_bytes(market.sign_index(payload, self.key))
-        wire = json.loads(path.read_bytes())
-        self.assertEqual({"format", "key", "signature", "payload"}, wire.keys())
-        self.assertEqual(1, wire["format"])
-        der = self.key.public_key().public_bytes(serialization.Encoding.DER,
-                                                serialization.PublicFormat.SubjectPublicKeyInfo)
-        self.assertEqual(der, base64.b64decode(wire["key"], validate=True))
-        raw = base64.b64decode(wire["payload"], validate=True)
-        self.assertEqual(payload, json.loads(raw.decode()))
-        self.key.public_key().verify(base64.b64decode(wire["signature"], validate=True),
-                                     raw, ec.ECDSA(hashes.SHA256()))
-        self.assertEqual((payload, hashlib.sha256(der).hexdigest()), market.read_index(path))
-        # 加空白不改变解析后的对象，但会改变签名覆盖的字节。
-        wire["payload"] = base64.b64encode(raw + b" ").decode()
-        path.write_text(json.dumps(wire), encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "签名"):
+    def test_catalog_is_standalone_utf8_json_with_an_explicit_version(self):
+        data = self.publish()
+        path = self.out / INDEX
+        self.assertEqual({"format": 2, **data}, json.loads(path.read_text(encoding="utf-8")))
+        self.assertEqual(data, market.read_index(path))
+        self.assertIn("校园食堂", path.read_text(encoding="utf-8"))
+
+    def test_bad_wire_format_duplicates_and_oversize_are_rejected(self):
+        data = self.publish()
+        path = self.out / INDEX
+        for bad in ({"format": 1, **data}, {"format": True, **data},
+                    {"format": 2, **data, "extra": True}, data):
+            path.write_text(json.dumps(bad), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                market.read_index(path)
+        path.write_text('{"format":2,"format":2,' + json.dumps(data)[1:], encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "重复"):
             market.read_index(path)
-        with self.assertRaisesRegex(ValueError, "P-256"):
-            market.sign_index(payload, ec.generate_private_key(ec.SECP384R1()))
-
-    def test_read_index_requires_the_same_canonical_base64_as_android(self):
-        wire = json.loads(market.sign_index({"name": "校园"}, self.key))
-        alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-        key = wire["key"]
-        self.assertTrue(key.endswith("=="))
-        # P-256 SPKI 的 91 字节 DER，末尾四个填充位须为零。
-        wire["key"] = key[:-3] + alphabet[alphabet.index(key[-3]) + 1] + "=="
-        path = self.root / INDEX
-        path.write_text(json.dumps(wire), encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "Base64"):
+        path.write_bytes(b" " * (market.MAX_INDEX + 1))
+        with self.assertRaisesRegex(ValueError, "2 MiB"):
             market.read_index(path)
 
     def test_publish_isolates_each_dish_and_produces_complete_flat_offline_zip(self):
         data = self.publish()
-        self.assertEqual(data, market.read_index(self.out / INDEX)[0])
+        self.assertEqual(data, market.read_index(self.out / INDEX))
         for field in ("namespace", "name", "author", "license", "description", "homepage", "revision"):
             self.assertEqual(self.meta[field], data[field])
         tea, burger = data["foods"]
@@ -186,7 +169,7 @@ class PublishTest(unittest.TestCase):
             self.assertEqual((old / "dish-tea-1.0.0.sypack").read_bytes(), zip_file.read("dish-tea-1.0.0.sypack"))
             self.assertIn("dish-burger-1.2.4.sypack", zip_file.namelist())
             self.assertNotIn("dish-burger-1.2.3.sypack", zip_file.namelist())
-        # 原位重建自动校验上一份签名，并保留同版本同内容的签名和已经发布的绝对路径。
+        # 原位重建保留同版本的目录字节和已经发布的绝对路径。
         self.publish(base_url="https://example.org/v2/")
         self.assertTrue(before == (self.out / OFFLINE).read_bytes())
 
@@ -195,7 +178,7 @@ class PublishTest(unittest.TestCase):
         pack = make_pack(self.out / "dish-burger-1.2.3.sypack", self.entries)
         original = pack.read_bytes()
         with self.assertRaisesRegex(ValueError, "覆盖"):
-            market.publish([pack], self.meta, self.out, self.key)
+            market.publish([pack], self.meta, self.out)
         self.assertTrue(original == pack.read_bytes())
         self.assertEqual([pack], list(self.out.iterdir()))
 
@@ -208,7 +191,7 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(b"already published", old.read_bytes())
         self.assertEqual([old], list(self.out.iterdir()))
 
-    def test_revision_key_dish_or_fixed_preview_conflicts_do_not_replace_previous_results(self):
+    def test_revision_namespace_dish_or_fixed_preview_conflicts_do_not_replace_previous_results(self):
         self.meta["revision"] = 7
         self.publish(base_url="https://example.org/v7")
         before = {p.name: p.read_bytes() for p in self.out.iterdir()}
@@ -219,11 +202,10 @@ class PublishTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "revision"):
             self.publish()
         self.meta["revision"] = 8
-        first = self.key
-        self.key = ec.generate_private_key(ec.SECP256R1())
-        with self.assertRaisesRegex(ValueError, "密钥"):
-            self.publish()
-        self.key = first
+        other = self.root / "other.json"
+        other.write_bytes(before[INDEX].replace(b"campus", b"remote"))
+        with self.assertRaisesRegex(ValueError, "命名空间"):
+            self.publish(previous=other)
         self.entries[BURGER + "preview.webp"] = image(size=(76, 123))
         with self.assertRaisesRegex(ValueError, "同版本"):
             self.publish()
@@ -235,7 +217,7 @@ class PublishTest(unittest.TestCase):
             self.publish(base_url="https://example.org/v7")
         self.assertEqual(before, {p.name: p.read_bytes() for p in self.out.iterdir()})
 
-    def test_explicit_newer_previous_and_old_work_folder_cannot_diverge_from_signed_result(self):
+    def test_explicit_newer_previous_and_old_work_folder_cannot_diverge_from_published_result(self):
         self.publish(base_url="https://example.org/v1")
         old = self.out
         self.out = self.root / "另一次发布"
@@ -245,7 +227,7 @@ class PublishTest(unittest.TestCase):
         self.out = old
         result = self.publish(previous=previous, base_url="https://example.org/v2")
         self.assertEqual(current, result)
-        self.assertEqual(market.read_index(old / INDEX)[0], result)
+        self.assertEqual(market.read_index(old / INDEX), result)
 
     def test_textured_models_keep_only_their_own_layout_and_texture_data(self):
         vertices = b"".join(struct.pack("<14f", x, 0., .5 if x else -.5, 0, 1, 0,
@@ -276,7 +258,7 @@ class PublishTest(unittest.TestCase):
             defs[name] = self.entries.pop(name)
         pack = make_pack(self.root / "food.sypack", self.entries)
         labels = make_pack(self.root / "labels.sypack", defs)
-        market.publish([pack, labels], self.meta, self.out, self.key)
+        market.publish([pack, labels], self.meta, self.out)
         with ZipFile(self.out / "dish-burger-1.2.3.sypack") as bundle:
             self.assertIn(NS + "tag/grill.json", bundle.namelist())
             self.assertIn(NS + "facet/method.json", bundle.namelist())
@@ -288,11 +270,11 @@ class PublishTest(unittest.TestCase):
                 ({"assets/other/facet/a.json": {"name": "重量"}}, "other")):
             make_pack(labels, defs | extra)
             with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
-                market.publish([pack, labels], self.meta, self.out, self.key)
+                market.publish([pack, labels], self.meta, self.out)
         with self.assertRaisesRegex(ValueError, "缺少标签"):
-            market.publish([pack], self.meta, self.out, self.key)
+            market.publish([pack], self.meta, self.out)
         with self.assertRaisesRegex(ValueError, "重复餐品"):
-            market.publish([pack, pack], self.meta, self.out, self.key)
+            market.publish([pack, pack], self.meta, self.out)
 
     def test_metadata_must_list_each_source_dish_exactly_once(self):
         pack = make_pack(self.root / "menu.sypack", self.entries)
@@ -301,7 +283,7 @@ class PublishTest(unittest.TestCase):
                        {"versions": {"tea": "1.0.0"}}, {"versions": {"tea": "1.0.0", "burger": "latest"}},
                        {"featured": ["missing"]}, {"featured": ["tea", "tea"]}):
             with self.subTest(change=change), self.assertRaises(ValueError):
-                market.publish([pack], self.meta | change, self.out, self.key)
+                market.publish([pack], self.meta | change, self.out)
         with self.assertRaisesRegex(ValueError, "latest"):
             self.publish(base_url="https://example.org/releases/latest")
         del self.entries[BURGER + "preview.webp"]
@@ -326,7 +308,7 @@ class PublishTest(unittest.TestCase):
             self.publish()
         self.assertEqual(before, {p.name: p.read_bytes() for p in self.out.iterdir()})
 
-    def test_cli_requires_a_key_or_explicit_demo_and_never_ships_private_material(self):
+    def test_cli_publishes_without_credentials(self):
         meta = self.root / "market.json"
         meta.write_text(json.dumps(self.meta), encoding="utf-8-sig")
         source = make_pack(self.root / "校园 食堂.sypack", self.entries)
@@ -335,32 +317,15 @@ class PublishTest(unittest.TestCase):
             return subprocess.run([sys.executable, "-B", "-X", "utf8", market.__file__, "--metadata", meta,
                                    "--out", out, *args, source], cwd=self.root, capture_output=True, encoding="utf-8")
 
-        self.assertNotEqual(0, run().returncode)
-        self.assertFalse(self.out.exists())
-        demo = run("--demo")
-        self.assertEqual(0, demo.returncode, demo.stderr)
-        data, fingerprint = market.read_index(self.out / INDEX)
-        self.assertIn(fingerprint, demo.stdout)
-        self.assertIn("临时", demo.stdout)
+        result = run()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("campus", market.read_index(self.out / INDEX)["namespace"])
         self.assertEqual({"market.json", source.name, self.out.name}, {p.name for p in self.root.iterdir()})
         self.assertEqual(6, len(list(self.out.iterdir())))
         for path in self.out.iterdir():
             self.assertNotIn(b"PRIVATE KEY", path.read_bytes())
-        own = self.root / "私有.pem"
-        own.write_bytes(self.key.private_bytes(serialization.Encoding.PEM,
-                                               serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
-        self.assertNotEqual(0, run("--demo", "--key", own).returncode)
-        release = self.root / "自有密钥"
-        result = run("--key", own, out=release)
-        self.assertEqual(0, result.returncode, result.stderr)
-        actual, signer = market.read_index(release / INDEX)
-        self.assertEqual(data, actual)
-        self.assertNotEqual(fingerprint, signer)
-        self.assertIn(signer, result.stdout)
-        self.assertTrue(own.is_file())
-        self.assertNotIn(b"PRIVATE KEY", (release / OFFLINE).read_bytes())
         meta.write_text('{"name":"重复字段",' + json.dumps(self.meta)[1:], encoding="utf-8")
-        error = run("--key", own, out=release)
+        error = run()
         self.assertNotEqual(0, error.returncode)
         self.assertIn("重复", error.stderr)
         self.assertNotIn("Traceback", error.stderr)
