@@ -36,26 +36,33 @@ class PersonalNameTest {
         MenuArchive.write(zip.outputStream(), menu, LegacyFoods.menuZipV1) { error("没有照片") }
         val old = MenuArchive.read(zip, emptyList()).menu
         val draft = FamilyLobby().save(old).begin().writeDish(old.dishes.first())
-        val edited = draft.copy(writing = "卤蛋").acceptDish()!!
+        assertNull(draft.typeDishName("卤蛋").acceptDish())
+        val edited = draft.typeDishName("自家卤蛋").acceptDish()!!
         val saved = FamilyLobby().save(edited.menu).edit(edited.toggleDish(edited.menu.dishes.first()))
         val offline = MenuCodec.decode(MenuCodec.encode(saved))
         val v2 = temp.newFile()
         MenuArchive.write(v2.outputStream(), offline.active!!, PackLibrary()) { error("没有照片") }
         val shared = MenuArchive.read(v2, emptyList()).menu
-        val match = PackLibrary(listOf(pack("卤蛋", "蛋品")))
+        val match = PackLibrary(listOf(pack("自家卤蛋", "蛋品")))
         val update = PackLibrary(listOf(pack("五香卤蛋", "点心")))
         val restored = offline.save(shared).followPacks(match)
         val next = MenuCodec.decode(MenuCodec.encode(restored)).followPacks(update)
         for (copy in next.menus) {
-            assertEquals(listOf("卤蛋", "卤蛋"), copy.dishes.map { it.name })
+            assertEquals(listOf("自家卤蛋", "卤蛋"), copy.dishes.map { it.name })
             assertEquals(id, copy.dishes.first().foodId)
             assertEquals("tea_egg", copy.dishes.first().model)
             assertTrue(copy.dishes.last().isHandwritten)
         }
-        assertEquals("卤蛋", next.latestDraft!!.looseDishes().single().name)
-        assertTrue(restored.categoryChanges(match).isEmpty())
-        assertEquals(listOf(setOf("蛋品"), setOf("蛋品")), next.categoryChanges(update).map { it.before })
-        assertEquals("五香卤蛋", old.followPacks(update).dishes.first().name)
+        assertEquals("自家卤蛋", next.latestDraft!!.looseDishes().single().name)
+        assertTrue(restored.dishUpdates(match).isEmpty())
+        val updates = next.dishUpdates(update)
+        assertEquals(2, updates.size)
+        for (row in updates) {
+            assertTrue(row.fields.single { it.key == "name" }.personal)
+            assertFalse("name" in row.defaults)
+            assertEquals(setOf("蛋品"), row.fields.single { it.key == "menu.category" }.before)
+        }
+        assertEquals("茶叶蛋", old.followPacks(update).dishes.first().name)
     }
 
     @Test fun acceptingAnOpenEditDoesNotRestoreOldSourceHints() {
@@ -84,9 +91,11 @@ class PersonalNameTest {
         val update = PackLibrary(listOf(pack("五香卤蛋")))
         val local = mine.followPacks(match)
         assertEquals("卤蛋", local.followPacks(update).name)
-        val draft = EditBasket(menu.copy(dishes = listOf(local)), Combination())
-        val restored = draft.writeDish(local.copy(packName = "卤蛋")).acceptDish()!!
-        assertEquals("五香卤蛋", restored.menu.followPacks(update).dishes.single().name)
+        val lobby = FamilyLobby().save(menu.copy(dishes = listOf(local))).followPacks(update)
+        val row = lobby.dishUpdates(update).single()
+        assertTrue(row.fields.single { it.key == "name" }.personal)
+        val accepted = lobby.resolveDishUpdate(row, setOf("name"))
+        assertEquals("五香卤蛋", accepted.active!!.dishes.single().name)
     }
 
     @Test fun editingOnlyTagsDoesNotPinTheNameButRenamingWithoutALegacyKeyDoes() {
@@ -96,14 +105,17 @@ class PersonalNameTest {
         val original = PackLibrary(listOf(pack("茶叶蛋")))
         val match = PackLibrary(listOf(pack("卤蛋")))
         val update = PackLibrary(listOf(pack("五香卤蛋")))
-        val plain = draft.acceptDish()!!.menu.followPacks(original).followPacks(update)
-        assertEquals("五香卤蛋", plain.dishes.single().name)
-        val named = draft.copy(writing = "卤蛋").acceptDish()!!.menu.followPacks(match).followPacks(update)
-        assertEquals("卤蛋", named.dishes.single().name)
-        assertEquals(setOf("浓香"), named.dishes.single().flavors)
+        val plain = FamilyLobby().save(draft.acceptDish()!!.menu).followPacks(original).followPacks(update)
+        assertEquals("茶叶蛋", plain.active!!.dishes.single().name)
+        assertTrue("name" in plain.dishUpdates(update).single().defaults)
+        val named = FamilyLobby().save(draft.typeDishName("卤蛋").acceptDish()!!.menu)
+            .followPacks(match).followPacks(update)
+        assertFalse("name" in named.dishUpdates(update).single().defaults)
+        assertEquals("卤蛋", named.active!!.dishes.single().name)
+        assertEquals(setOf("浓香"), named.active!!.dishes.single().flavors)
     }
 
-    @Test fun anUnfinishedTagEditOnAV1ImportStillFollowsTheNameAfterRestocking() {
+    @Test fun anUnfinishedTagEditOnAV1ImportAllowsConfirmingOnlyTheNewNameAfterRestocking() {
         val zip = temp.newFile()
         MenuArchive.write(zip.outputStream(), menu, LegacyFoods.menuZipV1) { error("没有照片") }
         val old = MenuArchive.read(zip, emptyList()).menu
@@ -115,24 +127,30 @@ class PersonalNameTest {
         val resumed = MenuCodec.decode(MenuCodec.encode(paused.followPacks(original)))
         val saved = resumed.save(resumed.begin().acceptDish()!!.menu)
         val update = PackLibrary(listOf(pack("五香卤蛋")))
-        val after = saved.followPacks(update).active!!.dishes.first()
+        val offered = saved.followPacks(update)
+        assertEquals("茶叶蛋", offered.active!!.dishes.first().name)
+        val row = offered.dishUpdates(update).single()
+        assertEquals(setOf("name"), row.defaults)
+        val after = offered.resolveDishUpdate(row, row.defaults).active!!.dishes.first()
         assertEquals("五香卤蛋", after.name)
         assertEquals(setOf("浓香"), after.flavors)
     }
 
-    @Test fun typedNameMatchingANewPackStaysPersonalUnlessTheDraftExplicitlyRestoresIt() {
-        val draft = EditBasket(menu, Combination()).writeDish(egg).copy(writing = "卤蛋")
-        val match = PackLibrary(listOf(pack("卤蛋")))
+    @Test fun typedNameMatchingANewPackStaysPersonalUntilTheUserChoosesThatField() {
+        val draft = EditBasket(menu, Combination()).writeDish(egg).typeDishName("自家卤蛋")
+        val match = PackLibrary(listOf(pack("自家卤蛋")))
         val update = PackLibrary(listOf(pack("五香卤蛋")))
         val saved = FamilyLobby().save(menu).edit(draft).followPacks(match)
         val reopened = MenuCodec.decode(MenuCodec.encode(saved)).followPacks(match).begin()
         val typed = reopened.writeDish(PickerAxis.FLAVOR.toggle(reopened.inputDish(), "浓香"))
-        val restored = typed.writeDish(typed.inputDish().copy(name = "卤蛋", packName = "卤蛋"))
         val mine = typed.followPacks(update)
-        assertEquals("五香卤蛋", mine.menu.dishes.first().name)
-        assertEquals("卤蛋", mine.writing)
-        assertEquals("卤蛋", mine.acceptDish()!!.menu.followPacks(update).dishes.first().name)
-        val follow = restored.followPacks(update).acceptDish()!!.menu.dishes.first()
+        assertEquals("茶叶蛋", mine.menu.dishes.first().name)
+        assertEquals("自家卤蛋", mine.writing)
+        val next = saved.save(mine.acceptDish()!!.menu).followPacks(update)
+        assertEquals("自家卤蛋", next.active!!.dishes.first().name)
+        val row = next.dishUpdates(update).single()
+        assertFalse("name" in row.defaults)
+        val follow = next.resolveDishUpdate(row, setOf("name")).active!!.dishes.first()
         assertEquals("五香卤蛋", follow.name)
         assertEquals(setOf("浓香"), follow.flavors)
     }

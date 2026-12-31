@@ -239,8 +239,8 @@ internal fun rememberPackTransfer(
         PackPage.Installed -> LaunchedEffect(page) {
             state.dismiss(page)
             home.edit()
-            if (library != null && home.book.categoryChanges(library).isNotEmpty())
-                home.notice = HomeNotice("有分类建议可在「设置 → 资源包」中查看")
+            if (library != null && home.book.hasDishUpdates(library))
+                home.notice = HomeNotice("有菜品可更新，点菜单里的「更新」查看")
         }
         PackPage.ListPacks -> PackManager(state, home, { state.dismiss(page) }, pick,
             reload = { state.viewModelScope.launch { state.load(store) } },

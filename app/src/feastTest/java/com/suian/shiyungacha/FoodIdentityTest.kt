@@ -84,7 +84,8 @@ class FoodIdentityTest {
         assertEquals(hand, accepted.inputDish())
         val continued = accepted.copy(writing = "糯米烧卖").acceptDish()!!
         val stock = continued.menu.stock(continued.looseDishes(), PackLibrary(listOf(temp.baseDefinitions())))
-        val saved = continued.toggleDish(stock.single { it.foodId == a.foodId })
+        val saved = continued.toggleDish(stock.single { it.id == a.id })
+        assertTrue(stock.any { it.foodId == a.foodId && it.id != a.id && it.name == "糯米烧卖" })
         assertEquals(a, saved.menu.dishes.last())
         assertFalse(saved.menu.dishes.last().isHandwritten)
         assertEquals("half.jpg", saved.menu.dishes[1].photo)
@@ -101,6 +102,7 @@ class FoodIdentityTest {
         val lobby = reload(MenuCodec.decode(fixture("family.menu.3.json")))
         val menu = lobby.active!!
         assertEquals(listOf("shaomai", "pen", "photo"), menu.dishes.map { it.id })
+        assertEquals(listOf("糯米烧卖", "糯米烧卖（2）", "糯米烧卖（3）"), menu.dishes.map { it.name })
         assertEquals(listOf("shiyun:food/shaomai", null, null), menu.dishes.map { it.foodId })
         assertEquals(setOf("香甜"), menu.dishes.first().flavors)
         assertEquals("三笼", menu.selected)
@@ -111,8 +113,11 @@ class FoodIdentityTest {
         assertEquals(setOf("主食", "点心"), draft.menu.dishes.first().groups)
         assertEquals("春", draft.writing)
         assertEquals("40000000-0000-4000-8000-000000000002.jpg", draft.inputDish().photo)
-        val restored = draft.toggleDish(draft.looseDishes().single())
-        assertEquals(menu.dishes.first(), restored.menu.dishes.last())
+        val previous = draft.looseDishes().single()
+        assertEquals(menu.dishes.first(), previous)
+        assertNull(draft.pickDish(previous, PackLibrary()))
+        val restored = draft.pickDish(previous, PackLibrary(), "自家糯米烧卖")!!
+        assertEquals(previous.copy(name = "自家糯米烧卖"), restored.menu.dishes.last())
 
         val zip = temp.newFile("menu.zip")
         MenuArchive.write(zip.outputStream(), menu, LegacyFoods.menuZipV1) { byteArrayOf(1, 2, 3) }
@@ -133,6 +138,7 @@ class FoodIdentityTest {
         assertTrue(active.recent(imported.id, lobby.rules).isEmpty())
         val order = active.order(menu.id)!!
         assertEquals(listOf("shaomai", "photo", "pen"), order.seats.map { it.dishId })
+        assertEquals(List(3) { "糯米烧卖" }, order.seats.map { it.name })
         assertEquals(menu.defaultCombination, order.plan)
         assertEquals(listOf("主食", "茶点", "茶点"), order.seats.map { it.category })
         assertEquals("shiyun:food/shaomai", order.seats.first().foodId)

@@ -38,6 +38,9 @@ class PantryTest {
         assertEquals("小吃", edited.categories.single { it.id == "点心" }.name)
         val newId = edited.categories.single { it.name == "点心" }.id
         assertNotEquals("点心", newId)
+        val global = DishFacet(PickerAxis.GROUP.id, "类别", mapOf("shared" to "汤羹"))
+        val added = edited.copy(facets = listOf(global)).category(null, "汤羹")!!
+        assertEquals("shared", added.categories.single { it.name == "汤羹" }.id)
         val selected = edited.copy(dishes = listOf(model)).stock(library = library).single { it.id == model.id }
         assertEquals(setOf("主食", "点心"), selected.groups)
         assertEquals(setOf("未分类"), PickerAxis.GROUP.values(MenuDish("noodles", "新菜", foodId = "home:food/noodles")))
@@ -78,7 +81,7 @@ class PantryTest {
         assertTrue(draft.menu.categories.any { it.id == "饮品" })
     }
 
-    @Test fun consecutiveHandwrittenNamesAreDraftOnlyUntilAcceptedAndNeverMergeEvenWithModel() {
+    @Test fun consecutiveHandwrittenNamesMustBeUniqueAndNeverMergeWithAModel() {
         val selected = EditBasket(morning, Combination(), allowRepeat = true).toggleDish(model)
         assertFalse(selected.allowRepeat)
         val input = selected.inputDish().copy(name = "  糯米烧卖  ", photo = "a.jpg")
@@ -90,12 +93,14 @@ class PantryTest {
         assertEquals(setOf("点心"), drafted.inputDish().groups)
         assertEquals(selected, drafted.clearInput())
         assertNull(drafted.copy(writing = "  ‍ ").acceptDish())
-        val first = drafted.acceptDish()!!
+        assertNull(drafted.acceptDish())
+        val first = drafted.copy(writing = "  外婆的烧卖  ").acceptDish()!!
         assertNull(first.inputDish().photo)
         assertEquals("", first.writing)
-        val second = first.copy(writing = "糯米烧卖").acceptDish()!!
+        assertNull(first.copy(writing = "外婆的烧卖").acceptDish())
+        val second = first.copy(writing = "鲜肉烧卖").acceptDish()!!
         assertEquals(3, second.menu.dishes.map { it.id }.distinct().size)
-        assertEquals(listOf("糯米烧卖", "糯米烧卖", "糯米烧卖"), second.menu.dishes.map { it.name })
+        assertEquals(listOf("糯米烧卖", "外婆的烧卖", "鲜肉烧卖"), second.menu.dishes.map { it.name })
         val hand = second.menu.dishes[1]
         assertEquals("a.jpg", hand.photo)
         assertNull(hand.model)
@@ -103,6 +108,8 @@ class PantryTest {
         assertEquals(2, unpicked.menu.dishes.size)
         assertEquals(hand, unpicked.menu.stock(unpicked.looseDishes(), library).single { it.id == hand.id })
         val restored = unpicked.toggleDish(hand)
+        assertNull(restored.writeDish(hand.copy(name = "糯米烧卖")).acceptDish())
+        assertEquals(restored.menu, restored.writeDish(hand).acceptDish()!!.menu)
         val changed = restored.writeDish(hand.copy(name = "🍴 / 糯米", photo = null)).acceptDish()!!
         assertEquals(hand.id, changed.menu.dishes.last().id)
         assertNull(changed.menu.dishes.last().photo)

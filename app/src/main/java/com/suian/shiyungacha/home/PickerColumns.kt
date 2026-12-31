@@ -26,19 +26,30 @@ internal data class PickerLayout(val order: List<String> = emptyList(), val hidd
     }
 }
 
-internal class PickerTab(
-    override val id: String, val label: String, val choices: Map<String, String>,
-    private val local: PickerAxis?, private val extra: Map<String, Set<String>>,
-) : PickerField {
+internal class PickerTab(private val facet: DishFacet, val label: String) : PickerField {
+    override val id = facet.id
+    private val local = PickerAxis.entries.find { it.id == id }
+    val choices = if (local == PickerAxis.GROUP) facet.tags else distinguish(facet.tags + (UNTAGGED to UNTAGGED))
     override val sortKeys get() = choices.keys
     private val localIds = local?.legacy?.entries?.associate { it.value to it.key }.orEmpty()
 
     override fun values(dish: MenuDish): Set<String> {
-        if (local == PickerAxis.GROUP) return local.values(dish)
-        val linked = extra[dish.foodId].orEmpty()
-        if (local == null) return linked.ifEmpty { setOf(UNTAGGED) }
-        val tags = local.values(dish).mapNotNullTo(linkedSetOf()) { localIds[it] }
-        return (tags + linked).ifEmpty { setOf(UNTAGGED) }
+        if (local == PickerAxis.GROUP) {
+            return dish.groups.filterTo(linkedSetOf()) { it in facet.tags }.ifEmpty { setOf(UNGROUPED) }
+        }
+        val tags = linkedSetOf<String>()
+        local?.values(dish)?.mapNotNullTo(tags) { localIds[it]?.takeIf(facet.tags::containsKey) }
+        dish.tagIds.filterTo(tags) { it in facet.tags }
+        return tags.ifEmpty { setOf(UNTAGGED) }
+    }
+
+    fun addSearchTerms(dish: MenuDish, terms: MutableSet<String>) {
+        // 同名消歧附带的来源和编号不是用户的标签，不放进搜索文本。
+        values(dish).mapNotNullTo(terms) { facet.tags[it] }
+        if (local != null && local != PickerAxis.GROUP) {
+            // 旧菜单可能有不在内置字典里的原文；已知 ID 则只搜当前名称。
+            local.values(dish).filterTo(terms) { it != UNTAGGED && it !in localIds }
+        }
     }
 }
 
@@ -56,36 +67,26 @@ private fun distinguish(names: Map<String, String>): Map<String, String> {
 internal class PickerColumns(
     private val items: List<MenuDish>, categories: List<MenuCategory>, private val labels: PackLabels,
     prefs: PickerLayout = PickerLayout(), private val foods: Map<String, PackFood> = emptyMap(),
+    facets: List<DishFacet>? = null,
 ) {
     val all: Map<String, PickerTab>
     val visible: Map<String, PickerTab>
     val layout: PickerLayout
     val defaults: PickerLayout
+    private val fresh = items.freshPickerIds
+    private val unfiltered = PickerTab(DishFacet("", "全部"), "全部")
 
     init {
-        val local = PickerAxis.entries.associateBy { it.id }
-        val titles = distinguish(local.mapValues { it.value.label } + labels.facets.associate { it.id to it.name })
-        val extras = mutableMapOf<String, MutableMap<String, MutableSet<String>>>()
-        for (item in items) {
-            val id = item.foodId ?: continue
-            for (tag in labels.tagsFor(id)) {
-                // 固定标签已经作为可编辑初值进入单品。不能再用包里的值覆盖手动删改。
-                if (tag.id in local[tag.facet]?.legacy.orEmpty()) continue
-                extras.getOrPut(tag.facet) { mutableMapOf() }.getOrPut(id) { linkedSetOf() }.add(tag.id)
-            }
-        }
+        val enabled = (facets ?: labels.pickerFacets(categories)).filter { it.enabled }.associateBy { it.id }
+        val titles = distinguish(enabled.mapValues { it.value.name })
         defaults = PickerLayout(titles.keys.toList())
         layout = prefs.copy(order = (prefs.order + defaults.order).distinct())
         all = layout.order.filter { it in titles }.associateWith { id ->
-            val axis = local[id]
-            val choices = if (axis == PickerAxis.GROUP) axis.options(categories) else distinguish(
-                axis?.legacy.orEmpty() + labels.options[id].orEmpty().associate { it.id to it.name } +
-                    (UNTAGGED to UNTAGGED)
-            )
-            PickerTab(id, titles.getValue(id), choices, axis, extras[id].orEmpty())
+            PickerTab(enabled.getValue(id), titles.getValue(id))
         }
         visible = all.filterKeys { it !in layout.hidden }.ifEmpty {
-            mapOf(PickerAxis.GROUP.id to all.getValue(PickerAxis.GROUP.id))
+            // 本机偏好可能隐藏了菜单仅剩的分栏。若菜单全部禁用，仍然能按菜名选菜。
+            all.values.take(1).associateBy { it.id }
         }
     }
 
@@ -95,32 +96,27 @@ internal class PickerColumns(
         tag in tab.choices && (id == PickerAxis.GROUP.id || items.any { tag in tab.values(it) })
     }
 
-    fun active(id: String?) = visible[id] ?: visible.values.first()
+    fun active(id: String?) = visible[id] ?: visible.values.firstOrNull() ?: unfiltered
+
+    fun isCandidate(dish: MenuDish) = dish.id in fresh
 
     // 只在开始搜索时整理一次。字段间留空格，避免一个词跨过菜名和分类的边界。
     private val searchText by lazy {
-        val builtIn = PickerAxis.entries.associate { it.id to all.getValue(it.id) }
         items.map { dish ->
             buildSet {
                 add(dish.name)
-                dish.foodId?.let { add(it) }
-                foods[dish.foodId]?.let { food ->
-                    add(food.name)
-                    addAll(food.aliases)
-                }
-                // 导入菜单的原标签可能不在本机选项里，内置标签也可能有新的显示名。
-                addAll(dish.flavors)
-                addAll(dish.methods)
-                addAll(dish.ingredients)
-                for (tab in builtIn.values) {
-                    tab.values(dish).mapNotNullTo(this) { if (it == UNTAGGED) null else tab.choices[it] }
-                }
-                // 只看这道菜绑定的扩展分栏，不让没有「菜系」标签的菜也命中「菜系」。
-                for (tag in labels.tagsFor(dish.foodId)) {
-                    if (tag.facet in builtIn) continue
-                    val tab = all.getValue(tag.facet)
-                    add(tab.label)
-                    add(tab.choices.getValue(tag.id))
+                for (tab in all.values) tab.addSearchTerms(dish, this)
+                if (isCandidate(dish)) {
+                    // 菜单可停用分栏，但未选的库候选仍能按资源包原文查到。
+                    dish.foodId?.let { add(it) }
+                    foods[dish.foodId]?.let { food ->
+                        addAll(food.aliases)
+                        addAll(food.categories)
+                    }
+                    for (tag in labels.tagsFor(dish.foodId)) {
+                        add(tag.facetName)
+                        add(tag.name)
+                    }
                 }
             }.joinToString(" ").lowercase()
         }

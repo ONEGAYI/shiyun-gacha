@@ -48,12 +48,14 @@ internal fun PackLibrary.pickerCaption(
         val key = filters[column.id] ?: column.values(dish).first()
         return if (key == UNGROUPED || key == UNTAGGED) null else column.choices[key]
     }
-    val group = columns.all.getValue(PickerAxis.GROUP.id)
-    if (tab.id != group.id) label(tab)?.let { return listOfNotNull(label(group), it).joinToString(" · ") }
-    val flavor = label(columns.all.getValue(PickerAxis.FLAVOR.id))
-    val method = label(columns.all.getValue(PickerAxis.METHOD.id))
+    val group = PickerAxis.GROUP.id
+    if (tab.id != group) label(tab)?.let { active ->
+        return listOfNotNull(columns.all[group]?.let(::label), active).joinToString(" · ")
+    }
+    val flavor = columns.all[PickerAxis.FLAVOR.id]?.let(::label)
+    val method = columns.all[PickerAxis.METHOD.id]?.let(::label)
     return listOfNotNull(flavor, method).joinToString(" · ").ifEmpty {
-        filters.keys.firstNotNullOfOrNull { id -> if (id == group.id) null else columns.all[id]?.let(::label) }
+        filters.keys.firstNotNullOfOrNull { id -> if (id == group) null else columns.all[id]?.let(::label) }
             ?: source
     }
 }
@@ -62,7 +64,7 @@ internal fun PackLibrary.pickerCaption(
 internal fun PickerBrowse(
     stock: List<MenuDish>, picked: Set<String>,
     categories: List<MenuCategory>, requested: Map<String, String>, filter: (Map<String, String>) -> Unit,
-    typing: Boolean, manage: () -> Unit, toggle: (MenuDish) -> Unit,
+    typing: Boolean, manage: () -> Unit, facets: List<DishFacet>? = null, toggle: (MenuDish) -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
     val prefs = remember(context) { context.getSharedPreferences("kitchen", Context.MODE_PRIVATE) }
@@ -73,8 +75,8 @@ internal fun PickerBrowse(
     val focus = LocalFocusManager.current
     val finishInput = { focus.clearFocus() }
     val library = LocalPackLibrary.current
-    val columns = remember(stock, categories, library, layout) {
-        PickerColumns(stock, categories, library.labels, layout, library.foods)
+    val columns = remember(stock, stock.freshPickerIds, categories, library, layout, facets) {
+        PickerColumns(stock, categories, library.labels, layout, library.foods, facets)
     }
     val tab = columns.active(selected)
     val axis = tab.id
@@ -110,7 +112,7 @@ internal fun PickerBrowse(
                 color = Pantry.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             if (typing) PantryLink("完成", color = Pantry.jade, action = finishInput)
             else {
-                if (group) PantryLink("管理分类", color = Pantry.jade, action = manage)
+                PantryLink("管理标签", color = Pantry.jade, action = manage)
                 PickerGridToggle(grid) { grid = !grid }
             }
         }
@@ -138,7 +140,7 @@ internal fun PickerBrowse(
             PantryRule()
         }
         Row(Modifier.fillMaxSize()) {
-            key(axis) {
+            if (columns.visible.isNotEmpty()) key(axis) {
                 LazyColumn(Modifier.fillMaxWidth(.25f).fillMaxHeight().background(Pantry.soft)
                     .selectableGroup(), contentPadding = PaddingValues(vertical = 5.dp)) {
                     fun apply(tag: String?) {
@@ -160,7 +162,7 @@ internal fun PickerBrowse(
                         val message = when {
                             query.isNotBlank() -> "没搜到符合条件的菜"
                             filters.isNotEmpty() -> "没有符合条件的菜"
-                            else -> "点手写，添第一道菜"
+                            else -> "点「添加菜品」，添第一道菜"
                         }
                         Text(message, color = Pantry.hint, fontSize = 15.sp)
                         if (query.isNotBlank()) PantryLink("清除搜索") { query = ""; finishInput() }
@@ -281,31 +283,40 @@ private fun SourceLink(caption: String, inspect: () -> Unit) {
 }
 
 @Composable
+private fun PackageDescription(food: PackFood) {
+    val aliases = food.aliases.distinct() - food.name
+    if (aliases.isNotEmpty()) Text("也叫 " + aliases.joinToString("、"),
+        Modifier.padding(top = 4.dp), color = Pantry.hint, fontSize = 15.sp)
+    food.description?.takeIf { it.isNotBlank() }?.let {
+        Text(it, Modifier.padding(vertical = 8.dp), color = Pantry.ink, fontSize = 16.sp, lineHeight = 24.sp)
+    }
+}
+
+@Composable
 private fun FoodOrigin(
     dish: MenuDish, library: PackLibrary, columns: PickerColumns, close: () -> Unit,
 ) {
     val id = dish.foodId ?: return
     val origins = remember(library, id) { library.origins(id) }
     val food = library.foods[id]
+    val candidate = columns.isCandidate(dish)
     Sheet("餐品图鉴", close, { PantryButton("返回选菜", Modifier.fillMaxWidth(), primary = true, action = close) }) {
         if (origins.keys.any { it.endsWith("/model.tray") || it.endsWith("/preview.webp") }) {
             PickerImage(dish, Modifier.align(Alignment.CenterHorizontally).size(158.dp))
         }
         Text(dish.name, style = ink(21, Pantry.ink))
-        if (food != null) {
-            val aliases = (listOf(food.name) + food.aliases).distinct() - dish.name
-            if (aliases.isNotEmpty()) Text("也叫 " + aliases.joinToString("、"),
-                Modifier.padding(top = 4.dp), color = Pantry.hint, fontSize = 15.sp)
-            food.description?.takeIf { it.isNotBlank() }?.let {
-                Text(it, Modifier.padding(vertical = 8.dp), color = Pantry.ink, fontSize = 16.sp, lineHeight = 24.sp)
-            }
-        }
+        if (candidate && food != null) PackageDescription(food)
         for (tab in columns.all.values) {
             val tags = tab.values(dish).filterNot { it == UNTAGGED }.mapNotNull { tab.choices[it] }
             if (tags.isNotEmpty()) Text(tab.label + " · " + tags.joinToString("、"),
                 Modifier.padding(top = 4.dp), color = Pantry.jade, fontSize = 15.sp, lineHeight = 22.sp)
         }
-        Text("餐品来源", Modifier.padding(top = 16.dp).semantics { heading() }, style = ink(17, Pantry.ink))
+        Text(if (candidate) "餐品来源" else "外观来源", Modifier.padding(top = 16.dp).semantics { heading() },
+            style = ink(17, Pantry.ink))
+        if (!candidate && food != null) {
+            Text(food.name, Modifier.padding(top = 6.dp), color = Pantry.ink, fontSize = 16.sp)
+            PackageDescription(food)
+        }
         Text(id, Modifier.padding(vertical = 6.dp), color = Pantry.seal, fontSize = 15.sp)
         if (!library.defines(id)) {
             Text("缺少餐品，暂用菜名签。在「设置 → 资源包」补齐并启用后会自动恢复。", color = Pantry.ink, fontSize = 16.sp)
@@ -313,7 +324,7 @@ private fun FoodOrigin(
                 last.source?.let { PackAddress(it, showName = true) }
                 if (last.tags.isNotEmpty()) {
                     val tags = last.tags.joinToString("、", limit = 8, truncated = "…") { "${it.facetName} · ${it.name}" }
-                    Text("上次的标签：$tags", color = Pantry.hint, fontSize = 15.sp)
+                    Text("上次的餐品标签：$tags", color = Pantry.hint, fontSize = 15.sp)
                 }
             }
         }

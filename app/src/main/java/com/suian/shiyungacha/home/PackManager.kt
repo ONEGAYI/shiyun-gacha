@@ -40,12 +40,12 @@ internal fun PackManager(
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var reviewing by rememberSaveable { mutableStateOf(false) }
     val changes = remember(library, home.book.menus, home.book.archive) {
-        if (library == null) emptyList() else home.book.categoryChanges(library)
+        if (library == null) emptyList() else home.book.dishUpdates(library)
     }
     // 补包期间不能从菜单预览跳去调整另一套菜单的搭配。
     val canReview = !state.fromMenu && !state.dirty
     if (reviewing && canReview) {
-        PackCategorySheet(home, changes, adjust) { reviewing = false }
+        DishUpdateSheet(home, changes, adjust) { reviewing = false }
         return
     }
     val review: (() -> Unit)? = if (changes.isEmpty() || !canReview) null else { { reviewing = true } }
@@ -61,7 +61,7 @@ internal fun PackManager(
             state.dirty -> SheetActions(close, "应用更改",
                 enabled = library?.damage == null || order?.removeDamaged == true, confirm = apply)
             library?.damage != null -> PantryButton("暂不处理", Modifier.fillMaxWidth(), action = close)
-            else -> PantryButton("导入", Modifier.fillMaxWidth(), primary = true, enabled = library != null, action = pick)
+            else -> PantryButton("从手机导入资源包", Modifier.fillMaxWidth(), primary = true, enabled = library != null, action = pick)
         }
     }, scroll) {
         val error = state.loadError
@@ -79,7 +79,7 @@ internal fun PackManager(
                 }
             }
             if (review != null) {
-                PantryButton("查看分类变化 · ${changes.size} 项", Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                PantryButton("餐品更新 · ${changes.size} 道", Modifier.fillMaxWidth().padding(bottom = 6.dp),
                     action = review)
             }
             val removed = library.installed.keys - order.enabled.toSet() - order.disabled.toSet()
@@ -87,9 +87,11 @@ internal fun PackManager(
                 library.installed.getValue(it).manifest.name
             }, color = Pantry.seal, fontSize = 15.sp)
             if (library.installed.isNotEmpty() || library.damage == null) {
-                Text(if (library.installed.isEmpty()) "选择本机的 .sypack 文件。菜会进菜品库，选上并保存后才能抽到。"
-                    else "上面的包优先。拖动左侧把手排序，点包名查看每个文件的来源。",
-                    Modifier.padding(bottom = 9.dp), color = Pantry.ink, fontSize = 16.sp, lineHeight = 23.sp)
+                SettingNote(when {
+                    library.installed.isEmpty() -> "选择手机里的 .sypack 文件。新菜要选进菜单并保存后才能抽到。"
+                    order.enabled.size > 1 -> "拖动左侧把手调整顺序。多个包有同一路径的文件时，优先用上方的。"
+                    else -> "点包名查看菜品和文件来源。停用资源包不会删除菜单里的菜。"
+                }, Modifier.padding(bottom = 9.dp))
             }
             if (state.dirty) Text("尚未应用 · 取消可放弃本次调整", style = ink(15, Pantry.seal))
             if (library.installed.isNotEmpty()) {
@@ -160,7 +162,7 @@ private fun PackDetails(
         if (!dirty && view.damage == null && id in view.previous) {
             PantryButton("回退上一版", Modifier.fillMaxWidth()) { previous(id) }
         }
-        if (review != null) PantryLink("查看菜单分类变化", Pantry.jade, review)
+        if (review != null) PantryLink("查看餐品更新", Pantry.jade, review)
         val index = order.enabled.indexOf(id)
         if (index >= 0) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

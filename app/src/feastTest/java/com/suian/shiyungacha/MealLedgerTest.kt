@@ -4,6 +4,7 @@ import java.io.File
 import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -19,6 +20,23 @@ class MealLedgerTest {
     private val oat = OrderSeat("drink", "饮 · 品", "pen", "豆浆", photo = "pen.jpg")
     private val breakfast = TableOrder("early", "我家的 · 早饭", Meal.BREAKFAST, "周末",
         listOf(soy, oat, soy))
+
+    @Test fun pendingAndConfirmedPersistTheActualPlanButPreRuleOrdersStillOpen() {
+        assertTrue(restart().replace(null, breakfast))
+        val original = Combination("周末", mapOf("drink" to 3))
+        val json = JSONObject(file.readText())
+        val pending = json.getJSONArray("pending").getJSONObject(0)
+        assertEquals(original, MenuCodec.plan(pending.getJSONObject("plan")))
+        pending.remove("plan")
+        file.writeText(json.toString())
+        val old = restart()
+        val order = old.order("early")!!
+        assertEquals(original, order.plan)
+        val stamp = old.confirm(order)!!
+        val confirmed = JSONObject(file.readText()).getJSONArray("meals").getJSONObject(0)
+        assertEquals(original, MenuCodec.plan(confirmed.getJSONObject("order").getJSONObject("plan")))
+        assertEquals(breakfast, restart().record(stamp)!!.order)
+    }
 
     @Test fun pendingAndHistoryAreOneCommitAndStaleActionsCannotResurrectAMeal() {
         val ledger = restart()

@@ -11,6 +11,44 @@ class CatalogTest {
         .map { MenuCategory(it, if (it == "点心") "茶点" else it) }
     private val menu = MealMenu("a", Meal.BREAKFAST, "周末", categories)
 
+    @Test fun renamedDishesCanShareOneAppearanceWithoutHidingItsQuickPick() {
+        val library = PackLibrary(listOf(temp.baseDefinitions(listOf(Food("tea_egg", "茶叶蛋")))))
+        val first = MenuDish("tea_egg", "卤蛋", foodId = "shiyun:food/egg", groups = setOf("蛋品"))
+        val second = first.copy(id = "p:tea_egg", name = "温泉蛋", groups = setOf("点心"))
+        val basket = EditBasket(menu.copy(dishes = listOf(first, second)), Combination())
+        val stock = basket.menu.stock(library = library)
+        assertEquals(setOf("卤蛋", "温泉蛋", "茶叶蛋"), stock.map { it.name }.toSet())
+        val quick = stock.single { it.name == "茶叶蛋" }
+        assertEquals("p:p:tea_egg", quick.id)
+        assertEquals(first.foodId, quick.foodId)
+        val selected = basket.pickDish(quick, library)!!
+        val added = selected.menu.dishes.last()
+        assertNotEquals(quick.id, added.id)
+        assertEquals(listOf(first, second, added), selected.menu.dishes)
+        val loose = selected.pickDish(first, library)!!.pickDish(added, library)!!
+        val restored = loose.menu.stock(loose.looseDishes(), library)
+        assertEquals(3, restored.size)
+        assertEquals(setOf(first, second, added), restored.toSet())
+        val picked = loose.pickDish(restored.single { it.id == first.id }, library)!!
+        assertEquals(listOf(second.id, first.id), picked.menu.dishes.map { it.id })
+        assertEquals(listOf(added), picked.looseDishes())
+        val again = picked.pickDish(restored.single { it.id == added.id }, library)!!
+        assertEquals(added, again.menu.dishes.last())
+        assertTrue(again.looseDishes().isEmpty())
+    }
+
+    @Test fun singleChoiceDoesNotPickOneOfTwoSuggestedCategoriesJustBecauseTheOtherIsMissing() {
+        val library = PackLibrary(listOf(temp.baseDefinitions(listOf(Food("shaomai", "糯米烧卖")))))
+        // 当前菜单把「点心」改成了「茶点」，两项建议只有「主食」能直接映射。
+        val single = menu.copy(facets = listOf(DishFacet(PickerAxis.GROUP.id, "类别", single = true)))
+        val dish = single.stock(library = library).single()
+        assertEquals(setOf("主食", "点心"), dish.adoption!!.baseline[PickerAxis.GROUP.id])
+        assertTrue(dish.groups.isEmpty())
+        val selected = EditBasket(single, Combination()).pickDish(dish, library)!!
+        assertTrue(selected.menu.dishes.single().groups.isEmpty())
+        assertEquals(single.categories, selected.menu.categories)
+    }
+
     @Test fun menuProofHasTwentyUnselectedModelsAndIntersectionCountsIgnoreOnlyCurrentAxis() {
         val catalog = listOf(
             Food("buns", "鲜肉包"), Food("congee", "皮蛋瘦肉粥"), Food("corn_yam", "玉米红薯"),

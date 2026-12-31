@@ -5,7 +5,7 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 // Android 的 JSONObject 会覆盖重复键、宽松转换数值，且在得到对象之前就会递归。
-// v1 只用对象、数组、字符串和非负整数。在进入本地编解码器前限制深度和节点数。
+// v3 另用布尔值表示标签组设置，最深到 menu.plans[].parts.<行>.all[] 或预设字段基准。
 internal class ArchiveJson(bytes: ByteArray, private val maxFields: Int, private val maxItems: Int) {
     private val text = bytes.decodeToString(throwOnInvalidSequence = true)
     private var pos = 0
@@ -43,7 +43,7 @@ internal class ArchiveJson(bytes: ByteArray, private val maxFields: Int, private
     }
 
     private fun value(depth: Int): Any {
-        require(depth <= 5 && ++nodes <= 128 * 1024)
+        require(depth <= 7 && ++nodes <= 128 * 1024)
         return when {
             take('{') -> JSONObject().apply {
                 if (!take('}')) {
@@ -65,6 +65,8 @@ internal class ArchiveJson(bytes: ByteArray, private val maxFields: Int, private
                 }
             }
             text[pos] == '"' -> string()
+            text.startsWith("true", pos) -> { pos += 4; true }
+            text.startsWith("false", pos) -> { pos += 5; false }
             else -> {
                 val start = pos
                 while (pos < text.length && text[pos] in '0'..'9') pos++

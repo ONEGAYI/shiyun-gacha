@@ -118,20 +118,32 @@ class PackFacetsTest {
         rollPath to """{"name":"肠粉","tags":["shiyun:tag/savory","shiyun:tag/steamed","shiyun:tag/seafood"]}""",
         teaPath to """{"name":"茶","tags":["south:tag/savory"]}""")
 
-    @Test fun officialIdsSeedLocalLabelsOnlyOnNewCandidatesAcrossAllMeals() {
-        val library = PackLibrary(listOf(common()))
+    @Test fun quickPicksAdoptFixedAndExtensionTagsWithoutChangingExistingDishes() {
+        val ext = pack("tags", facet to cuisine, tag to cantonese, links to """{"china:tag/cantonese":["$roll"]}""")
+        val library = PackLibrary(listOf(ext, common()))
         for (meal in Meal.entries) {
             val menu = FamilyLobby(meal = meal).begin().menu
             val stock = menu.stock(emptyList(), library = library)
             val item = stock.single { it.foodId == roll }
+            val adoption = requireNotNull(item.adoption)
+            assertEquals(roll, adoption.source)
+            assertEquals(setOf("肠粉"), adoption.baseline["name"])
+            assertEquals(setOf("shiyun:tag/savory"), adoption.baseline[PickerAxis.FLAVOR.id])
+            assertEquals(setOf("china:tag/cantonese"), adoption.baseline["china:facet/cuisine"])
+            assertTrue(adoption.personal.isEmpty())
             assertEquals(setOf("咸鲜"), item.flavors)
             assertEquals(setOf("蒸制"), item.methods)
             assertEquals(setOf("水产"), item.ingredients)
-            assertTrue(stock.single { it.foodId == tea }.flavors.isEmpty())
+            assertEquals(setOf("china:tag/cantonese"), item.tagIds)
+            val drink = stock.single { it.foodId == tea }
+            assertTrue(drink.flavors.isEmpty())
+            assertEquals(setOf("south:tag/savory"), drink.tagIds)
             assertTrue(menu.dishes.isEmpty())
-            val mine = item.copy(name = "自家肠粉", flavors = emptySet(), methods = setOf("水煮"))
-            assertEquals(mine, menu.copy(dishes = listOf(mine)).stock(emptyList(), library = library).single { it.foodId == roll })
-            assertEquals(mine, menu.stock(listOf(mine), library).single { it.foodId == roll })
+            val mine = item.copy(name = "自家肠粉", flavors = emptySet(), methods = setOf("水煮"), tagIds = emptySet())
+            for (rows in listOf(menu.copy(dishes = listOf(mine)).stock(library = library), menu.stock(listOf(mine), library))) {
+                assertEquals(mine, rows.single { it.id == mine.id })
+                assertEquals("肠粉", rows.single { it.foodId == roll && it.id != mine.id }.name)
+            }
         }
     }
 
@@ -171,6 +183,33 @@ class PackFacetsTest {
         assertEquals(3, tabs.shelf(id, emptyMap()).shown.size)
         assertEquals(listOf(hand), menu.dishes)
         assertEquals(listOf(plan), menu.presets)
+    }
+
+    @Test fun quickPickRespectsDeletedTagsAndSingleChoiceWithoutLosingThePackageBaseline() {
+        val ext = pack("tags", facet to cuisine, tag to cantonese,
+            "assets/china/tag/north.json" to """{"name":"北方","facet":"china:facet/cuisine"}""",
+            links to """{"china:tag/cantonese":["$roll"],"china:tag/north":["$roll"]}""")
+        val library = PackLibrary(listOf(ext, common()))
+        val region = DishFacet("china:facet/cuisine", "口味来源",
+            mapOf("china:tag/cantonese" to "广东", "china:tag/north" to "北方"), single = true)
+        val menu = FamilyLobby().begin().menu.copy(facets = listOf(
+            DishFacet(PickerAxis.FLAVOR.id, "味道", emptyMap()), region))
+        val quick = menu.stock(library = library).single { it.foodId == roll }
+        assertTrue(quick.flavors.isEmpty())
+        assertTrue(quick.tagIds.isEmpty())
+        assertEquals(setOf("蒸制"), quick.methods)
+        assertEquals(region.tags.keys, quick.adoption!!.baseline[region.id])
+    }
+
+    @Test fun aPackageCannotRenameTheSavedFlavorOfAPersonalDishInALegacyMenu() {
+        val library = PackLibrary(listOf(common()))
+        val mine = MenuDish("mine", "自家肠粉", flavors = setOf("咸鲜"), foodId = roll)
+        val menu = FamilyLobby().begin().menu.copy(dishes = listOf(mine))
+        val tabs = PickerColumns(menu.stock(library = library), menu.categories, library.labels, foods = library.foods)
+        fun search(query: String) = tabs.shelf(PickerAxis.GROUP.id, emptyMap(), query).shown
+        assertEquals(listOf(mine), search("自家 咸鲜"))
+        assertTrue(search("自家 鲜香").isEmpty())
+        assertEquals(setOf("肠粉", "茶"), search("鲜香").map { it.name }.toSet())
     }
 
     @Test fun localLayoutRestoresByIdEvenWhenOffAndInvalidFiltersCannotTrapTheUser() {

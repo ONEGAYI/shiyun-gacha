@@ -43,6 +43,20 @@ class PackUpdateTest {
     private fun PackStore.replace(data: ByteArray) =
         preview(data.inputStream(), compareUpdates = true).use { install(it) }
 
+    @Test fun replacingArtworkDoesNotRenameAnUneditedDishBeforeConfirmation() {
+        val store = open()
+        val first = store.add(pack(art = "旧签面"))
+        val menu = FamilyLobby().begin().menu
+        val picked = menu.stock(library = first).single().rememberSource(first)
+        val saved = menu.copy(dishes = listOf(picked))
+        val next = store.replace(pack(name = "五香卤蛋", art = "新签面"))
+
+        val refreshed = saved.followPacks(next).dishes.single()
+        assertEquals("茶叶蛋", refreshed.name)
+        assertEquals("新签面", next.preview(refreshed.foodId!!)!!.decodeToString())
+        assertNotEquals(picked.reference, refreshed.reference)
+    }
+
     // 这些样例都只有一道蛋。除了本次生效的来源，菜单、个人修改和其他状态必须完全不变。
     private fun FamilyLobby.withEggSource(id: String, art: Pair<String, String>? = null): FamilyLobby {
         val source = MenuPackHint(id, "小摊", "1.0.0", null)
@@ -71,19 +85,23 @@ class PackUpdateTest {
         val coincident = store.replace(pack(name = "爸的卤蛋"))
         val again = store.replace(pack(name = "别家卤蛋", groups = "点心"))
         val updated = MenuCodec.decode(MenuCodec.encode(before.followPacks(coincident))).followPacks(again)
-        val proposal = updated.categoryChanges(again).single()
-        assertEquals(setOf("家常", "点心"), proposal.proposed)
-        val accepted = updated.resolveCategory(proposal, sync = true)
+        val proposal = updated.dishUpdates(again).single()
+        assertTrue(proposal.defaults.isEmpty())
+        val mine = updated.resolveDishUpdate(proposal, emptySet())
+        assertEquals(setOf("蛋品", "local"), mine.active!!.dishes.first().groups)
+        assertFalse(mine.hasDishUpdates(again))
+        val accepted = updated.resolveDishUpdate(proposal, setOf("menu.category"))
         val selected = accepted.active!!.dishes
         assertEquals("爸的卤蛋", selected.first().name)
         assertEquals(own.flavors, selected.first().flavors)
-        assertEquals(setOf("local", "点心"), selected.first().groups)
+        assertEquals(setOf("点心"), selected.first().groups)
+        assertTrue(extra in accepted.active!!.categories)
         assertEquals(written, selected.last())
         assertEquals(before.drafts, accepted.drafts)
         assertEquals("爸的卤蛋", accepted.latestDraft!!.looseDishes().single().name)
         assertEquals("手写一半", accepted.latestDraft!!.writing)
-        assertSame(accepted, accepted.resolveCategory(proposal, sync = false))
-        assertTrue(accepted.categoryChanges(again).isEmpty())
+        assertSame(accepted, accepted.resolveDishUpdate(proposal, emptySet()))
+        assertFalse(accepted.hasDishUpdates(again))
     }
 
     @Test fun aPreviewOnlyReplacementDoesNotSuggestCategoriesAndAMissingDefinitionIsNotAnEmptySuggestion() {
@@ -95,9 +113,9 @@ class PackUpdateTest {
         val after = store.replace(pack(art = "浓"))
         assertEquals("浓", after.preview(egg)!!.decodeToString())
         assertEquals(before.withEggSource(base, base to "浓"), before.followPacks(after))
-        assertTrue(before.categoryChanges(after).isEmpty())
+        assertFalse(before.hasDishUpdates(after))
         val off = store.apply(after, after.order.place(base, null))
-        assertTrue(before.categoryChanges(off).isEmpty())
+        assertFalse(before.hasDishUpdates(off))
         assertEquals(before, before.followPacks(off))
     }
 
@@ -109,10 +127,10 @@ class PackUpdateTest {
         val before = FamilyLobby().save(menu.copy(dishes = listOf(picked)))
         val next = store.replace(pack(groups = "点心"))
         val matched = before.followPacks(next)
-        assertTrue(matched.categoryChanges(next).isEmpty())
+        assertFalse(matched.hasDishUpdates(next))
         val saved = matched.active!!
         val user = matched.save(saved.copy(dishes = listOf(saved.dishes.single().copy(groups = setOf("主食")))))
-        assertTrue(user.followPacks(next).categoryChanges(next).isEmpty())
+        assertFalse(user.followPacks(next).hasDishUpdates(next))
     }
 
     @Test fun compareReportsOnlyWinningChangesAndRollbackAlsoRequiresConfirmation() = runBlocking {
@@ -146,7 +164,7 @@ class PackUpdateTest {
         assertEquals("初版", open().open().preview(egg)!!.decodeToString())
     }
 
-    @Test fun twoMenusFollowOnlyUneditedNamesWhileOnlyTheEffectiveDefinitionCanChangeCategories() {
+    @Test fun twoMenusReviewOnlyWinningChangesChoosingTheirOwnNamesAndCategories() {
         val store = open()
         val original = store.add(pack())
         val menu = FamilyLobby().begin().menu
@@ -163,38 +181,44 @@ class PackUpdateTest {
         for (view in listOf(covered, artwork, replacement)) {
             val art = if (view === covered) null else "@lake/skin" to "签面"
             assertEquals(first.withEggSource("@lake/cover", art), first.followPacks(view))
-            assertTrue(first.categoryChanges(view).isEmpty())
+            assertFalse(first.hasDishUpdates(view))
         }
         val visible = store.apply(replacement, replacement.order.place("@lake/cover", null))
         val updated = first.followPacks(visible)
-        assertEquals(listOf("卤蛋", "我家的蛋"), updated.menus.map { it.dishes.single().name })
+        assertEquals(listOf("茶叶蛋", "我家的蛋"), updated.menus.map { it.dishes.single().name })
         for (m in updated.menus) {
             assertEquals(setOf("蛋品"), m.dishes.single().groups)
             assertEquals(saved.categories, m.categories)
             assertEquals(quick, m.defaultCombination)
         }
         val restart = MenuCodec.decode(MenuCodec.encode(updated))
-        val changes = restart.categoryChanges(open().open())
+        val changes = restart.dishUpdates(open().open())
         assertEquals(listOf(saved.id, second.id), changes.map { it.menu.id })
         for (change in changes) {
-            assertEquals(setOf("蛋品"), change.before)
-            assertEquals(setOf("小吃"), change.after)
-            assertEquals(listOf(quick), change.plans)
+            val category = change.fields.single { it.key == "menu.category" }
+            assertEquals(setOf("蛋品"), category.before)
+            assertEquals(setOf("小吃"), category.after)
+            assertEquals(listOf(quick), change.affectedPlans(change.defaults))
         }
-        val partial = restart.resolveCategory(changes.first(), sync = true)
+        assertEquals(setOf("name", "menu.category"), changes.first().defaults)
+        assertEquals(setOf("menu.category"), changes.last().defaults)
+        val partial = restart.resolveDishUpdate(changes.first(), changes.first().defaults)
         val moved = partial.menus.first()
+        assertEquals("卤蛋", moved.dishes.single().name)
         assertEquals(setOf(moved.categories.single { it.name == "小吃" }.id), moved.dishes.single().groups)
         assertTrue(moved.categories.containsAll(saved.categories))
         assertEquals(quick, moved.defaultCombination)
-        assertEquals(second.id, partial.categoryChanges(visible).single().menu.id)
-        val kept = partial.resolveCategory(changes.last(), sync = false)
-        assertTrue(MenuCodec.decode(MenuCodec.encode(kept)).categoryChanges(open().open()).isEmpty())
+        assertEquals(second.id, partial.dishUpdates(visible).single().menu.id)
+        val kept = partial.resolveDishUpdate(changes.last(), emptySet())
+        assertFalse(MenuCodec.decode(MenuCodec.encode(kept)).hasDishUpdates(open().open()))
         assertEquals(setOf("蛋品"), kept.active!!.dishes.single().groups)
         val rolledBack = store.previewPrevious(visible, base).use { store.install(it) }
         val reverted = kept.followPacks(rolledBack)
-        assertEquals(listOf("茶叶蛋", "我家的蛋"), reverted.menus.map { it.dishes.single().name })
+        assertEquals(listOf("卤蛋", "我家的蛋"), reverted.menus.map { it.dishes.single().name })
         assertEquals(moved.dishes.single().groups, reverted.menus.first().dishes.single().groups)
-        assertEquals(saved.id, reverted.categoryChanges(rolledBack).single().menu.id)
+        val back = reverted.dishUpdates(rolledBack)
+        assertEquals(saved.id, back.single { row -> row.fields.any { it.key == "menu.category" } }.menu.id)
+        assertTrue(back.single { it.menu.id == second.id }.defaults.isEmpty())
     }
 
     @Test fun coldRestartKeepsOnlyTheLastRollbackCopyEvenForADisabledDowngrade() {

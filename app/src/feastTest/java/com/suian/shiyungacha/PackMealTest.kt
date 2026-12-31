@@ -184,16 +184,20 @@ class PackMealTest {
             assertNull(selected.photo)
             assertEquals(setOf("主食"), selected.groups)
             assertNotEquals(id, selected.id)
-            val picked = EditBasket(menu, Combination()).toggleDish(selected)
-            val draft = picked.toggleDish(selected)
+            val picked = EditBasket(menu, Combination()).pickDish(selected, library)!!
+            val local = picked.menu.dishes.single()
+            assertNotEquals(selected.id, local.id)
+            val extra = picked.menu.categories.single { it.name == "未知" }.id
+            assertEquals(setOf("主食", extra), local.groups)
+            val draft = picked.pickDish(local, library)!!
             val original = draft.menu.stock(draft.looseDishes(), library).single { it.foodId == id }
-            assertEquals(selected, original)
-            val saved = FamilyLobby(meal = meal).save(draft.toggleDish(original).menu)
+            assertEquals(local, original)
+            val saved = FamilyLobby(meal = meal).save(draft.pickDish(original, library)!!.menu)
             val reopened = MenuCodec.decode(MenuCodec.encode(saved)).active!!
-            assertEquals(listOf(selected), reopened.dishes)
+            assertEquals(listOf(local), reopened.dishes)
             val table = DiningTable.serve(ledger, reopened, Combination(), saved.rules, Quality.AUTO)!!
             val wall = table.state.wall.single()
-            assertEquals(selected.id, DishCard.id(wall))
+            assertEquals(local.id, DishCard.id(wall))
             assertEquals("面", DishCard.title(wall))
             assertEquals(id, DishCard.face(wall)!!.foodId)
             assertNull(DishCard.photo(wall))
@@ -236,7 +240,9 @@ class PackMealTest {
         val ready = DiningTable.resume(ledger, saved, rules, Quality.AUTO, library = again)!!
         assertArrayEquals(encoded, ready.library!!.preview(id))
         assertEquals(wall, ready.state.wall.single())
-        assertEquals(listOf(dish), saved.stock(emptyList(), library = again))
+        val stock = saved.stock(emptyList(), library = again)
+        assertEquals(dish, stock.single { it.id == dish.id })
+        assertEquals("补齐", stock.single { it.id != dish.id }.name)
         assertTrue(ready.confirm())
         assertEquals("招牌面", ledger.record(ready.stamp!!)!!.order!!.seats.single().name)
     }
@@ -246,7 +252,8 @@ class PackMealTest {
         val original = first.preview(sample("原面", encoded).inputStream()).use(first::install)
         val empty = FamilyLobby().begin().menu
         val picked = empty.stock(emptyList(), library = original).single()
-        val saved = empty.copy(dishes = listOf(picked))
+        val saved = EditBasket(empty, Combination()).pickDish(picked, original)!!.menu
+        val extra = saved.categories.single { it.name == "未知" }.id
         val plan = Combination("赶车", mapOf("主食" to 1))
         val file = File(temp.root, "dining.json")
         val ledger = MealLedger(file)
@@ -268,8 +275,10 @@ class PackMealTest {
         assertArrayEquals(encoded, opened.library!!.preview(id))
         val changed = cold.preview(updated.inputStream(), compareUpdates = true).use(cold::install)
         val lobby = FamilyLobby().save(saved).followPacks(changed)
-        val synced = lobby.resolveCategory(lobby.categoryChanges(changed).single(), sync = true)
-        assertEquals(setOf("点心"), synced.active!!.dishes.single().groups)
+        val row = lobby.dishUpdates(changed).single()
+        val synced = lobby.resolveDishUpdate(row, setOf("menu.category"))
+        assertEquals(setOf("点心", extra), synced.active!!.dishes.single().groups)
+        assertEquals("原面", synced.active!!.dishes.single().name)
         val after = MealLedger(file)
         val resumed = DiningTable.resume(after, synced.active!!, rules, Quality.AUTO, library = changed)!!
         assertEquals(opened.state.wall, resumed.state.wall)
@@ -279,7 +288,7 @@ class PackMealTest {
         val restored = cold.previewPrevious(changed, "@home/noodles").use(cold::install)
         val rolled = synced.followPacks(restored).active!!
         assertEquals("原面", rolled.dishes.single().name)
-        assertEquals(setOf("点心"), rolled.dishes.single().groups)
+        assertEquals(setOf("点心", extra), rolled.dishes.single().groups)
         assertEquals(pending, MealLedger(file).order(saved.id))
         assertEquals(oldMeal, MealLedger(file).record(history.stamp!!))
     }

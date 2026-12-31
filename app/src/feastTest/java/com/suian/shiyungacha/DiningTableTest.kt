@@ -18,6 +18,30 @@ class DiningTableTest {
         listOf(MenuCategory("main", "主食"), MenuCategory("drink", "饮品")),
         listOf(toast, tea))
 
+    @Test fun sameArtDoesNotBlockAnotherDishOrTransferHistoryWhenTheArtChanges() {
+        val second = bun.copy(id = "veggie", name = "菜包")
+        val third = bun.copy(id = "sweet", name = "豆沙包")
+        val pair = menu.copy(dishes = listOf(bun, second))
+        val double = Combination(counts = mapOf("main" to 2))
+        val rules = TableRules(repeat = RepeatRule.NEVER, recent = true)
+        val ledger = MealLedger(file, { 1000L })
+        val first = DiningTable.serve(ledger, pair, double, rules, Quality.AUTO)!!
+        assertEquals(setOf("buns", "veggie"), first.state.wall.map(DishCard::id).toSet())
+        assertFalse(first.state.canSwap(0))
+        val all = pair.copy(dishes = pair.dishes + third)
+        val resumed = DiningTable.resume(ledger, all, rules, Quality.AUTO)!!
+        assertTrue(resumed.swap(0))
+        assertEquals("sweet", DishCard.id(resumed.state.wall.first()))
+        assertEquals(first.state.wall.last(), resumed.state.wall.last())
+        assertTrue(resumed.confirm())
+        val changed = all.copy(dishes = pair.dishes + third.copy(model = null, foodId = null, photo = "new.jpg"))
+        val reopened = MealLedger(file, { 1000L })
+        val remaining = DishCard.id(first.state.wall.last())!!
+        assertEquals(setOf("sweet", remaining), reopened.recent(changed, rules))
+        assertTrue(reopened.recent(changed.copy(id = "other"), rules).isEmpty())
+        assertEquals(setOf(remaining), reopened.recent(pair, rules))
+    }
+
     @Test fun resumeUsesOriginalPositionAndPhotoButReplacementAndRedrawOnlyUseLatestMenu() {
         val fresh = DiningTable.serve(MealLedger(file), menu, plan, TableRules(), Quality.AUTO)!!
         assertTrue(fresh.reveal)

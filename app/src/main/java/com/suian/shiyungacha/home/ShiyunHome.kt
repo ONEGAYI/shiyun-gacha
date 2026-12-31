@@ -192,7 +192,7 @@ private fun FamilyMarket(
         }
         CompositionLocalProvider(LocalPackLibrary provides (packs?.library ?: LocalPackLibrary.current)) {
             PantryEditor(edit, book.here, book.active?.id,
-                book.menus.any { it.id == edit.menu.id }, route.supplying, actions, transfer)
+                book.menus.any { it.id == edit.menu.id }, route.supplying, actions, transfer, home)
         }
     }
 

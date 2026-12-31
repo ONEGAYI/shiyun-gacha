@@ -23,13 +23,50 @@ internal object MenuCodec {
 
     private fun JSONObject.integerMap(field: String): Map<String, Int> {
         val obj = getJSONObject(field)
-        return obj.keys().asSequence().associateWith { obj.getInt(it) }
+        val keys = obj.keys().asSequence().toSet()
+        return ordered(keys).associateWith { obj.getInt(it) }
+    }
+
+    private fun JSONObject.ordered(keys: Set<String>): Set<String> {
+        val order = optJSONArray("order") ?: return keys
+        val ids = strings("order")
+        require(order.length() == ids.size && ids == keys) { "排序与条目不一致" }
+        return ids
+    }
+
+    private fun facet(f: DishFacet) = JSONObject().apply {
+        put("id", f.id)
+        put("name", f.name)
+        put("tags", JSONObject(f.tags))
+        if (f.tags.size > 1) put("order", JSONArray(f.tags.keys))
+        put("single", f.single)
+        put("enabled", f.enabled)
+        put("draw", f.draw)
+    }
+
+    private fun facet(o: JSONObject): DishFacet {
+        val values = o.getJSONObject("tags").fields()
+        val tags = o.ordered(values.keys).associateWith(values::getValue)
+        return DishFacet(o.getString("id"), o.getString("name"), tags,
+            o.getBoolean("single"), o.getBoolean("enabled"), o.getBoolean("draw"))
+    }
+
+    private fun adoption(a: DishAdoption) = JSONObject().apply {
+        put("source", a.source)
+        put("baseline", JSONObject().apply { a.baseline.forEach { (key, values) -> put(key, JSONArray(values)) } })
+        put("personal", JSONArray(a.personal))
+    }
+
+    private fun adoption(o: JSONObject): DishAdoption {
+        val fields = o.getJSONObject("baseline")
+        return DishAdoption(o.text("source"), fields.keys().asSequence().associateWith { fields.strings(it) },
+            o.strings("personal"))
     }
 
     private fun JSONObject.fields(): Map<String, String> =
         keys().asSequence().associateWith { getString(it) }
 
-    private fun dish(d: MenuDish, legacyZip: Boolean) = JSONObject().apply {
+    fun dish(d: MenuDish, legacyZip: Boolean = false) = JSONObject().apply {
         put("id", d.id)
         put("name", d.name)
         put("model", d.model)
@@ -37,6 +74,8 @@ internal object MenuCodec {
             put("foodId", d.foodId)
             put("packName", d.packName)
             d.packCategories?.let { put("packCategories", JSONArray(it)) }
+            if (d.tagIds.isNotEmpty()) put("tagIds", JSONArray(d.tagIds))
+            d.adoption?.let { put("adoption", adoption(it)) }
         }
         put("categories", JSONArray(d.groups))
         put("flavors", JSONArray(d.flavors))
@@ -46,23 +85,41 @@ internal object MenuCodec {
         if (!legacyZip) put("reference", d.reference?.json())
     }
 
-    private fun dish(o: JSONObject): MenuDish {
+    fun dish(o: JSONObject): MenuDish {
         val model = o.text("model")
         return MenuDish(
             o.getString("id"), o.getString("name"), model, o.strings("categories"),
             o.strings("flavors"), o.strings("methods"), o.strings("ingredients"), o.text("photo"),
             o.text("foodId") ?: LegacyFoods.foodId(model),
             o.text("packName"), if (o.has("packCategories")) o.strings("packCategories") else null,
-            reference = o.optJSONObject("reference")?.let(MenuReference::read)
+            reference = o.optJSONObject("reference")?.let(MenuReference::read),
+            tagIds = o.strings("tagIds"), adoption = o.optJSONObject("adoption")?.let(::adoption)
         )
     }
+
+    private fun rule(r: TagRule) = JSONObject()
+        .put("all", JSONArray(r.all)).put("any", JSONArray(r.any)).put("none", JSONArray(r.none))
+
+    private fun rule(o: JSONObject) = TagRule(o.strings("all"), o.strings("any"), o.strings("none"))
 
     fun plan(value: Combination) = JSONObject().apply {
         put("name", value.name)
         put("counts", JSONObject(value.counts))
+        if (value.counts.size > 1) put("order", JSONArray(value.counts.keys))
+        if (value.whole != TagRule()) put("whole", rule(value.whole))
+        if (value.parts.isNotEmpty()) put("parts", JSONObject().apply {
+            value.parts.forEach { (key, condition) -> put(key, rule(condition)) }
+        })
+        put("sameFacet", value.sameFacet)
     }
 
-    fun plan(value: JSONObject) = Combination(value.getString("name"), value.integerMap("counts"))
+    fun plan(value: JSONObject): Combination {
+        val parts = value.optJSONObject("parts")
+        return Combination(value.getString("name"), value.integerMap("counts"),
+            value.optJSONObject("whole")?.let(::rule) ?: TagRule(),
+            parts?.keys()?.asSequence()?.associateWith { rule(parts.getJSONObject(it)) }.orEmpty(),
+            value.text("sameFacet"))
+    }
 
     fun menu(value: MealMenu, legacyZip: Boolean = false) = JSONObject().apply {
         put("id", value.id)
@@ -72,14 +129,18 @@ internal object MenuCodec {
             JSONObject().put("id", category.id).put("name", category.name)
         }))
         put("dishes", JSONArray(value.dishes.map { dish(it, legacyZip) }))
-        put("plans", JSONArray(value.presets.map { plan(it) }))
+        put("plans", JSONArray(value.presets.map {
+            plan(it).apply { if (legacyZip) remove("order") }
+        }))
+        if (!legacyZip && value.facets.isNotEmpty()) put("facets", JSONArray(value.facets.map(::facet)))
         put("selected", value.selected)
     }
 
     fun menu(value: JSONObject) = MealMenu(
         value.getString("id"), Meal.valueOf(value.getString("meal")), value.getString("name"),
         value.rows("categories") { MenuCategory(it.getString("id"), it.getString("name")) },
-        value.rows("dishes") { dish(it) }, value.rows("plans") { plan(it) }, value.text("selected")
+        value.rows("dishes") { dish(it) }, value.rows("plans") { plan(it) }, value.text("selected"),
+        if (value.has("facets")) value.rows("facets", ::facet) else emptyList()
     )
 
     fun rules(value: TableRules) = JSONObject().apply {
@@ -97,16 +158,26 @@ internal object MenuCodec {
         value.optInt("reduction", 50), value.optBoolean("music", true), value.optBoolean("effects", true)
     )
 
+    // 菜单 ZIP 只传已用定义，不把「本机删掉了哪些组」当作接收方设置。
+    private fun savedMenu(value: MealMenu) = menu(value).apply {
+        if (value.explicitFacets) put("explicitFacets", true)
+    }
+
+    private fun savedMenu(value: JSONObject) =
+        menu(value).copy(explicitFacets = value.optBoolean("explicitFacets")).uniqueDishNames()
+
     fun encode(lobby: FamilyLobby) = JSONObject().apply {
         put("scene", lobby.meal.name)
         put("quality", lobby.quality.name)
         put("rules", rules(lobby.rules))
         put("choices", JSONObject(lobby.choices.mapKeys { it.key.name }))
         put("archive", JSONArray(lobby.archive))
-        put("menus", JSONArray(lobby.menus.map { menu(it) }))
+        put("tagLibrary", JSONArray(lobby.tagLibrary.map(::facet)))
+        put("seenDefinitions", JSONArray(lobby.seenDefinitions))
+        put("menus", JSONArray(lobby.menus.map { savedMenu(it) }))
         put("drafts", JSONArray(lobby.drafts.values.map { draft ->
             JSONObject().apply {
-                put("menu", menu(draft.menu))
+                put("menu", savedMenu(draft.menu))
                 put("plan", plan(draft.plan))
                 put("allow", draft.allowRepeat)
                 put("writing", draft.writing)
@@ -115,12 +186,10 @@ internal object MenuCodec {
             }
         }))
         put("tuning", JSONArray(lobby.tuning.map { (key, edit) ->
-            JSONObject().apply {
+            plan(Combination(edit.name, edit.counts, edit.whole, edit.parts, edit.sameFacet)).apply {
                 put("key", key)
                 put("single", edit.single)
-                put("counts", JSONObject(edit.counts))
                 put("allow", edit.allowRepeat)
-                put("name", edit.name)
                 put("preset", edit.preset)
             }
         }))
@@ -129,19 +198,22 @@ internal object MenuCodec {
     fun decode(raw: String): FamilyLobby {
         val value = JSONObject(raw)
         return FamilyLobby(
-            menus = value.rows("menus") { menu(it) },
+            menus = value.rows("menus") { savedMenu(it) },
             meal = Meal.valueOf(value.getString("scene")),
             choices = value.getJSONObject("choices").fields().mapKeys { Meal.valueOf(it.key) },
             drafts = value.rows("drafts") { obj ->
-                EditBasket(menu(obj.getJSONObject("menu")), plan(obj.getJSONObject("plan")),
+                EditBasket(savedMenu(obj.getJSONObject("menu")), plan(obj.getJSONObject("plan")),
                     obj.getBoolean("allow"), obj.getString("writing"), obj.text("editing"),
                     obj.getJSONObject("fields").fields()).restorePresets()
             }.associateBy { it.menu.id },
             tuning = value.rows("tuning") { obj ->
-                obj.getString("key") to PortionEdit(obj.getBoolean("single"), obj.integerMap("counts"),
-                    obj.getBoolean("allow"), obj.getString("name"), obj.text("preset"))
+                val intent = plan(obj)
+                obj.getString("key") to PortionEdit(obj.getBoolean("single"), intent.counts,
+                    obj.getBoolean("allow"), intent.name, obj.text("preset"), intent.whole, intent.parts, intent.sameFacet)
             }.toMap(),
             archive = value.strings("archive"),
+            tagLibrary = if (value.has("tagLibrary")) value.rows("tagLibrary", ::facet) else emptyList(),
+            seenDefinitions = value.strings("seenDefinitions"),
             quality = Quality.valueOf(value.getString("quality")),
             rules = rules(value.getJSONObject("rules"))
         )

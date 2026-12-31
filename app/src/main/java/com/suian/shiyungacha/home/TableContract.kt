@@ -21,6 +21,9 @@ internal data class MenuDish(
     val packCategories: Set<String>? = null,
     // 最近可用的分享线索，缺包也不影响单品的身份、分类和抽取。
     val reference: MenuReference? = null,
+    val tagIds: Set<String> = emptySet(),
+    // null 是尚未建立基准的旧记录；仅借用外观的新菜显式保存空采纳记录。
+    val adoption: DishAdoption? = null,
 ) {
     val isHandwritten get() = foodId == null && model == null
 
@@ -33,10 +36,13 @@ internal data class MenuDish(
     }
 }
 
-/** 空 counts 表示从整套菜单任选一份；分类搭配只保存份数大于零的分类 ID。 */
+/** counts 的键是分类或条件行 ID。空表表示按整餐条件任选一份。 */
 internal data class Combination(
     val name: String = "",
     val counts: Map<String, Int> = emptyMap(),
+    val whole: TagRule = TagRule(),
+    val parts: Map<String, TagRule> = emptyMap(),
+    val sameFacet: String? = null,
 )
 
 internal data class MealMenu(
@@ -47,6 +53,9 @@ internal data class MealMenu(
     val dishes: List<MenuDish> = emptyList(),
     val presets: List<Combination> = emptyList(),
     val selected: String? = null,
+    val facets: List<DishFacet> = emptyList(),
+    // 本机完整投影允许为空；旧档及分享文件只提供用到的组，读取时仍需解释旧分栏。
+    val explicitFacets: Boolean = false,
 )
 
 internal enum class RepeatRule { ASK, FILL, FREE, NEVER }
@@ -67,7 +76,7 @@ internal data class Shortage(
     val suggested: Map<String, Int>? = null,
 )
 
-/** 首页和菜单共用的草稿。文字输入和已勾选的菜分开，未提交的手写行不会进入抽取。 */
+/** 首页和菜单共用的草稿。文字输入和已勾选的菜分开，未提交的菜品不会进入抽取。 */
 internal data class EditBasket(
     val menu: MealMenu,
     val plan: Combination,

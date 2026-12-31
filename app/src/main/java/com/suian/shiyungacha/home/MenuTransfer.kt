@@ -55,7 +55,9 @@ internal sealed interface TransferPage {
     class Picking(val source: MealMenu?) : TransferPage
     class Busy(val label: String, val reading: Job? = null) : TransferPage
     class Failure(val message: String, val source: MealMenu?) : TransferPage
-    data class Preview(val originalName: String, val parcel: MenuParcel, val error: String? = null) : TransferPage
+    data class Preview(
+        val originalName: String, val parcel: MenuParcel, val error: String? = null, val renamedDishes: Int = 0,
+    ) : TransferPage
 }
 
 /** 只在本次活动的内存中保留导出快照或预览，转屏复用；照片和菜单不放入系统恢复包。 */
@@ -126,7 +128,10 @@ internal class MenuTransferState : ViewModel() {
         work(read, "无法读取，请选用食运导出的 ZIP 文件。", { TransferPage.Failure(it, null) }) {
             val raw = load()
             currentCoroutineContext().ensureActive()
-            TransferPage.Preview(raw.menu.name, raw.copy(menu = prepare(raw.menu)))
+            // 旧文件允许同名菜。预览即采用最终编号，按实际菜名核对题字，照片仍跟原行走。
+            val menu = prepare(raw.menu).uniqueDishNames()
+            val renamed = raw.menu.dishes.zip(menu.dishes).count { (before, after) -> before.name != after.name }
+            TransferPage.Preview(raw.menu.name, raw.copy(menu = menu), renamedDishes = renamed)
         }
     }
 
@@ -256,6 +261,10 @@ private fun ImportPreview(
         PantryRule()
         val dishes = menu.dishes.joinToString("、", limit = 8, truncated = "…") { it.name }
         PreviewPart("${menu.dishes.size} 道菜 · ${photos.size} 张照片签面", dishes.ifEmpty { "导入后可以继续添菜。" })
+        if (review.renamedDishes > 0) {
+            Text("已为 ${review.renamedDishes} 道同名菜加上编号。", Modifier.padding(top = 4.dp),
+                color = Pantry.seal, fontSize = 15.sp)
+        }
         if (photos.isNotEmpty()) {
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 menu.dishes.filter { it.photo != null }.distinctBy { it.photo }.take(3).forEach { dish ->
@@ -265,8 +274,15 @@ private fun ImportPreview(
         }
         PreviewPart("${menu.categories.size} 个分类",
             menu.categories.joinToString("、", limit = 8, truncated = "…") { it.name })
+        val groups = menu.facets.filterNot { it.id == PickerAxis.GROUP.id }
+        if (groups.isNotEmpty()) {
+            PreviewPart("${groups.size} 个标签组 · ${groups.sumOf { it.tags.size }} 个标签",
+                groups.joinToString("、", limit = 8, truncated = "…") {
+                    if (it.enabled) it.name else "${it.name}（未启用）"
+                })
+        }
         PreviewPart("${menu.presets.size} 套常用搭配",
-            menu.presets.joinToString("、", limit = 5, truncated = "…") { "${it.name}（${it.portions} 份）" })
+            menu.presets.joinToString("、", limit = 5, truncated = "…", transform = menu::sharedPlanLabel))
         Text("默认：${menu.selected ?: "任选一份"}", Modifier.padding(vertical = 6.dp), color = Pantry.hint,
             fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }

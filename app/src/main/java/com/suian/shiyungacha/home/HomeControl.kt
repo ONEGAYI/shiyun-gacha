@@ -67,13 +67,20 @@ internal class HomeControl(
     fun show(extra: ExtraSheet?) { sheet = extra; notice = null }
 
     fun followPacks(library: PackLibrary) {
-        val next = path.copy(lobby = book.followPacks(library), basket = path.basket?.followPacks(library))
-        if (next != path) set(next, durable = true)
+        val next = book.registerDefinitions(library).followPacks(library)
+        val updated = path.withBook(next)
+        if (updated != path) set(updated, durable = true)
     }
 
-    fun resolveCategory(change: CategoryChange, sync: Boolean): Boolean {
-        val next = book.resolveCategory(change, sync)
-        return next != book && set(path.copy(lobby = next), durable = true)
+    /** 标签管理和菜品更新作为一笔本地写入。即使当前菜单还没有落入 drafts 也保留编辑页。 */
+    fun commitBook(next: FamilyLobby): Boolean {
+        if (busy) return false
+        var synced = next
+        for (menu in next.menus) {
+            val old = book.menus.find { it.id == menu.id }
+            if (menu.categories != old?.categories) synced = synced.includeTags(menu)
+        }
+        return set(path.withBook(synced), durable = true)
     }
 
     fun returned() {
