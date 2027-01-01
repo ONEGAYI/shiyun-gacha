@@ -173,6 +173,13 @@ class BasePackTest {
         assertEquals(setOf("土豆炖牛腩", "萝卜牛肉汤"), find("牛腩 炖煮").map { it.name }.toSet())
         assertEquals(setOf("紫菜蛋花汤", "番茄蛋汤"), find("蛋花汤 汤羹").map { it.name }.toSet())
         assertEquals("牛肉锅贴", find("南京锅贴 煎烙").single().name)
+        assertEquals("饭团", find("海苔饭团 水产").single().name)
+        assertEquals("燕麦碗", find("热燕麦粥 主食").single().name)
+        assertEquals("牛角包", find("可颂 烘烤").single().name)
+        assertEquals("拍黄瓜", find("蒜泥拍黄瓜 配菜").single().name)
+        assertEquals("九宫格火锅", find("重庆火锅 辛辣").single().name)
+        assertEquals("烤生蚝", find("蒜蓉生蚝 水产").single().name)
+        assertEquals("意大利面", find("肉酱意面 主食").single().name)
         val chosen = listOf("白米饭", "土豆炖牛腩 炖煮", "土豆丝 酸辣", "紫菜蛋花汤 汤羹").map { find(it).single() }
         val saved = MenuCodec.encode(home.save(menu.copy(dishes = chosen)))
         val reopened = MenuCodec.decode(saved).active!!
@@ -205,13 +212,16 @@ class BasePackTest {
         val drinks = "@shiyun/drinks-soups"
         assertEquals(listOf(base, drinks, western), full.order.enabled)
         fun ids(pack: String) = full.installed.getValue(pack).foods.keys
-        assertEquals(setOf("burger", "french_fries", "ramen", "fried_chicken"),
+        assertEquals(setOf("burger", "french_fries", "ramen", "fried_chicken",
+            "steak", "spaghetti", "pizza", "baked_rice", "sushi", "onigiri", "tonkatsu", "bibimbap",
+            "tteokbokki", "croissant", "toast", "egg_tart", "pineapple_bun", "bagel", "doughnut",
+            "chicken_salad", "avocado_salad"),
             ids(western).map { it.substringAfter('/') }.toSet())
         assertEquals(setOf(
             "soy_milk", "coffee", "yogurt", "hulatang", "seaweed_egg_soup", "cola", "ice_cream",
             "tomato_egg_soup", "hot_sour_soup", "mushroom_tofu_soup", "melon_rib_soup",
             "corn_chicken_soup", "radish_beef_soup", "pearl_milk_tea", "lemon_tea", "milk",
-            "orange_juice", "mango_pomelo",
+            "orange_juice", "mango_pomelo", "mushroom_soup", "fruit_platter", "oatmeal",
         ), ids(drinks).map { it.substringAfter('/') }.toSet())
         val menu = FamilyLobby(meal = Meal.LUNCH).begin().menu
         val stock = menu.stock(library = full)
