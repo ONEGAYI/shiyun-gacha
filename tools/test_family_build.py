@@ -1,10 +1,15 @@
-"""离线检查 Android 变体和任务图。只做 Gradle dry-run，不烘焙素材或生成 APK。"""
+"""离线检查 Android 变体和任务图。仅在临时工程中执行微型整包交接，不制片或生成 APK。"""
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,8 +19,11 @@ THREE = {"prepareThreeTakes", "compileThreeMaterials"}
 BOARD = {"shootAnimatic", "mixAnimatic"}
 FEAST = {"prepareFeastTable", "prepareFeastControls"}
 LEGACY = {"prepareFeastPlates", "prepareFeastInk"}
-PACKS = {"base.sypack", "drinks-soups.sypack", "western.sypack"}
 REPORTS = {"catalog.csv", "plates.json", "bowl.json"}
+PACK_SCRIPTS = {"tools/breakfast/tray_quality.py"} | {
+    f"tools/pack/{name}.py" for name in
+    ("official", "pack_list", "sypack", "tray_model", "collection", "food_cost", "handoff")
+}
 FONT = ROOT / "build/font with spaces.ttc"
 LUNCH = {"prepareLunch" + key for key in ("Canal", "Room", "Sound", "Camera")}
 
@@ -84,10 +92,11 @@ gradle.taskGraph.whenReady { graph ->
             [(it.name): it.inputs.files.files.findAll { it.name.endsWith('.wav') }*.name.sort()]
         },
         tasks: graph.allTasks.findAll { it.project == app }*.name,
-        staging: graph.allTasks.findAll { it.path == ':app:buildBasePack' }.collectMany {
-            it.outputs.files.files.collect(path)
+        syncPack: graph.allTasks.find {
+            it.path == ':app:prepareBasePack' && it instanceof org.gradle.api.tasks.Sync
+        }?.with {
+            [destination: path(it.destinationDir), sources: it.source.files.collect(path)]
         },
-        syncPack: graph.allTasks.any { it.path == ':app:prepareBasePack' && it instanceof org.gradle.api.tasks.Sync },
         imports: graph.allTasks.findAll { it.name in ['buildBasePack', 'prepareMarketAssets', 'prepareFeastControls',
             'prepareFeastPlates', 'prepareFeastInk', 'prepareDinnerBowl'] }.collectEntries {
             [(it.name): [inputs: it.inputs.files.files*.absolutePath,
@@ -103,7 +112,7 @@ gradle.taskGraph.whenReady { graph ->
 """
 
 
-def inspect(variant, *flags, release=None, manual=()):
+def inspect(variant, *flags, release=None, manual=(), root=ROOT):
     env = dict(os.environ, SHIYUN_CALLIGRAPHY=str(FONT))
     if release is None:
         env.pop("SHIYUN_OFFICIAL", None)
@@ -116,7 +125,7 @@ def inspect(variant, *flags, release=None, manual=()):
                               *([":app:lintProbe"] if variant == "Probe" else [])]
         result = subprocess.run([
             WRAPPER, "--offline", "--dry-run", "--console=plain", "-I", init, *flags, *requests,
-        ], cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        ], cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             encoding="utf-8", errors="replace")
         for line in result.stdout.splitlines():
             if not result.returncode and line.startswith("FAMILY="):
@@ -242,24 +251,93 @@ class FamilyBuild(unittest.TestCase):
             self.assertIn(name, model["marketConsumers"])
         self.assertLess(model["tasks"].index("prepareMarketAssets"), model["tasks"].index("mergeProbeAssets"))
 
-    def test_manual_base_pack_keeps_legacy_handoff_without_market_or_apk(self):
-        release = ROOT / "build/official release"
-        model = inspect("Probe", release=release, manual=(":app:prepareBasePack",))
+    def assert_pack_handoff(self, root, keys):
+        release = root / "build/official release"
+        model = inspect("Probe", release=release, manual=(":app:prepareBasePack",), root=root)
         self.assertEqual(PACKAGE, model["id"])
         self.assertEqual(["buildBasePack", "prepareBasePack"], model["tasks"])
         self.assertFalse(model["marketConsumers"])
         importer = model["imports"]["buildBasePack"]
-        self.assertEqual(["-B", "tools/pack/official.py", "prepare", str(release), str(ROOT / "app/build")],
+        self.assertEqual(["-B", "tools/pack/official.py", "prepare", str(release), str(root / "app/build")],
                          importer["args"])
-        self.assertEqual({ROOT / "art/official.lock.json", ROOT / "tools/breakfast/tray_quality.py"} |
-                         {ROOT / f"tools/pack/{name}.py" for name in
-                          ("official", "sypack", "tray_model", "collection", "food_cost", "handoff")} |
-                         {release / name for name in PACKS | REPORTS | {"catalog.json"}},
-                         set(map(Path, importer["inputs"])))
-        self.assertTrue(model["syncPack"])
-        self.assertEqual({f"build/packs/{name}" for name in PACKS} |
-                         {f"build/reports/base-pack/{name}" for name in REPORTS}, set(model["staging"]))
-        self.assertFalse(any(path.startswith(root + "/") for path in model["staging"] for root in model["assets"]))
+        packs = [f"{key}.sypack" for key in keys]
+        inputs = list(map(Path, importer["inputs"]))
+        self.assertEqual(packs, [p.name for p in inputs if p.suffix == ".sypack"])
+        self.assertEqual({root / "art/official.lock.json"} | {root / name for name in PACK_SCRIPTS} |
+                         {release / name for name in set(packs) | REPORTS | {"catalog.json"}}, set(inputs))
+        staged = {f"build/packs/{name}" for name in packs}
+        self.assertEqual(staged | {f"build/reports/base-pack/{name}" for name in REPORTS} |
+                         {"build/intermediates/official-packs.json"}, set(importer["outputs"]))
+        self.assertEqual("build/generated/base-pack/assets", model["syncPack"]["destination"])
+        self.assertEqual({path for path in staged if (root / "app" / path).is_file()},
+                         set(model["syncPack"]["sources"]))
+        self.assertNotIn(model["syncPack"]["destination"], model["assets"])
+        self.assertFalse(any(path.startswith(folder + "/") for path in staged for folder in model["assets"]))
+
+    def test_manual_base_pack_keeps_legacy_handoff_without_market_or_apk(self):
+        lock = json.loads((ROOT / "art/official.lock.json").read_bytes())
+        self.assert_pack_handoff(ROOT, lock["catalog"]["packs"])
+
+    def test_manual_pack_graph_tracks_declared_order_and_removals(self):
+        # 用临时工程改变交接清单，不碰并行构建正在用的锁、缓存和成品。
+        self.enterContext(patch.object(sys, "path", [str(ROOT / "tools/pack"), *sys.path]))
+        from test_official import make_release, official
+
+        root = Path(self.enterContext(TemporaryDirectory())).resolve()
+        for name in ("settings.gradle", "build.gradle", "gradle.properties", "app/version.properties",
+                     "art/market.lock.json", "art/market/stalls.json", *PACK_SCRIPTS,
+                     *(p.relative_to(ROOT) for p in (ROOT / "app").glob("*.gradle"))):
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name, root / name)
+        lock = root / "art/official.lock.json"
+        release = root / "build/official release"
+        cache = root / "app/build/packs"
+        assets = root / "app/build/generated/base-pack/assets/packs"
+        cache.mkdir(parents=True)
+        (cache / "local.sypack").touch()
+
+        def prepare(*, success=True):
+            result = subprocess.run(
+                [WRAPPER, "--offline", "--console=plain", ":app:prepareBasePack"], cwd=root,
+                env=dict(os.environ, SHIYUN_OFFICIAL=str(release), SHIYUN_PYTHON=sys.executable),
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+            self.assertEqual(success, result.returncode == 0, result.stdout)
+            return result.stdout
+
+        def handoff(keys):
+            with redirect_stdout(StringIO()):
+                make_release(release, keys)
+                official.pin(release, lock)
+            data = json.loads(lock.read_bytes())
+            data["packs"] = dict(reversed(data["packs"].items()))
+            lock.write_text(json.dumps(data), encoding="utf-8")
+            prepare()
+            names = {f"{key}.sypack" for key in keys}
+            self.assertEqual(names | {"local.sypack"}, {p.name for p in cache.iterdir()})
+            self.assertEqual(names, {p.name for p in assets.iterdir()})
+            for name in names:
+                self.assertEqual((release / name).read_bytes(), (assets / name).read_bytes())
+
+        handoff(["base"])
+        expanded = ["z-test", "base", "tea"]
+        handoff(expanded)
+        self.assert_pack_handoff(root, expanded)
+        # 只动新包不动锁，必须触发校验，且失败时不覆盖上次成功交接的成品。
+        original = (release / "z-test.sypack").read_bytes()
+        (release / "z-test.sypack").write_bytes(b"broken")
+        self.assertIn("z-test.sypack", prepare(success=False))
+        for folder in (cache, assets):
+            self.assertEqual(original, (folder / "z-test.sypack").read_bytes())
+        handoff(["tea", "base"])
+        (assets / "stale.sypack").touch()
+        self.assertIn(":app:buildBasePack UP-TO-DATE", prepare())
+        self.assertFalse((assets / "stale.sypack").exists())
+
+        lock.write_text(json.dumps({"format": 1, "catalog": {"packs": ["../bad"]}, "packs": {"../bad": {}}}))
+        with self.assertRaisesRegex(AssertionError, "official.lock.json"):
+            inspect("Probe", manual=(":app:prepareBasePack",), root=root)
+        model = inspect("Probe", manual=(":app:prepareMarketAssets",), root=root)
+        self.assertEqual(["prepareMarketAssets"], model["tasks"])
 
     def test_daily_compilation_has_no_production_assets_or_packaging(self):
         flags = [WRAPPER, "--offline", "--dry-run", "--console=plain",

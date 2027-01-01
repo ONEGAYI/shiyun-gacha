@@ -6,11 +6,13 @@ import ntpath
 from pathlib import Path
 import re
 import struct
+import sys
 import tempfile
 import zipfile
 
 import food_cost
 from handoff import publish_files
+from pack_list import pack_keys
 import sypack
 from sypack import require
 from tray_model import validate
@@ -50,7 +52,12 @@ def _catalog(catalog, namespace, manifests, default_pack):
             sypack.label(label, tag)
             require(tag not in tags, f"重复的标签 {tag}")
             tags[tag] = {"name": label, "facet": f"{namespace}:facet/{axis}"}
-    groups = {_segment(key, "包名"): [] for key in manifests}
+    if "packs" in source:
+        names = pack_keys(source)
+        require(set(names) == set(manifests), "catalog.packs 与资源包清单必须一一对应")
+    else:
+        names = [_segment(key, "包名") for key in manifests]
+    groups = {name: [] for name in names}
     ids, models = set(), set()
     for row in source["foods"]:
         require(isinstance(row, dict), "foods 数组中每一项须为餐品对象")
@@ -62,10 +69,13 @@ def _catalog(catalog, namespace, manifests, default_pack):
         sypack.label(row.get("name"), f"{food_id}.name")
         sypack.labels(row.get("categories"), f"{food_id}.categories")
         sypack.labels(row.get("tags"), f"{food_id}.tags")
+        require("packs" not in source or "pack" in row, f"{food_id} 必须填写 pack")
         key = row.get("pack", default_pack)
         require(isinstance(key, str) and key in groups, f"{food_id} 指向未知资源包：{key}")
         require(set(row["tags"]) <= tags.keys(), f"{model} 引用了未定义的标签")
         groups[key].append(row)
+    for name, items in groups.items():
+        require(items, f"资源包没有餐品：{name}")
     return groups, models, source["facets"], tags
 
 
@@ -91,7 +101,6 @@ def prepare(catalog: Path, root: Path, *, namespace: str, manifests: dict[str, P
 
     # 每个包在停用其他包后也能按标签筛选。同 ID 分栏与标签始终来自同一份原件。
     for name, items in groups.items():
-        require(items, f"资源包没有餐品：{name}")
         manifest = _read(manifests[name], "manifest.json")
         require(sypack.check_json("manifest.json", manifest)["id"] == f"@{namespace}/{name}",
                 f"清单 ID 与资源包不符：{name}")
@@ -128,10 +137,13 @@ def prepare(catalog: Path, root: Path, *, namespace: str, manifests: dict[str, P
 
 
 def inventory(package, rows, report, *, namespace, pack_name, append=False, special_faces=None, special_kib=None):
-    """从已验包的成品读取实际模型、槽位与 ZIP 压缩字节。"""
+    """从已验包的成品读取模型、槽位与压缩字节，检查整包解压总量。"""
     require(report.resolve() != package.resolve(), "报表不能覆盖资源包")
     report.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(package) as pack, report.open("a" if append else "w", encoding="utf-8", newline="") as out:
+        warning = food_cost.check_unpacked(pack, package.name)
+        if warning:
+            print(warning, file=sys.stderr)
         costs = food_cost.measure(pack, rows, namespace=namespace)
         triangles = {}
         writer = csv.writer(out)
@@ -159,7 +171,7 @@ def inventory(package, rows, report, *, namespace, pack_name, append=False, spec
 def build(catalog: Path, *, namespace: str, manifests: dict[str, Path], meshes: Path, lettering: Path,
           outputs: dict[str, Path], report: Path, default_pack=None, sources=None, adapters=None,
           special_faces=None, special_kib=None):
-    """按 manifests 的包顺序、catalog 内的餐品顺序，生成各包和合并的 CSV 清单。"""
+    """按目录的包顺序（未声明则沿用 manifests 顺序）和包内餐品顺序生成各包和合并的 CSV 清单。"""
     require(manifests and manifests.keys() == outputs.keys(), "资源包清单与输出必须一一对应")
     require(all(p.suffix == ".sypack" for p in outputs.values()), "输出须为 .sypack")
     targets = [*outputs.values(), report]

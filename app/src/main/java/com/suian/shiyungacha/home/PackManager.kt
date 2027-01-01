@@ -94,7 +94,7 @@ internal fun PackManager(
             }, color = Pantry.seal, fontSize = 15.sp)
             val canImportBundles = !state.dirty && bundles.isNotEmpty() && library.damage == null
             if (library.installed.isNotEmpty() || library.damage == null && !state.canOpenMarket) {
-                val migration = if (canImportBundles && BundledPack.DRINKS_SOUPS in bundles)
+                val migration = if (canImportBundles && bundles == BundledPack.legacy.toSet())
                     library.drinksMigrationNote(state.fromMenu) else null
                 SettingNote(migration ?: when {
                     library.installed.isEmpty() && bundles.isNotEmpty() ->

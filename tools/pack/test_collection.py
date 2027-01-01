@@ -1,6 +1,7 @@
 """只给外部作者目录、TR01 和题字，从套件 API 验到资源包与清单。"""
+from contextlib import redirect_stderr
 import csv
-from io import BytesIO
+from io import BytesIO, StringIO
 import json
 from pathlib import Path
 import struct
@@ -115,6 +116,47 @@ class CollectionTest(unittest.TestCase):
             self.build(default_pack="snacks")
         for path, expected in backup.items():
             self.assertEqual(expected, path.read_bytes())
+
+    def test_declared_packs_drive_order_without_losing_default_pack_tags(self):
+        self.add_pack("bakery")
+        self.source["packs"] = ["bakery", "snacks"]
+        self.source["foods"][0]["pack"] = "snacks"
+        self.source["foods"][1]["pack"] = "bakery"
+        self.build(default_pack="snacks")
+        with self.report.open(encoding="utf-8") as report:
+            self.assertEqual(["bakery", "snacks"], [r["pack"] for r in csv.DictReader(report)])
+        with ZipFile(self.outputs["snacks"]) as archive:
+            self.assertIn("assets/campus/tag/plain.json", archive.namelist())
+
+    def test_declared_packs_require_explicit_membership_and_matching_nonempty_groups(self):
+        self.source["packs"] = ["snacks"]
+        with self.assertRaisesRegex(ValueError, "waffle.*pack"):
+            self.build(default_pack="snacks")
+        for row in self.source["foods"]:
+            row["pack"] = "snacks"
+        self.source["packs"].append("bakery")
+        with self.assertRaisesRegex(ValueError, "packs.*清单"):
+            self.build()
+        self.add_pack("bakery")
+        with self.assertRaisesRegex(ValueError, "没有餐品.*bakery"):
+            self.build()
+        self.source["packs"].pop()
+        with self.assertRaisesRegex(ValueError, "packs.*清单"):
+            self.build()
+        self.assertFalse(self.report.exists())
+
+    def test_inventory_warns_without_changing_the_report_or_blocking_delivery(self):
+        self.build()
+        package = self.outputs["snacks"]
+        expected = self.report.read_bytes()
+        with ZipFile(package) as archive:
+            entries = archive.infolist()
+            # 仅替换共享文件的容量信息，仍从小包读取实际餐品和压缩大小。
+            archive.getinfo("manifest.json").file_size += 96 * 1024 * 1024 - sum(e.file_size for e in entries)
+        with patch.object(ZipFile, "infolist", return_value=entries), redirect_stderr(StringIO()) as log:
+            collection.inventory(package, self.source["foods"], self.report, namespace="campus", pack_name="snacks")
+        self.assertRegex(log.getvalue(), r"预警.*snacks\.sypack.*100663296 B")
+        self.assertEqual(expected, self.report.read_bytes())
 
     def test_busy_target_rolls_back_replaced_and_new_outputs(self):
         self.add_pack("bakery")

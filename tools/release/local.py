@@ -26,7 +26,7 @@ def run(argv=None):
     p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     p.add_argument("tag", help="已经进入 main 的标签，如 v1.2.3")
     p.add_argument("--offline", action="store_true", help="只让 Gradle 使用本机缓存")
-    p.add_argument("--check-legacy", action="store_true", help="额外核对旧三包和出厂报告，运行旧包兼容测试")
+    p.add_argument("--check-legacy", action="store_true", help="额外核对锁定的整包和出厂报告，运行旧包兼容测试")
     p.add_argument("--publish", action="store_true", help="正式签名并发布 APK 和制作套件")
     p.add_argument("--keystore", type=Path, help="仓库外的正式 PKCS12 文件")
     p.add_argument("--credential", type=Path, help="可选，当前 Windows 账户加密保存的 PSCredential XML")

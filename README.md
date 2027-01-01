@@ -127,7 +127,7 @@
 | 生成共用的模型、纹理、动作和界面图 | `.\gradlew.bat :app:generateStageVisuals` |
 | [还原原件](docs/archive-originals.md)后为原版单抽和独立审片生成完整舞台（含旧混音） | `.\gradlew.bat :app:generateStage` |
 | 校验市场目录和 16 道精选 | `.\gradlew.bat :app:prepareMarketAssets` |
-| 单独复核旧三包及[出厂报告](docs/base-pack.md#准备随附包) | `.\gradlew.bat :app:prepareBasePack` |
+| 单独复核清单中的全部整包及[出厂报告](docs/base-pack.md#准备随附包) | `.\gradlew.bat :app:prepareBasePack` |
 | 只生成早雀部件、动作谱、帘沿与分轨 | `.\gradlew.bat :app:prepareSparrow` |
 | 只生成午餐摄影表、场景与分轨 | `.\gradlew.bat :app:prepareLunch` |
 | 只生成折夜纸片、折页轨迹与分轨 | `.\gradlew.bat :app:prepareDinner :app:prepareFoldAudio` |

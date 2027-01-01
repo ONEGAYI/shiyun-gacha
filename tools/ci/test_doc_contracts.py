@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 from tools.archive.originals import ORIGINALS
+from tools.pack.pack_list import locked_pack_keys
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -122,16 +123,21 @@ class DocContractsTest(unittest.TestCase):
             self.assertEqual(path.startswith("art/audio/") and path.endswith(".wav"),
                              path in str(failure.exception), path)
 
-    def test_migration_table_matches_catalog(self):
+    def test_production_tables_match_declared_pack_order_and_membership(self):
         lock = json.loads(read(OFFICIAL_LOCK))
-        self.assertIs(type(lock["format"]), int, f"{OFFICIAL_LOCK} 格式版本应为整数")
-        self.assertEqual(1, lock["format"], f"{OFFICIAL_LOCK} 不是支持的快照格式")
+        keys = locked_pack_keys(lock)
+        foods = lock["catalog"]["foods"]
         document = read("docs/base-pack.md")
-        manifests = {key: pack["manifest"] for key, pack in lock["packs"].items()}
-        rows = self.table("docs/base-pack.md", document, ("随附包", "包 ID", "包版本"))
-        self.assertCountEqual([(m["name"], m["id"], m["version"]) for m in manifests.values()], rows,
-                              f"docs/base-pack.md 的随附包与 {OFFICIAL_LOCK} 不符")
-        self.check_catalog(lock["catalog"]["foods"], {k: m["name"] for k, m in manifests.items()}, document)
+        manifests = {key: lock["packs"][key]["manifest"] for key in keys}
+        counts = {key: 0 for key in keys}
+        for food in foods:
+            self.assertIn(food.get("pack"), counts, f"{food['id']} 没有明确的整包归属")
+            counts[food["pack"]] += 1
+        self.assertTrue(all(counts.values()), f"{OFFICIAL_LOCK} 中存在空包")
+        rows = self.table("docs/base-pack.md", document, ("制作整包", "包 ID", "包版本", "餐品数"))
+        self.assertEqual([(m["name"], m["id"], m["version"], str(counts[k])) for k, m in manifests.items()],
+                         rows, f"docs/base-pack.md 的整包顺序或内容与 {OFFICIAL_LOCK} 不符")
+        self.check_catalog(foods, {k: m["name"] for k, m in manifests.items()}, document)
 
     def test_archive_needs_seven_distinct_exact_paths_in_each_list(self):
         paths = [f"art/试镜/{i}.png" for i in range(7)]

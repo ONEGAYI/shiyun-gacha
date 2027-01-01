@@ -1,9 +1,11 @@
 """锁定或接收食品仓 build/release/ 下的成品。只读本地文件，不制作餐品。"""
 import argparse
 from contextlib import ExitStack
+import csv
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
@@ -11,14 +13,17 @@ from zipfile import BadZipFile, ZipFile
 
 import sypack
 from handoff import publish_files
+from pack_list import locked_pack_keys, pack_keys
 from sypack import require
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "breakfast"))
 LOCK = HERE.parents[1] / "art/official.lock.json"
-PACKS = ("base", "drinks-soups", "western")
 REPORTS = ("catalog.csv", "plates.json", "bowl.json")
-OUTPUTS = {name + ".sypack": "packs" for name in PACKS} | {p: "reports/base-pack" for p in REPORTS}
+
+
+def _outputs(names):
+    return {name + ".sypack": "packs" for name in names} | {p: "reports/base-pack" for p in REPORTS}
 
 
 def _read_json(path):
@@ -120,30 +125,61 @@ def _check_pack(path, rows, facets, tags):
     return manifest
 
 
-def _stage(release, work):
+def _same_json(a, b):
+    # Python 的对象相等会把 true、1 和 1.0 视为相同的格式版本。
+    return json.dumps(a, sort_keys=True, allow_nan=False) == json.dumps(b, sort_keys=True, allow_nan=False)
+
+
+def _old_pack_order(report):
+    # 旧目录没有包序。按已锁定的 CSV 中各包首行恢复，后续仍逐字节比对整份实测报告。
+    with report.open(encoding="utf-8", newline="") as source:
+        try:
+            return list(dict.fromkeys(row.get("pack") for row in csv.DictReader(source)))
+        except csv.Error as error:
+            raise ValueError(f"{report.name}：{error}") from error
+
+
+def _stage(release, work, locked=None):
+    import collection
+
     # 只校验将要安装的快照；原目录即使在检查后被换掉，也不会混入未验文件。
-    for file in ("catalog.json", *OUTPUTS):
+    def receive(file):
         source = release / file
         _input(source)
         shutil.copyfile(source, work / file)
+        return work / file
 
-    import collection
-
-    catalog = work / "catalog.json"
-    groups, models, facets, tags = collection._catalog(catalog, "shiyun", PACKS, "base")
+    catalog = receive("catalog.json")
+    data = _read_json(catalog)
+    reports = {file: _digest(receive(file)) for file in REPORTS}
+    default_pack = None
+    if locked is None:
+        names = pack_keys(data)
+    else:
+        expected = locked.get("reports")
+        require(isinstance(expected, dict) and expected.keys() == reports.keys(), "锁内报告清单不符")
+        for file, digest in reports.items():
+            require(expected[file] == digest, f"{file} 的 SHA-256 与锁不符")
+        snapshot = locked.get("catalog")
+        # 只有重放同一份旧快照才沿用当时的包顺序和缺省归属。pin 不推断清单。
+        if isinstance(snapshot, dict) and "packs" not in snapshot:
+            locked = dict(locked, catalog=dict(snapshot, packs=_old_pack_order(work / "catalog.csv")))
+            default_pack = "base"
+        names = locked_pack_keys(locked)
+        require(_same_json(snapshot, data), "catalog.json 与锁不符")
+    groups, models, facets, tags = collection._catalog(catalog, "shiyun", names, default_pack)
     _check_quality(work / "plates.json", models - {"braise"})
     _check_quality(work / "bowl.json", models & {"braise"})
     measured = work / "measured.csv"
     packs = {}
     for name, rows in groups.items():
-        package = work / (name + ".sypack")
+        package = receive(name + ".sypack")
         manifest = _check_pack(package, rows, facets, tags)
         collection.inventory(package, rows, measured, namespace="shiyun", pack_name=name, append=bool(packs),
                              special_faces={"braise": 72_000}, special_kib={"egg": 900, "braise": 1600})
         packs[name] = {"manifest": manifest, "sha256": _digest(package)}
-    require(measured.read_bytes() == (work / "catalog.csv").read_bytes(), "catalog.csv 与三包实测清单不符")
-    return {"format": 1, "catalog": _read_json(catalog), "packs": packs,
-            "reports": {file: _digest(work / file) for file in REPORTS}}
+    require(measured.read_bytes() == (work / "catalog.csv").read_bytes(), "catalog.csv 与整包实测清单不符")
+    return {"format": 1, "catalog": data, "packs": packs, "reports": reports}
 
 
 def _legacy(root, work, catalog):
@@ -152,10 +188,10 @@ def _legacy(root, work, catalog):
 
     result = {}
     with ExitStack() as stack:
-        archives = {k: stack.enter_context(ZipFile(work / (k + ".sypack"))) for k in PACKS}
+        archives = {k: stack.enter_context(ZipFile(work / (k + ".sypack"))) for k in pack_keys(catalog)}
         for row in catalog["foods"]:
             key = row["model"]
-            pack = archives[row.get("pack", "base")]
+            pack = archives[row["pack"]]
             folder = f"assets/shiyun/food/{row['id']}/"
             mesh, ink = ("dinner-bowl", "dinner-bowl") if key == "braise" else ("feast-trays", "feast-signs")
             paths = {f"{mesh}/assets/feast/mesh/{key}.tray": "model.tray",
@@ -189,48 +225,57 @@ def pin(release, lock=LOCK):
         publish_files({lock: data.encode("utf-8")})
 
 
-def _check_lock(locked, actual):
-    def same_json(a, b):
-        # Python 的对象相等会把 true、1 和 1.0 视为相同的格式版本。
-        return json.dumps(a, sort_keys=True, allow_nan=False) == json.dumps(b, sort_keys=True, allow_nan=False)
-
-    require(isinstance(locked, dict) and type(locked.get("format")) is int and locked["format"] == 1,
-            "official.lock.json 格式版本不符")
-    require(same_json(locked.get("catalog"), actual["catalog"]), "catalog.json 与锁不符")
-    packs, reports = locked.get("packs"), locked.get("reports")
-    require(isinstance(packs, dict) and packs.keys() == actual["packs"].keys(), "锁内三包清单不符")
-    require(isinstance(reports, dict) and reports.keys() == actual["reports"].keys(), "锁内报告清单不符")
+def _check_packs(locked, actual):
     for name, info in actual["packs"].items():
-        old = packs[name]
-        require(isinstance(old, dict) and same_json(old.get("manifest"), info["manifest"]),
+        old = locked["packs"][name]
+        require(isinstance(old, dict) and _same_json(old.get("manifest"), info["manifest"]),
                 f"{name}.sypack 的清单或版本（{info['manifest']['version']}）与锁不符")
         require(old.get("sha256") == info["sha256"], f"{name}.sypack 的 SHA-256 与锁不符")
-    for file, digest in actual["reports"].items():
-        require(reports[file] == digest, f"{file} 的 SHA-256 与锁不符")
+
+
+def _install(release, build, work, packs):
+    def target(directory, file):
+        dest = build / directory / file
+        require(not dest.is_symlink() and dest.resolve() == build.resolve() / directory / file
+                and (not dest.exists() or dest.is_file()) and dest.parent.resolve() != release.resolve(),
+                f"{dest} 须为构建目录中的普通文件，不能覆盖发布输入")
+        return dest
+
+    staged = {target(directory, file): work / file for file, directory in _outputs(packs).items()}
+    receipt = target("intermediates", "official-packs.json")
+    if receipt.exists():
+        _input(receipt)
+        previous = _read_json(receipt)
+        require(isinstance(previous, dict) and all(isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v)
+                                                   for v in previous.values()), f"{receipt} 交接记录无效")
+        # 只清理上次成功交付、此后未变的旧件，不能靠文件名推断归属。
+        for key in pack_keys({"packs": list(previous)}):
+            if key not in packs:
+                old = target("packs", key + ".sypack")
+                if old.exists() and old.stat().st_size <= sypack.MAX_BYTES and _digest(old) == previous[key]:
+                    staged[old] = None
+    current = {key: info["sha256"] for key, info in packs.items()}
+    staged[receipt] = (json.dumps(current, indent=2) + "\n").encode("utf-8")
+    publish_files(staged)
 
 
 def prepare(release, build, lock=LOCK):
     require(lock.is_file(), f"请恢复应用仓的锁文件：{lock}")
     locked = _read_json(lock)
+    require(isinstance(locked, dict), "official.lock.json 须为对象")
     build.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=build) as temp:
         work = Path(temp)
-        _check_lock(locked, _stage(release, work))
-        staged = {}
-        for file, directory in OUTPUTS.items():
-            dest = build / directory / file
-            require(not dest.is_symlink() and dest.resolve().is_relative_to(build.resolve())
-                    and (not dest.exists() or dest.is_file()) and dest.resolve() != (release / file).resolve(),
-                    f"{dest} 须为构建目录中的普通文件，不能覆盖发布输入")
-            staged[dest] = work / file
-        publish_files(staged)
+        actual = _stage(release, work, locked)
+        _check_packs(locked, actual)
+        _install(release, build, work, actual["packs"])
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("pin", help="维护者验收新一批成品并更新锁").add_argument("release", type=Path)
-    receive = commands.add_parser("prepare", help="核对锁并安装三包和报告，不改锁")
+    receive = commands.add_parser("prepare", help="核对锁并安装整包和报告，不改锁")
     receive.add_argument("release", type=Path)
     receive.add_argument("build", type=Path)
     args = parser.parse_args()

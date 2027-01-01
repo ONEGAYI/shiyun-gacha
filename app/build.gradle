@@ -261,30 +261,49 @@ tasks.matching {
                 'generateProbeLintReportModel', 'lintAnalyzeProbe']
 }.configureEach { dependsOn marketTask }
 
-// 旧三包与验收报告保留手工交接入口，不再挂载到 APK 或家庭版任务图。
+// 仅手工交接整包时才解析包名，家庭版任务图只需要市场锁。
 def packLock = rootProject.file('art/official.lock.json')
 def officialAssets = layout.buildDirectory.dir('generated/base-pack/assets')
-def archives = ['base.sypack', 'drinks-soups.sypack', 'western.sypack']
+def archives = providers.provider {
+    def lock = new groovy.json.JsonSlurper().parse(packLock, 'UTF-8')
+    if (!(lock instanceof Map) || !(lock.format instanceof Integer) || lock.format != 1 ||
+            !(lock.catalog instanceof Map) || !(lock.packs instanceof Map)) {
+        throw new GradleException('请恢复 art/official.lock.json 的整包清单')
+    }
+    // 仅兼容早于 catalog.packs 的锁，交接脚本还会核对原目录是否同为旧格式。
+    def keys = lock.catalog.containsKey('packs') ? lock.catalog.packs : lock.packs.keySet().toList()
+    if (!(keys instanceof List) || !keys || keys.size() != lock.packs.size() ||
+            !keys.every { it instanceof String && it ==~ /[a-z0-9_-]{1,60}/ &&
+                !(it ==~ /con|prn|aux|nul|(?:com|lpt)[1-9]/) } || keys.toSet() != lock.packs.keySet()) {
+        throw new GradleException('art/official.lock.json 的 catalog.packs 包名无效、重复或与锁不符')
+    }
+    keys.collect { it + '.sypack' }
+}
 def reports = ['catalog.csv', 'plates.json', 'bowl.json']
-def officialFiles = archives.collect { layout.buildDirectory.file("packs/$it") }
+def officialFiles = archives.map { names ->
+    def folder = layout.buildDirectory.dir('packs').get()
+    names.collect { folder.file(it) }
+}
 def bakePack = tasks.register('buildBasePack', Exec) {
     group = 'art'
     workingDir rootProject.projectDir
     def python = providers.environmentVariable('SHIYUN_PYTHON').getOrElse('python')
     inputs.property('python', python)
     inputs.file(packLock)
-    inputs.files(rootProject.files('tools/pack/official.py', 'tools/pack/collection.py', 'tools/pack/handoff.py',
+    inputs.files(rootProject.files('tools/pack/official.py', 'tools/pack/pack_list.py',
+        'tools/pack/collection.py', 'tools/pack/handoff.py',
         'tools/pack/food_cost.py', 'tools/pack/sypack.py', 'tools/pack/tray_model.py',
         'tools/breakfast/tray_quality.py')).withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.files((archives + reports + 'catalog.json').collect { new File(releaseDir, it) })
+    inputs.files(archives.map { names -> (names + reports + 'catalog.json').collect { new File(releaseDir, it) } })
     outputs.files(officialFiles, reports.collect { layout.buildDirectory.file("reports/base-pack/$it") })
+    outputs.file(layout.buildDirectory.file('intermediates/official-packs.json'))
     environment 'PYTHONUTF8', '1'
     commandLine python, '-B', 'tools/pack/official.py', 'prepare', releaseDir, layout.buildDirectory.get().asFile
 }
 tasks.register('prepareBasePack', Sync) {
     group = 'art'
     dependsOn bakePack
-    outputs.upToDateWhen { exactFiles(officialAssets, archives.collect { "packs/$it".toString() }) }
+    outputs.upToDateWhen { exactFiles(officialAssets, archives.get().collect { "packs/$it".toString() }) }
     from(officialFiles) { into 'packs' }
     into officialAssets
 }

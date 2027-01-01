@@ -40,9 +40,9 @@ def assets():
                     if n in STATIC or n == "menu.json" or re.fullmatch(r"food/[a-z0-9_-]+\.webp", n)}
     from menu_catalog import menu_assets
     folder = Path(__file__).resolve().parent/"static"
-    pack = folder.parents[2]/"app/build/packs/base.sypack"
+    pack = folder.parents[2]/"app/build/packs"
     base = {n:(folder/n).read_bytes() for n in STATIC if (folder/n).is_file()}
-    return base | menu_assets(pack if pack.is_file() else None)
+    return base | menu_assets(pack if pack.is_dir() else None)
 
 
 def interval(value, length):

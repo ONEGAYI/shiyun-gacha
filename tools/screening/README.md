@@ -16,7 +16,7 @@ python -B tools/screening/room_server.py --background --open
 
 ## 像在手机上一样搜菜
 
-[官方菜单](http://127.0.0.1:47652/#menu)按应用[锁定的菜品目录](../../art/official.lock.json)顺序列出「食运家常」「饮品与汤」「西餐」三个包里的菜。它只供查阅，不读取或同步手机上的私人餐单。
+[官方菜单](http://127.0.0.1:47652/#menu)按应用[锁定的菜品目录](../../art/official.lock.json)顺序列出全部官方餐品。它只供查阅，不读取或同步手机上的私人餐单。
 
 - 搜菜名、分类、标签或餐品 ID。空格分开的关键词要全部匹配，英文不区分大小写。
 - 按「类别、口味、做法、食材」分栏筛选。搜索和各栏条件同时生效。比如搜「咸鲜 蒸制」，再选「食材 → 水产」，就能看到水晶虾饺和肠粉。
@@ -66,8 +66,9 @@ $dest = "build/screening-room"
 python -B tools/screening/package_room.py $dest --menu-pack app/build/packs
 ~~~
 
-- **源码预览**：启动时从 `app/build/packs/` 下的 `base.sypack`、`drinks-soups.sypack` 和 `western.sypack` 读取各自的菜单小图。缺包或缺图时整份菜单切换到文字版，不影响放映。
-- **离线打包**：也可沿用 `--menu-pack app/build/packs/base.sypack`，自动读取同目录的主题包。旧单包只要包含当前目录的全部小图，仍可单独指定。指定的包不完整时会报错并保留原程序；省略 `--menu-pack` 则只带文字。
+- **源码预览**：启动时按锁中 `catalog.packs` 的顺序读取 `app/build/packs/` 下的同名 `.sypack`。每道菜只取其所属包里的小图，缺包或缺图时整份菜单切换到文字版，不影响放映。
+- **离线打包**：推荐像上例一样指定目录，按同一份清单取图。缺包或缺图会报错并保留原程序；省略 `--menu-pack` 则只带文字。
+- **沿用旧命令**：也可直接指定文件，如 `--menu-pack app/build/packs/base.sypack`。若该文件含全部小图，就按旧单包使用；否则从同目录读取清单里的其他包。
 
 打包只更新 `Shiyun-Screening.pyz` 和两个 `.cmd` 脚本，不带资源包原件、3D 模型、实拍、样片、索引或缓存。
 

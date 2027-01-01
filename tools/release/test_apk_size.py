@@ -53,7 +53,8 @@ class ApkSizeTests(unittest.TestCase):
         self.assertEqual(len(base), groups["base_pack"]["stored_bytes"])
         self.assertEqual(len(base), groups["base_pack"]["raw_bytes"])
         self.assertEqual(3, groups["v1_signing"]["stored_bytes"])
-        self.assertEqual(11, groups["other"]["stored_bytes"])
+        self.assertEqual(5, groups["other_packs"]["parts"]["more.sypack"]["stored_bytes"])
+        self.assertEqual(6, groups["other"]["stored_bytes"])
         self.assertEqual(4121 + len(base), result["raw_bytes"])
         for key in ("stored_bytes", "raw_bytes"):
             self.assertEqual(result[key], sum(entry[key] for entry in result["entries"]))
@@ -73,7 +74,7 @@ class ApkSizeTests(unittest.TestCase):
         self.assertEqual(4, data["current"]["issue_count"])
         self.assertEqual(1, data["baseline"]["issue_count"])
         for key, size, before in [("base_pack", 4, 8), ("drinks_soups_pack", 3, 0),
-                                  ("western_pack", 6, 0), ("other", 5, 0)]:
+                                  ("western_pack", 6, 0), ("other_packs", 5, 0)]:
             self.assertEqual(size, data["current"]["groups"][key]["stored_bytes"])
             self.assertEqual(before, data["baseline"]["groups"][key]["stored_bytes"])
         self.assertEqual(18, data["current"]["stored_bytes"])
@@ -81,6 +82,20 @@ class ApkSizeTests(unittest.TestCase):
         self.assertRegex(table, r"食运家常[^\n]*\| -4 \|")
         self.assertRegex(table, r"饮品与汤[^\n]*\| \+3 \|")
         self.assertRegex(table, r"西餐[^\n]*\| \+6 \|")
+
+    def test_other_packs_are_accounted_by_filename_even_if_only_in_the_baseline(self):
+        old = self.apk(("assets/packs/retired.sypack", b"old"), name="前版.apk")
+        new = self.apk(("assets/packs/seasonal.sypack", b"more"),
+                       ("assets/packs/breakfast.sypack", b"egg"))
+        data = apk_size.report(new, old)
+        self.assertFalse(data["passed"])
+        self.assertEqual(2, data["current"]["issue_count"])
+        packs = data["current"]["groups"]["other_packs"]
+        self.assertEqual(7, packs["stored_bytes"])
+        self.assertEqual({"seasonal.sypack", "breakfast.sypack"}, set(packs["parts"]))
+        table = apk_size.markdown(data)
+        self.assertRegex(table, r"retired\.sypack[^\n]*\| -3 \|")
+        self.assertRegex(table, r"seasonal\.sypack[^\n]*\| \+4 \|")
 
     def test_market_size_is_only_featured_archives_previews_and_index_not_stage(self):
         old = self.apk(("assets/packs/base.sypack", b"base"), name="旧单包.apk")

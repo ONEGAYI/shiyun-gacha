@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/pack"))
 from handoff import publish_files
 
-SDK_VERSION = "1.1.0"
+SDK_VERSION = "1.2.0"
 FILES = (
     "shiyun-pack.cmd",
     "tools/pack/cli.py",
@@ -24,6 +24,7 @@ FILES = (
     "tools/pack/lettering.py",
     "tools/pack/collection.py",
     "tools/pack/food_cost.py",
+    "tools/pack/pack_list.py",
     "tools/pack/handoff.py",
     "tools/pack/market_publish.py",
     # 只交付通用造型和手机出厂检查，配方、餐品目录及场景导出留给各自的作者。

@@ -67,8 +67,8 @@ from pathlib import Path
 import sys
 
 kit = Path(sys.argv[1]).resolve()
-if (kit / "SDK_VERSION").read_text(encoding="utf-8").strip() != "1.1.0":
-    raise SystemExit("这份配方使用食运制作套件 1.1.0")
+if (kit / "SDK_VERSION").read_text(encoding="utf-8").strip() != "1.2.0":
+    raise SystemExit("这份配方使用食运制作套件 1.2.0")
 sys.path[:0] = [str(kit / "tools/pack"), str(kit / "tools/breakfast")]
 
 import collection
@@ -123,6 +123,36 @@ python -B "../kit/tools/pack/cli.py" validate build/snacks.sypack
 | `build/catalog.csv` | [组包器](collection.py)按餐品列出模型键、完整 ID、顶点、面数、图片字节数和压缩后体积。[预算](food_cost.py)按单菜和整包分别检查。 |
 | `build/mesh/skewer.tray`、`build/feast/ink/skewer.png` | [网格](../breakfast/tray_core.py)和[题字](lettering.py)按模型键配对。成品中分别叫 `model.tray`、`lettering.png`，另有从实模绘制的 `preview.webp`。 |
 
-**再加一道**：在 `foods` 数组追加餐品，用[造型工具](../breakfast/kitchen.py)制作同名模型键的另一份 `.tray`，放进 `mesh` 后再调用 `mobile_trays.run`。目录需要列全本批次的模型，删菜或改模型键时换用干净的工作目录，避免混入旧件。多包时，给每道菜写 `"pack": "snacks"` 这样的归属键，在 `manifests` 和 `outputs` 分别为每个键提供清单和输出路径。
+**再加一道**：在 `foods` 数组追加餐品，用[造型工具](../breakfast/kitchen.py)制作同名模型键的另一份 `.tray`，放进 `mesh` 后再调用 `mobile_trays.run`。目录需要列全本批次的模型，删菜或改模型键时换用干净的工作目录，避免混入旧件。
 
 如果脚本或校验报错，先处理错误再发包；磁盘上原来的成品可能还是上一次成功的版本。
+
+## 按目录分包
+
+想把三色团子和新做的饮品分别发给家人？套件 1.2.0 可以从同一份目录生成多个独立包。上面的单包示例不用改；准备拆包时再做以下调整。
+
+1. 在 `catalog.json` 顶层加 `"packs": ["snacks", "drinks"]`。这是制包和合并报表的顺序，包内仍按 `foods` 排列。至少声明一个包，短 ID 不重复，只用 1–60 个小写英文字母、数字、下划线或连字符，避开 `con`、`aux` 等 Windows 保留名。
+2. 给团子加 `"pack": "snacks"`，给饮品加 `"pack": "drinks"`。每道菜必须指定一个已声明的包，每个包至少有一道菜。移动餐品时保留原餐品 ID。
+3. 把原清单改名为 `snacks.json`，再建 `drinks.json`，两份清单的 `id` 分别为 `@campus/snacks` 和 `@campus/drinks`。用下面的代码替换脚本末尾的 `collection.build(...)`，先校验短 ID 再拼文件名。
+
+~~~python
+from pack_list import pack_keys
+from sypack import unique
+
+keys = pack_keys(json.loads(catalog.read_text(encoding="utf-8"), object_pairs_hook=unique))
+collection.build(
+    catalog,
+    namespace="campus",
+    manifests={k: Path(f"{k}.json") for k in keys},
+    meshes=mesh,
+    lettering=out / "feast/ink",
+    outputs={k: out / f"{k}.sypack" for k in keys},
+    report=out / "catalog.csv",
+)
+~~~
+
+`pack_keys(catalog)` 只检查包名数组，返回有序元组。核对交接锁时，`pack_list.locked_pack_keys(lock)` 还要求 `format` 为整数 `1`、锁内 `packs` 的键与 `catalog.packs` 一一对应。两者只用标准库，校验失败抛出 `ValueError`。清单内容和成品仍须另验。
+
+未声明 `packs` 的旧脚本仍按 `manifests` 顺序制包，可用 `default_pack` 接收未指定归属的餐品。声明后，`default_pack` 只决定哪个包收齐全部标签，不能代填餐品归属。
+
+**容量预警**：按每包所有文件的解压总量计算，含共享标签等文件。达到 96 MiB 时会提示包名和实际体积，仍可出包，建议在继续加菜前拆分。压缩前后任一大小超过 128 MiB 都会停止，单菜和整包的压缩预算仍须分别满足。

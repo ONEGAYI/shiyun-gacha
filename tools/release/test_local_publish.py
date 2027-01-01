@@ -117,7 +117,7 @@ class LocalPublishTests(unittest.TestCase):
             with self.subTest(tag=tag, commit=commit), self.assertRaises(ValueError):
                 local_publish.preflight(tag, commit)
         legacy = {"shiyun-base-0.9.2.sypack": b"pack", "shiyun-drinks-soups-1.0.0.sypack": b"tea",
-                  "shiyun-western-2.0.1.sypack": b"burger"}
+                  "shiyun-western-2.0.1.sypack": b"burger", "shiyun-seasonal-1.0.0.sypack": b"new"}
         for changed, remove in [({"extra": b"x"}, ""), ({"notes.md": b"  "}, ""),
                                 *(({}, name) for name in self.inputs),
                                 *(({name: b""}, "") for name in self.inputs),

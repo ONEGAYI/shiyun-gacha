@@ -37,10 +37,9 @@ def build(tag: str, output: Path, offline: bool, *, check_legacy: bool = False) 
     def run(*argv):
         subprocess.run(argv, cwd=dist.ROOT, env=env, check=True)
 
-    # 旧三包只做兼容验收，不能让之前的终端环境悄悄选中另一批输入。
-    historical = {"SHIYUN_BASE_PACK": "base", "SHIYUN_DRINKS_SOUPS_PACK": "drinks-soups",
-                  "SHIYUN_WESTERN_PACK": "western"}
-    for key in historical:
+    # 整包只做兼容验收，移除终端遗留的目录、锁及旧版逐包覆盖路径。
+    for key in ("SHIYUN_PACK_DIR", "SHIYUN_OFFICIAL_LOCK", "SHIYUN_BASE_PACK",
+                "SHIYUN_DRINKS_SOUPS_PACK", "SHIYUN_WESTERN_PACK"):
         env.pop(key, None)
     prepare = [":app:prepareMarketAssets"]
     if check_legacy:
@@ -56,7 +55,8 @@ def build(tag: str, output: Path, offline: bool, *, check_legacy: bool = False) 
         env = dict(env, SHIYUN_MARKET_ASSETS=str(dist.BUILD / "generated/market/assets/market"),
                    SHIYUN_EGG_PATTERN=str(Path(patterns) / "shiyun-red.sypack"))
         if check_legacy:
-            env.update({key: str(dist.BUILD / f"packs/{name}.sypack") for key, name in historical.items()})
+            env.update(SHIYUN_PACK_DIR=str(dist.BUILD / "packs"),
+                       SHIYUN_OFFICIAL_LOCK=str(dist.ROOT / "art/official.lock.json"))
         run(*python, "-m", "unittest", "discover", "-s", "tools/pack", "-p", "test_*.py", "-v")
         run(*python, "tools/test_family_build.py", "-v")
         # 实包来自环境变量，不在单测任务的增量输入里。只重跑单测，三餐和食器复用 Gradle 任务图。
