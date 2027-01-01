@@ -13,17 +13,9 @@
 | `shiyun-pack-kit-vX.Y.Z.zip` | 电脑上完整解压，根目录有 `README.md`、`shiyun-pack.cmd` 和 `SDK_VERSION`。 |
 | `shiyun-vX.Y.Z.apk` | 在手机上安装，导入做好的资源包并查看菜品。 |
 
-下面三种是可单独转发的旧版整包，不是新 APK 的必备附件。官方餐品的制作与交付见[餐品仓](https://github.com/ONEGAYI/shiyun-food)。
-
-| 整包 | 内容 |
-| --- | --- |
-| `shiyun-base-<包版本>.sypack` | 「食运家常」，含茶叶蛋及豆浆油条等。 |
-| `shiyun-drinks-soups-<包版本>.sypack` | 「饮品与汤」，含单杯豆浆、咖啡、可乐和冰淇淋等。 |
-| `shiyun-western-<包版本>.sypack` | 「西餐、日韩与烘焙」，含牛排、寿司、石锅拌饭、烘焙和沙拉等。 |
-
 电脑准备 **Python 3.13**。不需要 Android SDK、Blender 或工程源码。若本地打不开发布页，可请可信的人转交原文件。准备好所需文件和依赖后，制作、安装、断网重开和抽取都不需要代理、账号或网络。
 
-**版本看哪里**：发布附件的文件名沿用应用版本。制作套件单独计版，以解压后的 `SDK_VERSION` 为准。自己的包版本写在 `manifest.json` 里，三者不用相同。
+**版本看哪里**：工具包文件名沿用应用版本。制作套件单独计版，以解压后的 `SDK_VERSION` 为准。自己的包版本写在 `manifest.json` 里，三者不用相同。
 
 ## 第一次做包
 
@@ -72,19 +64,31 @@ python -m pip install -r tools/art/requirements.txt
 
 想自己写配方、渲染预览并批量造包，改用 `tools/art/requirements-sdk.txt`，它会一起安装上述两个库和 Numba。按[三色团子示例](../tools/pack/SDK.md)在套件外建一个目录，制作自有模型、标签、题字和手机画质报告。套件不带官方餐品原件。
 
+套件 1.2.0 支持[按目录分包](../tools/pack/SDK.md#按目录分包)：用 `catalog.json` 的 `packs` 数组列出包名和顺序，给每道菜填 `pack`。组包时单包解压总量达到 96 MiB 会提示拆包，不会中断；压缩前后各自的上限仍是 128 MiB。已有单包脚本无需新增字段。
+
 **离线装依赖**：工具包不含 Python 解释器或依赖安装包。先在系统、架构和 Python 版本相同的联网电脑执行 `python -m pip download --only-binary=:all: -r tools/art/requirements.txt -d wheels`。把 `wheels` 文件夹拷到离线电脑的解压目录，在那里执行 `python -m pip install --no-index --find-links wheels -r tools/art/requirements.txt`。要跑三色团子示例，两条命令都把 `requirements.txt` 换成 `requirements-sdk.txt`。
 
 ## 核对官方基础包
 
-新装应用内置 16 道精选，包括茶叶蛋。要在电脑上对照完整旧包，请向提供者索取对应的原始 `.sypack`，放到解压目录。下文以 `@shiyun/base` 的 `1.0.0` 版为例，实际使用时请替换文件名。普通作者不需要这些整包。
+新装应用内置 16 道精选，包括茶叶蛋。制作自己的包无需下载官方整包。要对照某道菜，可向[餐品仓](https://github.com/ONEGAYI/shiyun-food)的提供者索取对应的原始 `.sypack`，放到套件解压目录。当前整包按下表划分，可分别转发，不随 APK 安装。
+
+| 包文件 | 内容 |
+| --- | --- |
+| `base.sypack` | 家常菜肴，含茶叶蛋 |
+| `staples.sypack` | 米面主食，含红烧肉饭 |
+| `breakfast.sypack` | 早餐与轻食 |
+| `western.sypack` | 外食与聚餐 |
+| `drinks-soups.sypack` | 汤饮与甜点，含咖啡 |
+
+转发的文件也可能带包版本号。下文以旧版 `@shiyun/base` 的 `shiyun-base-1.0.0.sypack` 为例，实际使用时将命令中的文件名换成手头那一份。
 
 ~~~powershell
 .\shiyun-pack.cmd validate shiyun-base-1.0.0.sypack
 ~~~
 
-应看到 `@shiyun/base 1.0.0` 与路径。`validate` 会检查归档、清单、图片和模型，不证明作者身份。`.sypack` 不强制签名，包 ID 和作者都能自行填写，请从可信来源取包并核对版本。
+应看到包 ID、版本与路径，如 `@shiyun/base 1.0.0`。`validate` 会检查归档、清单、图片和模型，不证明作者身份。`.sypack` 不强制签名，包 ID 和作者都能自行填写，请从可信来源取包并核对版本。
 
-只在电脑上做对照，不必动手机上的包。想让手机也换到下载的版本，在「资源包」里导入这份整包；若已经有 `@shiyun/base`，先比对差异，再点「确认替换」。升级应用不会自动替换已安装的同 ID 包。
+只在电脑上做对照，不必动手机上的包。升级应用不会自动替换或拆分已装的整包。要在手机上换版，请在「资源包」里手动导入，先比对差异再点「确认替换」。同 ID 是整包替换：例如原来用基础包里的红烧肉饭，换新版基础包前可先装米面主食包，保留这道菜的外观。
 
 ## 只替换正式茶叶蛋的蛋纹
 
@@ -96,11 +100,11 @@ python -B tools/pack/egg_patterns.py build/patterns
 .\shiyun-pack.cmd validate build/patterns/shiyun-mint.sypack --against shiyun-base-1.0.0.sypack
 ~~~
 
-手机上选择 `shiyun:food/egg` 并保存。无论用内置精选还是旧版「食运家常」，都可按顺序试：
+手机上选择 `shiyun:food/egg` 并保存。无论用内置精选还是官方基础包，都可按顺序试：
 
 | 导入的包 | 新开一餐时看什么 |
 | --- | --- |
-| 启用 `shiyun-red.sypack`，有旧整包时排在它上方 | 蛋换成红曲云纹，盘子、题字和餐品 ID 不变。 |
+| 启用 `shiyun-red.sypack`，装有基础包时排在它上方 | 蛋换成红曲云纹，盘子、题字和餐品 ID 不变。 |
 | 再把 `shiyun-mint.sypack` 放到最上方 | 薄荷纹故意标成 `egg-v2`，模型需要 `egg-v1`。命令提示布局不匹配但校验仍通过；手机跳过这张图，继续用红曲。 |
 | 导入 `shiyun-gold.sypack` 并确认替换 | 金桂与红曲同包 ID，升级后换成金桂蜜纹。回退上一版恢复红曲。 |
 

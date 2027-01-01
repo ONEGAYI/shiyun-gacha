@@ -19,12 +19,13 @@ else:
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/pack"))
 import market_assets
+from pack_list import locked_pack_keys, pack_keys
 
 BUILD = ROOT / "app/build"
 OUT = ROOT / "build/distribution"
 VERSION = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
 APP_ID = "com.suian.shiyungacha"
-OFFICIAL_PACKS = {"base": "食运家常", "drinks-soups": "饮品与汤", "western": "西餐"}
+HISTORICAL_PACKS = ("base", "drinks-soups", "western")
 
 
 def read_version(source):
@@ -81,11 +82,15 @@ def check_badging(badging, version, code):
 
 
 def check_embedded(apk, pack, slug="base", *, locked=None):
+    # 此入口也可单独对照旧包；新键必须来自已核对的锁。
+    pack_keys({"packs": [slug]})
+    if slug not in (HISTORICAL_PACKS if locked is None else locked):
+        raise ValueError(f"{pack.name}：不在官方包清单内")
     data = pack.read_bytes()
     with ZipFile(BytesIO(data)) as archive:
         metadata = json.loads(archive.read("manifest.json"))
     version = metadata.get("version")
-    if (slug not in OFFICIAL_PACKS or metadata.get("id") != f"@shiyun/{slug}"
+    if (metadata.get("id") != f"@shiyun/{slug}"
             or not isinstance(version, str) or not re.fullmatch(VERSION, version)):
         raise ValueError(f"{pack.name}：官方包身份或版本不符")
     if metadata.get("dependencies"):
@@ -105,12 +110,17 @@ def check_embedded(apk, pack, slug="base", *, locked=None):
 
 
 def official_attachments(apk):
-    """仅供历史三包版 APK 与原始附件对账，不参与现行发版。"""
-    lock = json.loads((ROOT / "art/official.lock.json").read_text(encoding="utf-8"))
-    if (not isinstance(lock, dict) or type(lock.get("format")) is not int or lock["format"] != 1
-            or not isinstance(lock.get("packs"), dict) or lock["packs"].keys() != OFFICIAL_PACKS.keys()):
-        raise ValueError("art/official.lock.json 必须锁定本次随附的三份官方包")
-    packs = {slug: BUILD / f"packs/{slug}.sypack" for slug in OFFICIAL_PACKS}
+    """仅供整包版 APK 与原始附件对账，不参与市场版发版。"""
+    lock = market_assets.read_json(ROOT / "art/official.lock.json")
+    catalog = lock.get("catalog", {})
+    if isinstance(catalog, dict) and "packs" not in catalog:
+        # 旧锁没有声明清单，仍须恰好匹配当年的三包；显式空值或错项不能退回旧格式。
+        lock["catalog"] = {**catalog, "packs": list(HISTORICAL_PACKS)}
+    try:
+        keys = locked_pack_keys(lock)
+    except ValueError as error:
+        raise ValueError(f"art/official.lock.json：{error}") from error
+    packs = {slug: BUILD / f"packs/{slug}.sypack" for slug in keys}
     with ZipFile(apk) as app:
         bundled = {key for key in app.namelist() if key.startswith("assets/packs/") and key.endswith(".sypack")}
     unexpected = bundled - {f"assets/packs/{pack.name}" for pack in packs.values()}

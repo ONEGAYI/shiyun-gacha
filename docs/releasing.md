@@ -24,7 +24,7 @@ python -B tools/ci/doc_links.py
 ~~~
 
 - [链接检查](../tools/ci/doc_links.py)按 Git 索引核对路径大小写，读取工作树正文。新增目标先加入索引。检查单行链接、图片、块首引用定义和 Markdown 章节；跳过 `fixtures/`、`testdata/`、`docs/archive/` 下的文档，不访问外网或本机片库。复杂嵌套、跨行行内代码和任意 HTML 需人工确认。
-- [清单检查](../tools/ci/test_doc_contracts.py)核对[原件还原表](archive-originals.md)、还原脚本与忽略项；用[旧三包快照](../art/official.lock.json)核对[餐品清单](base-pack.md#餐品清单)的原件键、餐品 ID、菜名、推荐分类和所属包。面数与画质仍看实际构建报告。
+- [清单检查](../tools/ci/test_doc_contracts.py)核对[原件还原表](archive-originals.md)、还原脚本与忽略项；用[整包快照](../art/official.lock.json)核对[餐品清单](base-pack.md#餐品清单)的整包顺序、数量、原件键、餐品 ID、菜名、推荐分类和所属包。面数与画质仍看实际构建报告。
 
 在本机复现日常 Android 检查（Windows 用 `gradlew.bat`）：
 
@@ -55,15 +55,16 @@ python -B tools/ci/doc_links.py
 | 导入菜单，只补选中的缺项 | `SHIYUN_MARKET_DIR` 指向含第 4 版完整 `shiyun-offline.zip` 的市场目录 |
 | 安装咖啡后只更新这一道，失败保留原版、成功后可回退 | 保留上述目录，再将 `SHIYUN_MARKET_UPDATE_ZIP` 指向同一来源第 5 版测试用离线 ZIP，仅咖啡改为 1.0.1 |
 
-### 可选的历史整包对账
+### 可选的整包对账
 
-只有复核三包版的菜单、导入和红曲蛋纹覆盖时，才在本机预演命令末尾加 `--check-legacy`，追加 `:app:prepareBasePack` 和整包测试。按[旧包交接说明](base-pack.md#准备随附包)，在 `market/` 旁放三包和 `catalog.json`、`catalog.csv`、`plates.json`、`bowl.json`。脚本核对 `art/official.lock.json`，报告写到 `app/build/reports/base-pack/`，再从 `app/build/packs/` 传入以下文件。它们不参与市场验收，也不是发行附件。
+复核整包导入、启停和红曲蛋纹覆盖时，在本机预演命令末尾加 `--check-legacy`。按[整包交接说明](base-pack.md#准备随附包)，在 `market/` 旁放 `catalog.json`、其中声明的每份 `.sypack`，以及 `catalog.csv`、`plates.json`、`bowl.json`。脚本追加 `:app:prepareBasePack`，核对锁后把三份报告写到 `app/build/reports/base-pack/`。整包仅作对照，不进家庭 APK 或发行附件。
 
-| 官方包 | 成品文件 | 实包测试变量 |
+单独运行实包测试时设置两个绝对路径：
+
+| 测试变量 | 指向 | 作用 |
 | --- | --- | --- |
-| 食运家常 | `base.sypack` | `SHIYUN_BASE_PACK` |
-| 饮品与汤 | `drinks-soups.sypack` | `SHIYUN_DRINKS_SOUPS_PACK` |
-| 西餐 | `western.sypack` | `SHIYUN_WESTERN_PACK` |
+| `SHIYUN_OFFICIAL_LOCK` | `art/official.lock.json` | 读取 `catalog.packs` 的顺序、各包身份和餐品归属 |
+| `SHIYUN_PACK_DIR` | `app/build/packs/` | 依次打开 `<短 ID>.sypack`，不扫描未登记文件 |
 
 配方几何、模型和题字与原件的逐项比对，在餐品仓[出厂前完成](base-pack.md#手机出厂标准)。应用仓还会解压[制作套件](../tools/release/creator_kit.py)，用独立示例从配方做到成品。
 

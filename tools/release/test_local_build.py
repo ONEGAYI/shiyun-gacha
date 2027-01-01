@@ -12,6 +12,8 @@ import local_build
 
 
 TAG = "v1.2.3"
+OLD_OVERRIDES = ("SHIYUN_BASE_PACK", "SHIYUN_DRINKS_SOUPS_PACK", "SHIYUN_WESTERN_PACK")
+PACK_INPUTS = (*OLD_OVERRIDES, "SHIYUN_PACK_DIR", "SHIYUN_OFFICIAL_LOCK")
 LOG = """## Unreleased - 开发中
 
 ## 1.2.3 - 2026-12-28
@@ -76,13 +78,12 @@ class BuildTests(LocalFixture):
         super().setUp()
         self.output = self.root / "暂存"
         env = dict(ANDROID_HOME=str(self.root / "sdk"), GITHUB_REPOSITORY="wrong/fork")
+        env.update(dict.fromkeys(PACK_INPUTS, "stale"))
         self.enterContext(patch.object(os, "environ", env))
         self.stage = self.enterContext(patch.object(dist, "stage"))
         self.run = self.enterContext(patch.object(subprocess, "run"))
 
     def test_market_release_needs_no_old_packs_or_full_offline_zip(self):
-        old = ("SHIYUN_BASE_PACK", "SHIYUN_DRINKS_SOUPS_PACK", "SHIYUN_WESTERN_PACK")
-        os.environ.update(dict.fromkeys(old, "stale"))
         os.environ["SHIYUN_MARKET_ASSETS"] = "stale"
         local_build.build(TAG, self.output, True)
         tasks = [arg for call in self.run.call_args_list for arg in call.args[0]
@@ -90,7 +91,7 @@ class BuildTests(LocalFixture):
         self.assertEqual([":app:prepareMarketAssets", ":app:testProbeUnitTest",
                           ":app:lintProbe", ":app:assembleProbe"], tasks)
         for call in self.run.call_args_list:
-            for name in (*old, "SHIYUN_MARKET_DIR"):
+            for name in (*PACK_INPUTS, "SHIYUN_MARKET_DIR"):
                 self.assertNotIn(name, call.kwargs["env"])
             if ":app:testProbeUnitTest" in call.args[0]:
                 self.assertEqual(dist.BUILD / "generated/market/assets/market",
@@ -119,6 +120,8 @@ class BuildTests(LocalFixture):
                 commands = [list(map(str, call.args[0])) for call in calls]
                 self.assertIn(":app:prepareBasePack", commands[0])
                 self.assertIn(":app:prepareMarketAssets", commands[0])
+                for key in PACK_INPUTS:
+                    self.assertNotIn(key, calls[0].kwargs["env"])
                 wrapper = dist.ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
                 tasks = []
                 for call, argv in zip(calls, commands):
@@ -153,9 +156,10 @@ class BuildTests(LocalFixture):
                     env = next(call.kwargs["env"] for call in calls if marker in call.args[0])
                     self.assertEqual(market, Path(env["SHIYUN_MARKET_DIR"]))
                     self.assertEqual(dist.BUILD / "generated/market/assets/market", Path(env["SHIYUN_MARKET_ASSETS"]))
-                    self.assertEqual(dist.BUILD / "packs/base.sypack", Path(env["SHIYUN_BASE_PACK"]))
-                    self.assertEqual(dist.BUILD / "packs/drinks-soups.sypack", Path(env["SHIYUN_DRINKS_SOUPS_PACK"]))
-                    self.assertEqual(dist.BUILD / "packs/western.sypack", Path(env["SHIYUN_WESTERN_PACK"]))
+                    self.assertEqual(dist.BUILD / "packs", Path(env["SHIYUN_PACK_DIR"]))
+                    self.assertEqual(dist.ROOT / "art/official.lock.json", Path(env["SHIYUN_OFFICIAL_LOCK"]))
+                    for key in OLD_OVERRIDES:
+                        self.assertNotIn(key, env)
                     self.assertNotIn("SHIYUN_BAKED", env)
                     self.assertEqual(patterns / "shiyun-red.sypack", Path(env["SHIYUN_EGG_PATTERN"]))
 

@@ -231,6 +231,7 @@ class WorkflowTests(unittest.TestCase):
     def test_ci_requires_neither_historical_packs_nor_the_full_market_zip(self):
         ci = workflow("ci.yml")
         for obsolete in ("SHIYUN_BASE_PACK", "SHIYUN_DRINKS_SOUPS_PACK", "SHIYUN_WESTERN_PACK",
+                         "SHIYUN_PACK_DIR", "SHIYUN_OFFICIAL_LOCK",
                          ":app:prepareBasePack", "SHIYUN_MARKET_DIR", "shiyun-offline.zip", "base.sypack",
                          "legacy.json", "迁移表"):
             self.assertNotIn(obsolete, str(ci))

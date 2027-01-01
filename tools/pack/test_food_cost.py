@@ -7,6 +7,25 @@ import food_cost
 
 
 class FoodCostTest(unittest.TestCase):
+    def test_unpack_warning_includes_shared_files_and_stops_at_the_format_limit(self):
+        mib = 1024 * 1024
+        with ZipFile(BytesIO(), "w", ZIP_DEFLATED) as pack:
+            pack.writestr("manifest.json", b"{}")
+            pack.writestr("assets/campus/food/pie/model.tray", b"mesh")
+            # 用 ZIP 元数据模拟大包；压缩字节不变，共享清单的两字节也算入解压总量。
+            model = pack.getinfo("assets/campus/food/pie/model.tray")
+            model.file_size = 96 * mib - 3
+            self.assertIsNone(food_cost.check_unpacked(pack, "snacks.sypack"))
+            for total in (96 * mib, 96 * mib + 1, 128 * mib):
+                with self.subTest(total=total):
+                    model.file_size = total - 2
+                    notice = food_cost.check_unpacked(pack, "snacks.sypack")
+                    for part in ("预警", "snacks.sypack", "解压", f"{total} B", "96 MiB", "128 MiB"):
+                        self.assertIn(part, notice)
+            model.file_size = 128 * mib - 1
+            with self.assertRaisesRegex(ValueError, "snacks.sypack.*128 MiB"):
+                food_cost.check_unpacked(pack, "snacks.sypack")
+
     def test_exceptions_are_opt_in_for_the_current_collection_only(self):
         with self.assertRaisesRegex(ValueError, "braise.*50000"):
             food_cost.check_faces({"braise": 50001})

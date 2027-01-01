@@ -108,7 +108,7 @@ class ThemeMenuTests(unittest.TestCase):
         self.base = self.packs / "base.sypack"
         self.western = self.packs / "western.sypack"
         self.drinks = self.packs / "drinks-soups.sypack"
-        catalog = {
+        self.catalog = {
             "facets": {"method": {"name": "做法", "tags": {"boiled": "水煮"}}},
             "foods": [
                 dict(id="coffee", name="咖啡", categories=["饮品"], tags=[], pack="drinks-soups"),
@@ -118,7 +118,7 @@ class ThemeMenuTests(unittest.TestCase):
             ],
         }
         self.lock = root / "official.lock.json"
-        self.lock.write_text(json.dumps({"format": 1, "catalog": catalog}), encoding="utf-8")
+        self.lock.write_text(json.dumps({"format": 1, "catalog": self.catalog}), encoding="utf-8")
         self.enterContext(patch("menu_catalog.OFFICIAL_LOCK", self.lock))
         self.enterContext(patch.object(room_server, "__file__", str(root / "tools/screening/room_server.py")))
 
@@ -130,6 +130,117 @@ class ThemeMenuTests(unittest.TestCase):
             z.writestr("assets/shiyun/food/extra/preview.webp", b"other")
             z.writestr("refs/photo.jpg", b"photo")
             z.writestr("cache/index.json", b"cache")
+
+    def write_lock(self, *packs):
+        lock = {"format": 1, "catalog": {**self.catalog, "packs": list(packs)},
+                "packs": {key: {} for key in reversed(packs)}}
+        self.lock.write_text(json.dumps(lock), encoding="utf-8")
+
+    def test_new_lock_can_add_and_drop_packs_without_base(self):
+        self.catalog["foods"][1]["pack"] = "night-bites"
+        self.write_lock("western", "night-bites", "drinks-soups")
+        self.write_pack(self.packs / "night-bites.sypack", "egg")
+        self.write_pack(self.western, "ramen")
+        self.write_pack(self.drinks, "coffee", "cola")
+        self.assertEqual(b"night-bites:egg", room_server.assets()["food/egg.webp"])
+        for entry in (self.packs, self.western):
+            with self.subTest(entry=entry), zipfile.ZipFile(publish(self.dest, entry)) as z:
+                self.assertEqual(b"western:ramen", z.read("static/food/ramen.webp"))
+                self.assertEqual(b"night-bites:egg", z.read("static/food/egg.webp"))
+
+        self.catalog["foods"][2]["pack"] = "night-bites"
+        self.write_lock("drinks-soups", "night-bites")
+        self.write_pack(self.packs / "night-bites.sypack", "egg", "ramen")
+        self.western.write_bytes(b"stale")
+        with zipfile.ZipFile(publish(self.dest, self.packs)) as z:
+            self.assertEqual(b"night-bites:ramen", z.read("static/food/ramen.webp"))
+
+    def test_full_base_only_stands_alone_when_explicitly_selected(self):
+        self.catalog["foods"][1]["pack"] = "base"
+        self.write_lock("base", "western", "drinks-soups")
+        self.write_pack(self.base, "egg", "coffee", "cola", "ramen")
+        previous = publish(self.dest, self.base)
+        saved = previous.read_bytes()
+        with zipfile.ZipFile(previous) as z:
+            self.assertEqual(b"base:ramen", z.read("static/food/ramen.webp"))
+
+        with self.assertLogs(level="WARNING") as warning:
+            self.assertEqual(menu_assets(), room_server.assets())
+        self.assertIn("western.sypack", warning.output[0])
+        with self.assertRaisesRegex(FileNotFoundError, r"western\.sypack"):
+            publish(self.dest, self.packs)
+        self.write_pack(self.western)
+        with self.assertRaisesRegex(KeyError, r"western\.sypack"):
+            publish(self.dest, self.packs)
+        self.assertEqual(saved, previous.read_bytes())
+
+        self.write_pack(self.western, "ramen")
+        self.write_pack(self.drinks, "coffee", "cola")
+        with zipfile.ZipFile(publish(self.dest, self.packs)) as z:
+            self.assertEqual(b"western:ramen", z.read("static/food/ramen.webp"))
+
+    def test_invalid_lock_keys_are_rejected_before_reading_any_pack(self):
+        self.catalog["foods"][1]["pack"] = "base"
+        for keys in ((), ("base", "base"), ("base", "../outside"), ("base", "nul")):
+            with self.subTest(keys=keys):
+                self.write_lock(*keys)
+                with self.assertRaisesRegex(ValueError, r"catalog\.packs"):
+                    menu_assets(self.packs, strict=True)
+        self.write_lock("base", "western", "drinks-soups")
+        lock = json.loads(self.lock.read_text(encoding="utf-8"))
+        del lock["packs"]["western"]
+        self.lock.write_text(json.dumps(lock), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, r"catalog\.packs"):
+            menu_assets()
+
+    def test_duplicate_lock_fields_cannot_be_overwritten_by_valid_values(self):
+        self.catalog["foods"][1]["pack"] = "base"
+        self.write_lock("base", "western", "drinks-soups")
+        self.write_pack(self.base, "egg")
+        self.write_pack(self.western, "ramen")
+        self.write_pack(self.drinks, "coffee", "cola")
+        previous = publish(self.dest)
+        saved = previous.read_bytes()
+        valid = self.lock.read_text(encoding="utf-8")
+        for field, shadow in (('"packs":', '["missing"]'), ('"pack":', '"missing"'), ('"western":', '{}')):
+            with self.subTest(field=field):
+                duplicate = valid.replace(field, f"{field} {shadow}, {field}", 1)
+                self.lock.write_text(duplicate, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "重复"):
+                    publish(self.dest, self.packs)
+                self.assertEqual(saved, previous.read_bytes())
+                with self.assertRaisesRegex(ValueError, "重复"):
+                    menu_assets()
+
+    def test_undeclared_file_cannot_replace_a_missing_locked_pack(self):
+        self.catalog["foods"][1]["pack"] = "base"
+        self.write_lock("base", "western", "drinks-soups")
+        self.write_pack(self.drinks, "coffee", "cola")
+        self.write_pack(self.western, "ramen")
+        for name in ("stale.sypack", "base.zip"):
+            with self.subTest(name=name):
+                stale = self.packs / name
+                self.write_pack(stale, "egg")
+                with self.assertRaises(KeyError) as error:
+                    publish(self.dest, stale)
+                self.assertIn(name, str(error.exception))
+
+    def test_new_lock_requires_an_explicit_known_owner_and_no_empty_pack(self):
+        egg = self.catalog["foods"][1]
+        for fields in ({}, {"pack": "unlisted"}, {"pack": ["base"]}):
+            with self.subTest(fields=fields):
+                self.catalog["foods"][1] = {**egg, **fields}
+                self.write_lock("base", "western", "drinks-soups")
+                with self.assertRaisesRegex(ValueError, "egg"):
+                    menu_assets(self.packs, strict=True)
+        self.catalog["foods"][1] = {**egg, "pack": "base"}
+        self.write_lock("base", "western", "drinks-soups", "desserts")
+        with self.assertRaisesRegex(ValueError, "desserts"):
+            menu_assets()
+        self.catalog["foods"].append({**egg, "pack": "desserts"})
+        self.write_lock("base", "western", "drinks-soups", "desserts")
+        with self.assertRaisesRegex(ValueError, "egg"):
+            menu_assets()
 
     def test_source_and_offline_bundle_use_the_declared_packs_in_catalog_order(self):
         self.write_pack(self.base, "egg", "coffee")  # 旧小图不能顶替主题包

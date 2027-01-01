@@ -6,6 +6,8 @@ import java.io.IOException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -40,6 +42,45 @@ class BundledPacksTest {
     private fun family() = PackStore.family(folder, openAsset = { assets.getValue(it).inputStream() })
     private fun PackStore.add(data: ByteArray, position: Int? = 0) =
         preview(data.inputStream(), compareUpdates = true).use { install(it, position) }
+
+    @Test fun newAndReorderedBundlesUseDeclaredPriorityAndRestoreOnlyTheChosenCopy() = runBlocking {
+        val extra = BundledPack("new_dish-2", "小炒")
+        val renamed = BundledPack("base", "家常菜肴")
+        val files = assets + (extra.path to pack(extra.id, "egg", "香煎蛋"))
+        val opened = mutableListOf<String>()
+        fun store(vararg packs: BundledPack) = PackStore.family(folder, packs.toList(), openAsset = {
+            opened += it
+            files.getValue(it).inputStream()
+        })
+        val first = store(extra, renamed)
+        val library = first.open()
+        assertEquals(listOf(extra.path, renamed.path), opened)
+        assertEquals(listOf(extra.id, base), library.order.enabled)
+        assertEquals("香煎蛋", library.foods.getValue("shiyun:food/egg").name)
+        assertArrayEquals(assets.getValue(renamed.path), first.bundled!!().use { it.readBytes() })
+        val saved = first.apply(library, library.order.remove(extra.id).place(base, null))
+        opened.clear()
+        val changed = store(BundledPack.WESTERN, extra)
+        val state = PackTransferState()
+        state.load(changed)
+        assertEquals(saved.order, state.library!!.order)
+        assertTrue(opened.isEmpty())
+        state.show()
+        state.previewBundled(changed)
+        assertSame(PackPage.ListPacks, state.page)
+        state.previewBundled(changed, extra)
+        state.confirm(changed, state.page as PackPage.Preview)
+        assertEquals(listOf(extra.path), opened)
+        assertEquals(PackOrder(listOf(extra.id), listOf(base)), PackStore(folder).open().order)
+    }
+
+    @Test fun aRepeatedIdWithAnotherNameCannotSilentlyReplaceTheDeclaredSource() {
+        for (packs in listOf(emptyList(), listOf(BundledPack.BASE, BundledPack("base", "另一个包")))) {
+            assertThrows(IllegalArgumentException::class.java) {
+                PackStore.family(folder, packs, openAsset = { error("声明错误时不能读取 $it") })
+            }
+        }
+    }
 
     @Test fun firstLaunchAddsAllThreeBelowExistingOverridesAndReopensOffline() {
         val existing = PackStore(folder)
@@ -252,5 +293,70 @@ class BundledPacksTest {
         state.preview(store) { pack(local, "tea", "红茶").inputStream() }
         state.confirm(store, state.page as PackPage.Preview)
         assertSame(PackPage.Installed, state.page)
+    }
+}
+
+class BundledLockTest {
+    private val directory = mapOf("SHIYUN_PACK_DIR" to "locked")
+    private fun lock(vararg keys: String): JSONObject {
+        val packs = JSONObject()
+        val foods = JSONArray()
+        for (key in keys.reversed()) {
+            val manifest = JSONObject().put("id", "@shiyun/$key").put("name", "菜单 $key")
+            packs.put(key, JSONObject().put("manifest", manifest))
+            foods.put(JSONObject().put("id", "dish" + foods.length()).put("pack", key))
+        }
+        return JSONObject().put("format", 1).put("packs", packs)
+            .put("catalog", JSONObject().put("packs", JSONArray(keys.toList())).put("foods", foods))
+    }
+
+    @Test fun filesAndNamesFollowTheDeclarationEvenWithoutBase() {
+        for (keys in listOf(listOf("new_dish-2", "base", "third", "fourth"), listOf("fourth", "new_dish-2"))) {
+            val packs = officialPacks(lock(*keys.toTypedArray()), directory + ("SHIYUN_BASE_PACK" to "stale"))
+            assertEquals(keys.map { "packs/$it.sypack" }, packs.map { it.bundle.path })
+            assertEquals(keys.map { File("locked", "$it.sypack") }, packs.map { it.file })
+            assertEquals(keys.map { "菜单 $it" }, packs.map { it.bundle.title })
+            assertEquals(keys, packs.map { it.foods.single().getString("pack") })
+        }
+    }
+
+    @Test fun aLegacyPathMayOverrideOneFileWhileNewKeysUseItsSiblings() {
+        val env = mapOf("SHIYUN_BASE_PACK" to "old/test.sypack", "SHIYUN_WESTERN_PACK" to "override.sypack")
+        val packs = officialPacks(lock("western", "new", "base"), env)
+        assertEquals(listOf(File("override.sypack"), File("old/new.sypack"), File("old/test.sypack")),
+            packs.map { it.file })
+    }
+
+    @Test fun onlyTheOldThreePackInvocationCanUseAnUndeclaredLock() {
+        val old = lock("western", "drinks-soups", "base")
+        old.getJSONObject("catalog").apply {
+            remove("packs")
+            getJSONArray("foods").getJSONObject(0).remove("pack")
+        }
+        val env = mapOf("SHIYUN_BASE_PACK" to "old/test.sypack", "SHIYUN_DRINKS_SOUPS_PACK" to "soup.sypack")
+        val packs = officialPacks(old, env)
+        assertEquals(listOf(File("old/test.sypack"), File("soup.sypack"), File("old/western.sypack")),
+            packs.map { it.file })
+        assertThrows(IllegalArgumentException::class.java) { officialPacks(old, directory) }
+    }
+
+    @Test fun rejectAmbiguousOrUnsafeListsBeforeResolvingFiles() {
+        fun invalid(lock: JSONObject) {
+            assertThrows(IllegalArgumentException::class.java) { officialPacks(lock, directory) }
+        }
+        invalid(lock())
+        invalid(lock("new", "new"))
+        for (bad in listOf("../escape", "COM1", "con", "lpt9", "a".repeat(61))) invalid(lock(bad))
+        invalid(lock("new").put("format", true))
+        invalid(lock("new").apply { getJSONObject("catalog").remove("packs") })
+        invalid(lock("new").apply { getJSONObject("packs").put("extra", JSONObject()) })
+        invalid(lock("new").apply { getJSONObject("packs").remove("new") })
+        invalid(lock("new").apply {
+            getJSONObject("packs").getJSONObject("new").getJSONObject("manifest").put("id", "@shiyun/other")
+        })
+        invalid(lock("new").apply { getJSONObject("catalog").getJSONArray("foods").getJSONObject(0).remove("pack") })
+        invalid(lock("new", "other").apply {
+            getJSONObject("catalog").getJSONArray("foods").getJSONObject(0).put("pack", "new")
+        })
     }
 }

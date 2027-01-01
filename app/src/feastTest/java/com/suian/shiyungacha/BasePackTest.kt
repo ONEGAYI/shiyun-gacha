@@ -6,6 +6,7 @@ import java.io.FileNotFoundException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Assume.assumeNotNull
 import org.junit.Rule
@@ -123,21 +124,18 @@ class BasePackTest {
         assertEquals(setOf(overlay), packPreviewPaths(facets + overlay))
     }
 
-    private fun officialFiles(): Map<String, File> {
-        val path = System.getenv("SHIYUN_BASE_PACK")
-        assumeNotNull(path)
-        val baseFile = File(path!!)
-        fun sibling(env: String, name: String) =
-            System.getenv(env)?.let { File(it) } ?: File(baseFile.parentFile, name)
-        return linkedMapOf(
-            "packs/base.sypack" to baseFile,
-            "packs/drinks-soups.sypack" to sibling("SHIYUN_DRINKS_SOUPS_PACK", "drinks-soups.sypack"),
-            "packs/western.sypack" to sibling("SHIYUN_WESTERN_PACK", "western.sypack"),
-        )
+    private fun officialFiles(): List<OfficialPack> {
+        val env = System.getenv()
+        assumeNotNull(env["SHIYUN_PACK_DIR"] ?: env["SHIYUN_BASE_PACK"])
+        val lock = env["SHIYUN_OFFICIAL_LOCK"]?.let(::File) ?: repositoryLock()
+        return officialPacks(JSONObject(lock.readText()), env)
     }
 
-    private fun officialStore(files: Map<String, File> = officialFiles()) =
-        PackStore.family(folder, openAsset = { path -> files.getValue(path).inputStream() }) { _, _ -> }
+    private fun officialStore(packs: List<OfficialPack> = officialFiles()): PackStore {
+        val files = packs.associate { it.bundle.path to it.file }
+        return PackStore.family(folder, packs.map { it.bundle },
+            openAsset = { path -> files.getValue(path).inputStream() }) { _, _ -> }
+    }
 
     @Category(BakedAssets::class)
     @Test fun newFoodsAreSearchableAndDrawnFromTheSavedMenuWithoutTheSourcePack() {
@@ -206,26 +204,14 @@ class BasePackTest {
 
     @Category(BakedAssets::class)
     @Test fun officialThemesCanBeDisabledAndRestoredIndependently() {
-        val store = officialStore()
+        val packs = officialFiles()
+        val store = officialStore(packs)
         val full = store.open()
-        val western = "@shiyun/western"
-        val drinks = "@shiyun/drinks-soups"
-        assertEquals(listOf(base, drinks, western), full.order.enabled)
-        fun ids(pack: String) = full.installed.getValue(pack).foods.keys
-        assertEquals(setOf("burger", "french_fries", "ramen", "fried_chicken",
-            "steak", "spaghetti", "pizza", "baked_rice", "sushi", "onigiri", "tonkatsu", "bibimbap",
-            "tteokbokki", "croissant", "toast", "egg_tart", "pineapple_bun", "bagel", "doughnut",
-            "chicken_salad", "avocado_salad"),
-            ids(western).map { it.substringAfter('/') }.toSet())
-        assertEquals(setOf(
-            "soy_milk", "coffee", "yogurt", "hulatang", "seaweed_egg_soup", "cola", "ice_cream",
-            "tomato_egg_soup", "hot_sour_soup", "mushroom_tofu_soup", "melon_rib_soup",
-            "corn_chicken_soup", "radish_beef_soup", "pearl_milk_tea", "lemon_tea", "milk",
-            "orange_juice", "mango_pomelo", "mushroom_soup", "fruit_platter", "oatmeal",
-        ), ids(drinks).map { it.substringAfter('/') }.toSet())
+        val ids = packs.map { it.bundle.id }
+        assertEquals(ids, full.order.enabled)
         val menu = FamilyLobby(meal = Meal.LUNCH).begin().menu
         val stock = menu.stock(library = full)
-        val moved = menu.copy(dishes = stock.filter { it.foodId in ids(drinks) })
+        val all = menu.copy(dishes = stock)
         val picker = PickerColumns(stock, menu.categories, full.labels, foods = full.foods)
         val lunch = listOf("芝士汉堡", "炸薯条", "冰可乐").map {
             picker.shelf(PickerAxis.GROUP.id, emptyMap(), it).shown.single()
@@ -234,24 +220,35 @@ class BasePackTest {
         val plan = Combination(counts = mapOf("主食" to 1, "配菜" to 1, "饮品" to 1))
         val seats = Recipe(MenuCodec.decode(saved).active!!, plan, TableRules()).draw()!!.seats
         assertEquals(lunch.map { it.foodId }, seats.map { it.foodId })
-        val off = store.apply(full, full.order.place(drinks, null))
-        assertEquals(moved.dishes.size, moved.availability(off).missingCount)
-        assertTrue(off.defines("shiyun:food/soy_cruller"))
-        assertTrue(off.defines("shiyun:food/wontons"))
-        assertNotNull(off.tray("shiyun:food/ramen"))
+        // 每次只启用一包：任何一道餐品都不能借用别包的模型、分栏或标签。
+        var current = full
+        val coldDrinks = mutableSetOf<String>()
+        for ((bundle, _, rows) in packs) {
+            val expected = rows.associateBy { "shiyun:food/" + it.getString("id") }
+            current = store.apply(current, PackOrder(listOf(bundle.id), ids - bundle.id))
+            assertEquals(bundle.title, current.packs.single().manifest.name)
+            assertEquals(bundle.id, expected.keys, current.foods.keys)
+            assertEquals(stock.size - expected.size, all.availability(current).missingCount)
+            for ((food, row) in expected) {
+                val tags = row.getJSONArray("tags")
+                val tagIds = List(tags.length()) { "shiyun:tag/" + tags.getString(it) }
+                assertEquals(food, row.getString("name"), current.foods.getValue(food).name)
+                assertEquals(food, tagIds.toSet(), current.labels.tagsFor(food).map { it.id }.toSet())
+                assertEquals(food, full.labels.tagsFor(food), current.labels.tagsFor(food))
+                assertNotNull(food, current.tray(food))
+            }
+            val shelf = PickerColumns(menu.stock(library = current), menu.categories, current.labels,
+                foods = current.foods)
+            shelf.shelf(PickerAxis.GROUP.id, emptyMap(), "饮品 冷制").shown.mapTo(coldDrinks) { it.name }
+        }
+        assertEquals(setOf("可乐", "冰淇淋", "柠檬茶", "牛奶", "鲜榨橙汁", "杨枝甘露"), coldDrinks)
         val cold = PackStore(folder) { _, _ -> }
         val reopened = cold.open()
-        assertEquals(off.order, reopened.order)
-        val back = cold.apply(reopened, reopened.order.place(drinks, 1))
-        assertEquals(0, moved.availability(back).missingCount)
+        assertEquals(current.order, reopened.order)
+        val back = cold.apply(reopened, full.order)
+        assertEquals(full.order, back.order)
+        assertEquals(0, all.availability(back).missingCount)
         for (seat in seats) assertNotNull(back.tray(seat.foodId!!))
-        val onlyDrinks = cold.apply(back, back.order.place(base, null).place(western, null))
-        assertEquals(ids(drinks), onlyDrinks.foods.keys)
-        assertNotNull(onlyDrinks.tray("shiyun:food/soy_milk"))
-        val shelf = PickerColumns(menu.stock(library = onlyDrinks), menu.categories, onlyDrinks.labels,
-            foods = onlyDrinks.foods)
-        assertEquals(setOf("可乐", "冰淇淋", "柠檬茶", "牛奶", "鲜榨橙汁", "杨枝甘露"),
-            shelf.shelf(PickerAxis.GROUP.id, emptyMap(), "饮品 冷制").shown.map { it.name }.toSet())
     }
 
     // 显式提供 Gradle/CLI 产物时做生产读包与逐盘拍摄，不把烘焙挂到常规单测。
@@ -262,13 +259,13 @@ class BasePackTest {
         assumeNotNull(red)
         val store = officialStore(files)
         val original = store.open()
-        assertEquals(base, original.packs.first().manifest.id)
+        assertEquals(files.map { it.bundle.id }, original.order.enabled)
         // 旧引用只负责兼容，不是货架上限。按实际打包顺序独立列举本次所有定义。
         val legacy = LegacyFoods.menuZipV1.associate { LegacyFoods.foodId(it.key)!! to it.title }
         assertEquals(legacy, original.foods.filterKeys { it in legacy }.mapValues { it.value.name })
         val definition = Regex("assets/shiyun/food/([^/]+)/food[.]json")
-        val expected = files.values.flatMap { file ->
-            ZipFile(file).use { zip ->
+        val expected = files.flatMap { pack ->
+            ZipFile(pack.file).use { zip ->
                 zip.entries().asSequence().mapNotNull { entry ->
                     definition.matchEntire(entry.name)?.let { "shiyun:food/" + it.groupValues[1] }
                 }.toList()

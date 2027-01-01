@@ -1,12 +1,22 @@
-"""成品包压缩体积与手机绘制预算。"""
+"""成品包压缩、解压体积与手机绘制预算。"""
 import re
 from zipfile import ZipFile
 
-from sypack import SEG, require
+from sypack import MAX_BYTES, MiB, SEG, require
 
 DEFAULT_KIB = 850
 AVERAGE_KIB = 680
 DEFAULT_FACES = 50_000
+WARN_UNPACKED = 96 * MiB
+
+
+def check_unpacked(archive: ZipFile, package_name: str) -> str | None:
+    """按已验包的全部文件计算解压总量，达到预警线仅返回提示。"""
+    total = sum(item.file_size for item in archive.infolist())
+    require(total <= MAX_BYTES, f"{package_name}：解压后总大小不能超过 {MAX_BYTES // MiB} MiB")
+    if total >= WARN_UNPACKED:
+        return (f"容量预警：{package_name} 解压后共 {total} B（{total / MiB:.2f} MiB），"
+                f"已达 {WARN_UNPACKED // MiB} MiB 预警线，上限 {MAX_BYTES // MiB} MiB，建议拆包。")
 
 
 def check_faces(triangles: dict[str, int], *, special_faces: dict[str, int] | None = None) -> None:

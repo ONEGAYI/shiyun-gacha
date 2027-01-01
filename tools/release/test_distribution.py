@@ -16,12 +16,7 @@ import distribution as dist
 
 
 # 历史三包版 APK 保留原有对账能力；包版本刻意彼此不同，也不跟随应用版本。
-PACKS = {
-    "base": ("食运家常", "1.3.0"),
-    "drinks-soups": ("饮品与汤", "1.0.0"),
-    "western": ("西餐", "1.0.1"),
-}
-ATTACHMENTS = {slug: f"shiyun-{slug}-{version}.sypack" for slug, (_, version) in PACKS.items()}
+HISTORICAL = {"base": "1.3.0", "drinks-soups": "1.0.0", "western": "1.0.1"}
 STAGED = ["family-unsigned.apk", "shiyun-pack-kit-v1.2.3.zip", "notes.md"]
 
 
@@ -185,8 +180,7 @@ class DistributionTests(unittest.TestCase):
             text = (folder / "notes.md").read_text(encoding="utf-8")
             self.assertTrue(text.startswith("家庭版\n"))
             self.assertIn("shiyun-v1.2.3.apk", text)
-            for name in ATTACHMENTS.values():
-                self.assertNotIn(name, text)
+            self.assertNotIn(".sypack", text)
             for hint in ("首次启用餐品市场", "16 道", "本地包", "不会自动", "离线", "shiyun-offline.zip", "断网重开"):
                 self.assertIn(hint, text)
             self.assertIn("shiyun-pack-kit-v1.2.3.zip", text)
@@ -223,7 +217,8 @@ class DistributionTests(unittest.TestCase):
         for extra in ("assets/market/legacy.json", "assets/market/shiyun-offline.zip",
                       "assets/market/dish-meal16-1.0.0.sypack", "assets/market/dish-meal99-1.0.0.sypack",
                       "assets/market/thumb-test.webp",
-                      "assets/packs/base.sypack", "assets/packs/other.bin",
+                      "assets/packs/base.sypack", "assets/packs/other.bin", "assets/packs/staples.sypack",
+                      "assets/packs/seasonal.sypack", "assets/market/seasonal.sypack",
                       "assets/other/western.sypack", "assets/legacy/old.tray", "assets/shiyun-offline.zip"):
             with self.subTest(extra=extra):
                 reject([*entries.items(), (extra, b"extra")])
@@ -280,17 +275,19 @@ class DistributionTests(unittest.TestCase):
                     dist.stage("1.2.3", 15, "", output=output)
                 self.assertFalse((output / "family-unsigned.apk").exists())
 
-    def legacy_fixture(self):
+    def legacy_fixture(self, versions=HISTORICAL, *, catalog=None):
         root, apk, _, cloud, _, _ = self.stage_fixture()
-        packs = {slug: dist.BUILD / f"packs/{slug}.sypack" for slug in PACKS}
+        packs = {slug: dist.BUILD / f"packs/{slug}.sypack" for slug in versions}
         (dist.BUILD / "packs").mkdir()
         lock = {"format": 1, "packs": {}}
+        if catalog is not None:
+            lock["catalog"] = catalog
         with ZipFile(apk, "w") as archive:
             for slug, source in packs.items():
-                source.write_bytes(pack(f"@shiyun/{slug}", PACKS[slug][1]))
+                source.write_bytes(pack(f"@shiyun/{slug}", versions[slug]))
                 archive.writestr(f"assets/packs/{source.name}", source.read_bytes())
                 lock["packs"][slug] = {
-                    "manifest": {"format": 1, "id": f"@shiyun/{slug}", "version": PACKS[slug][1]},
+                    "manifest": {"format": 1, "id": f"@shiyun/{slug}", "version": versions[slug]},
                     "sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
                 }
         (root / "art/official.lock.json").write_text(json.dumps(lock), encoding="utf-8")
@@ -298,12 +295,49 @@ class DistributionTests(unittest.TestCase):
 
     def test_historical_three_pack_apk_can_be_audited_but_not_staged_for_release(self):
         _, apk, packs, cloud = self.legacy_fixture()
-        self.assertEqual({source: ATTACHMENTS[slug] for slug, source in packs.items()},
+        self.assertEqual({source: f"shiyun-{slug}-{HISTORICAL[slug]}.sypack" for slug, source in packs.items()},
                          dist.official_attachments(apk))
         self.assertCountEqual([("validate", source) for source in packs.values()], self.validated)
         with self.assertRaisesRegex(ValueError, "APK"):
             dist.stage("1.2.3", 15, "v1.2.3")
         self.assertFalse(cloud.exists())
+
+    def test_bundle_audit_uses_catalog_order_and_all_locked_archives_not_a_fixed_pack_set(self):
+        versions = {"rice": "1.0.0", "seasonal": "2.0.1"}
+        order = ["seasonal", "rice"]
+        root, apk, packs, cloud = self.legacy_fixture(versions, catalog={"packs": order})
+        (dist.BUILD / "packs/base.sypack").write_bytes(pack())  # 留在构建目录的旧包不入账
+        self.assertEqual([(packs[k], f"shiyun-{k}-{versions[k]}.sypack") for k in order],
+                         list(dist.official_attachments(apk).items()))
+        self.assertEqual([("validate", packs[k]) for k in order], self.validated)
+        with self.assertRaisesRegex(ValueError, "APK"):
+            dist.stage("1.2.3", 15, "v1.2.3")
+        self.assertFalse(cloud.exists())
+        path = root / "art/official.lock.json"
+        lock = json.loads(path.read_text(encoding="utf-8"))
+        lock["packs"]["seasonal"]["sha256"] = "0" * 64
+        path.write_text(json.dumps(lock), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "seasonal"):
+            dist.official_attachments(apk)
+
+    def test_invalid_catalog_cannot_fall_back_to_historical_packs_or_start_validation(self):
+        root, apk, _, _ = self.legacy_fixture()
+        path = root / "art/official.lock.json"
+        original = json.loads(path.read_text(encoding="utf-8"))
+        for keys in (None, [], list(HISTORICAL)[:-1], [*HISTORICAL, "western"], [*HISTORICAL, "new"]):
+            with self.subTest(keys=keys):
+                path.write_text(json.dumps(original | {"catalog": {"packs": keys}}), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "official.lock.json"):
+                    dist.official_attachments(apk)
+        for key in ("../escape", "nul", "new"):
+            with self.subTest(key=key):
+                lock = {"format": 1, "packs": {key: {}}}
+                if key != "new":  # 无清单时只能对照原三包，不能擅自按锁对象的键扩展
+                    lock["catalog"] = {"packs": [key]}
+                path.write_text(json.dumps(lock), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "official.lock.json"):
+                    dist.official_attachments(apk)
+        self.assertEqual([], self.validated)
 
     def reject_archive(self, apk, entries):
         with ZipFile(apk, "w") as archive:
@@ -338,7 +372,7 @@ class DistributionTests(unittest.TestCase):
                     source.write_bytes(changed)
                     self.reject_archive(apk, (files | {slug: changed}).items())
             with self.subTest(slug=slug, reason="同版本不同内容"):
-                changed = pack(f"@shiyun/{slug}", PACKS[slug][1], description="changed")
+                changed = pack(f"@shiyun/{slug}", HISTORICAL[slug], description="changed")
                 source.write_bytes(changed)
                 self.reject_archive(apk, files.items())
             source.write_bytes(files[slug])

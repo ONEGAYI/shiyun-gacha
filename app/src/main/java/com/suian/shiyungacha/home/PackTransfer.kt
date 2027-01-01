@@ -149,7 +149,7 @@ internal class PackTransferState(private val marketHost: MarketHost? = null) : V
 
     suspend fun previewBundled(store: PackStore, pack: BundledPack = BundledPack.BASE) {
         if (page != PackPage.ListPacks || dirty || loadError != null || library?.damage != null) return
-        val source = store.bundles[pack] ?: return
+        val source = store.bundle(pack) ?: return
         notice = null
         previewArchive(store, source.open, source.expectedId)
     }

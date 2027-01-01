@@ -82,7 +82,7 @@ class CreatorKitTest(unittest.TestCase):
                 *("tools/pack/" + name for name in (
                     "cli.py", "sypack.py", "glb.py", "tray_model.py", "templates.py", "egg_patterns.py",
                     "template_shapes.py", "shape_glb.py", "lettering.py", "collection.py", "food_cost.py",
-                    "handoff.py", "market_publish.py", "MARKET.md",
+                    "pack_list.py", "handoff.py", "market_publish.py", "MARKET.md",
                     "MODEL.md", "TEXTURES.md", "LABELS.md", "SDK.md",
                     "example/LICENSE", "example/manifest.json", "example/assets/teahouse/food/egg/food.json",
                     "steamer/manifest.json", "steamer/assets/river/food/cheung_fun/food.json",
@@ -94,7 +94,7 @@ class CreatorKitTest(unittest.TestCase):
             for path in archive.namelist():
                 if path.endswith((".py", ".cmd", ".json", "/LICENSE")):
                     self.assertEqual((ROOT / path).read_bytes(), archive.read(path), path)
-            self.assertEqual(b"1.1.0\n", archive.read("SDK_VERSION"))
+            self.assertEqual(b"1.2.0\n", archive.read("SDK_VERSION"))
             pins = archive.read("tools/art/requirements.txt").decode().splitlines()
             self.assertEqual(["numpy", "pillow"], sorted(line.split("==")[0].lower() for line in pins))
             advanced = archive.read("tools/art/requirements-sdk.txt").decode().splitlines()
@@ -102,6 +102,17 @@ class CreatorKitTest(unittest.TestCase):
             self.assertNotIn("tools/art/requirements-market.txt", archive.namelist())
             locked = (ROOT / "tools/art/requirements.txt").read_text().splitlines()
             self.assertTrue(set(pins + advanced[1:]) <= set(locked))
+
+    def test_unpacked_pack_list_and_lock_need_only_the_standard_library(self):
+        script = """
+from pack_list import pack_keys, locked_pack_keys
+catalog = {"packs": ["tea", "cake"]}
+lock = {"format": 1, "catalog": catalog, "packs": {"cake": {}, "tea": {}}}
+print(*pack_keys(catalog))
+print(*locked_pack_keys(lock))
+"""
+        output = self.run_ok([*PYTHON, "-E", "-c", script], self.kit / "tools/pack")
+        self.assertEqual(["tea cake", "tea cake"], output.splitlines())
 
     @unittest.skipUnless(find_spec("PIL"), "市场发布需要 Pillow")
     def test_unpacked_market_cli_publishes_a_complete_offline_example(self):

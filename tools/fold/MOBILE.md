@@ -32,7 +32,7 @@ Gradle 依赖已缓存时，以下两项就能重建家庭版晚餐场景和分�
 
 `prepareFoldAudio` 把音乐、音效和混音分别写入 `fold/music.ogg`、`effects.ogg` 和 `mix.ogg`。三者都保留原长 10 秒。
 
-红烧肉饭由 `shiyun-food` 制作，随「食运家常」进入菜品库，保存菜单前不会入池。家庭版按[随附包流程](../../docs/base-pack.md#准备随附包)取用。独立审片另需同批发布目录的 `legacy/dinner-bowl/`，运行 `.\gradlew.bat --offline :app:prepareDinnerBowl` 还原旧食器、选菜小图和题字。
+红烧肉饭由 `shiyun-food` 制作，归入「米面主食」。家庭版从[餐品市场](../../docs/base-pack.md#准备随附包)按单菜安装，保存菜单前不会入池。独立审片另需同批发布目录的 `legacy/dinner-bowl/`，运行 `.\gradlew.bat --offline :app:prepareDinnerBowl` 还原旧食器、选菜小图和题字。
 
 ## 按同一拍取纸翼和首盘
 

@@ -158,7 +158,8 @@ internal class PackStore private constructor(
         verifyImage: (String, ByteArray) -> Unit = PackImage::verify,
     ) : this(folder, bundled?.let { mapOf(BundledPack.BASE to BundledSource(null, it)) }.orEmpty(), verifyImage)
 
-    val bundled get() = bundles[BundledPack.BASE]?.open
+    fun bundle(pack: BundledPack) = bundles.entries.firstOrNull { it.key.id == pack.id }?.value
+    val bundled get() = bundle(BundledPack.BASE)?.open
 
     companion object {
         fun marketFamily(folder: File, openAsset: (String) -> InputStream) =
@@ -168,12 +169,23 @@ internal class PackStore private constructor(
             folder: File, openAsset: (String) -> InputStream, verifyImage: (String, ByteArray) -> Unit,
         ) = PackStore(folder, emptyMap(), verifyImage, MarketAssets(openAsset))
 
+        /** 历史三包调用没有清单。现行家庭版只走 marketFamily。 */
         fun family(
             folder: File, openAsset: (String) -> InputStream,
             verifyImage: (String, ByteArray) -> Unit = PackImage::verify,
-        ) = PackStore(folder, BundledPack.entries.associateWith { pack ->
-            BundledSource(pack.id) { openAsset(pack.path) }
-        }, verifyImage)
+        ) = family(folder, BundledPack.legacy, openAsset, verifyImage)
+
+        fun family(
+            folder: File, declared: List<BundledPack>, openAsset: (String) -> InputStream,
+            verifyImage: (String, ByteArray) -> Unit = PackImage::verify,
+        ): PackStore {
+            require(declared.isNotEmpty() && declared.distinctBy { it.id }.size == declared.size) {
+                "随附包声明不能为空或含有重复 ID"
+            }
+            return PackStore(folder, declared.associateWith { pack ->
+                BundledSource(pack.id) { openAsset(pack.path) }
+            }, verifyImage)
+        }
     }
 
     private val index = PackIndex(folder)

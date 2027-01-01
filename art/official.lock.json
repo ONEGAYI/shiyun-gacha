@@ -1,6 +1,13 @@
 {
   "format": 1,
   "catalog": {
+    "packs": [
+      "base",
+      "staples",
+      "breakfast",
+      "western",
+      "drinks-soups"
+    ],
     "facets": {
       "flavor": {
         "name": "口味",
@@ -48,6 +55,7 @@
       {
         "model": "shaomai",
         "id": "shaomai",
+        "pack": "breakfast",
         "name": "糯米烧卖",
         "categories": [
           "主食",
@@ -64,6 +72,7 @@
       {
         "model": "har_gow",
         "id": "har_gow",
+        "pack": "breakfast",
         "name": "水晶虾饺",
         "categories": [
           "点心"
@@ -92,6 +101,7 @@
       {
         "model": "tea_egg",
         "id": "egg",
+        "pack": "base",
         "name": "茶叶蛋",
         "categories": [
           "蛋品"
@@ -105,6 +115,7 @@
       {
         "model": "lava_bun",
         "id": "lava_bun",
+        "pack": "breakfast",
         "name": "奶黄流沙包",
         "categories": [
           "点心"
@@ -119,6 +130,7 @@
       {
         "model": "buns",
         "id": "buns",
+        "pack": "breakfast",
         "name": "鲜肉包",
         "categories": [
           "主食",
@@ -134,6 +146,7 @@
       {
         "model": "huajuan",
         "id": "huajuan",
+        "pack": "breakfast",
         "name": "葱香花卷",
         "categories": [
           "主食",
@@ -148,6 +161,7 @@
       {
         "model": "custard",
         "id": "custard",
+        "pack": "base",
         "name": "水蒸蛋",
         "categories": [
           "蛋品"
@@ -163,6 +177,7 @@
       {
         "model": "braise",
         "id": "braise",
+        "pack": "staples",
         "name": "红烧肉饭",
         "categories": [
           "主食",
@@ -179,6 +194,7 @@
       {
         "model": "wontons",
         "id": "wontons",
+        "pack": "staples",
         "name": "鲜肉小馄饨",
         "categories": [
           "主食",
@@ -194,6 +210,7 @@
       {
         "model": "congee",
         "id": "congee",
+        "pack": "drinks-soups",
         "name": "皮蛋瘦肉粥",
         "categories": [
           "粥汤"
@@ -209,6 +226,7 @@
       {
         "model": "soy_cruller",
         "id": "soy_cruller",
+        "pack": "breakfast",
         "name": "豆浆油条",
         "categories": [
           "主食"
@@ -240,6 +258,7 @@
       {
         "model": "scallion_pie",
         "id": "scallion_pie",
+        "pack": "breakfast",
         "name": "葱油饼",
         "categories": [
           "主食"
@@ -254,6 +273,7 @@
       {
         "model": "jianbing",
         "id": "jianbing",
+        "pack": "breakfast",
         "name": "煎饼果子",
         "categories": [
           "主食"
@@ -268,6 +288,7 @@
       {
         "model": "roujiamo",
         "id": "roujiamo",
+        "pack": "breakfast",
         "name": "肉夹馍",
         "categories": [
           "主食"
@@ -283,6 +304,7 @@
       {
         "model": "hot_noodles",
         "id": "hot_noodles",
+        "pack": "staples",
         "name": "热干面",
         "categories": [
           "主食"
@@ -311,6 +333,7 @@
       {
         "model": "rice_roll",
         "id": "rice_roll",
+        "pack": "staples",
         "name": "粢饭团",
         "categories": [
           "主食"
@@ -324,6 +347,7 @@
       {
         "model": "sandwich",
         "id": "sandwich",
+        "pack": "western",
         "name": "鸡蛋三明治",
         "categories": [
           "主食"
@@ -339,6 +363,7 @@
       {
         "model": "corn_yam",
         "id": "corn_yam",
+        "pack": "breakfast",
         "name": "玉米红薯",
         "categories": [
           "主食"
@@ -373,6 +398,7 @@
       {
         "model": "fried_meat_pie",
         "id": "fried_meat_pie",
+        "pack": "breakfast",
         "name": "炸肉饼",
         "categories": [
           "主食",
@@ -394,6 +420,7 @@
       {
         "model": "kao_leng_mian",
         "id": "kao_leng_mian",
+        "pack": "staples",
         "name": "烤冷面",
         "categories": [
           "主食"
@@ -415,6 +442,7 @@
       {
         "model": "cheung_fun",
         "id": "cheung_fun",
+        "pack": "breakfast",
         "name": "肠粉",
         "categories": [
           "主食",
@@ -436,6 +464,7 @@
       {
         "model": "pepper_pork",
         "id": "pepper_pork",
+        "pack": "base",
         "name": "青椒肉丝",
         "categories": [
           "主菜"
@@ -454,6 +483,7 @@
       {
         "model": "farmhouse_pork",
         "id": "farmhouse_pork",
+        "pack": "base",
         "name": "农家小炒肉",
         "categories": [
           "主菜"
@@ -474,6 +504,7 @@
       {
         "model": "yuxiang_pork",
         "id": "yuxiang_pork",
+        "pack": "base",
         "name": "鱼香肉丝",
         "categories": [
           "主菜"
@@ -493,6 +524,7 @@
       {
         "model": "sweet_sour_pork",
         "id": "sweet_sour_pork",
+        "pack": "base",
         "name": "糖醋里脊",
         "categories": [
           "主菜"
@@ -511,6 +543,7 @@
       {
         "model": "braised_ribs",
         "id": "braised_ribs",
+        "pack": "base",
         "name": "红烧排骨",
         "categories": [
           "主菜"
@@ -529,6 +562,7 @@
       {
         "model": "kung_pao_chicken",
         "id": "kung_pao_chicken",
+        "pack": "base",
         "name": "宫保鸡丁",
         "categories": [
           "主菜"
@@ -548,6 +582,7 @@
       {
         "model": "cola_wings",
         "id": "cola_wings",
+        "pack": "base",
         "name": "可乐鸡翅",
         "categories": [
           "主菜"
@@ -566,6 +601,7 @@
       {
         "model": "potato_beef",
         "id": "potato_beef",
+        "pack": "base",
         "name": "土豆炖牛腩",
         "categories": [
           "主菜"
@@ -586,6 +622,7 @@
       {
         "model": "pickled_fish",
         "id": "pickled_fish",
+        "pack": "base",
         "name": "酸菜鱼",
         "categories": [
           "主菜"
@@ -605,6 +642,7 @@
       {
         "model": "braised_prawns",
         "id": "braised_prawns",
+        "pack": "base",
         "name": "油焖大虾",
         "categories": [
           "主菜"
@@ -623,6 +661,7 @@
       {
         "model": "tomato_eggs",
         "id": "tomato_eggs",
+        "pack": "base",
         "name": "番茄炒蛋",
         "categories": [
           "配菜",
@@ -645,6 +684,7 @@
       {
         "model": "mapo_tofu",
         "id": "mapo_tofu",
+        "pack": "base",
         "name": "麻婆豆腐",
         "categories": [
           "配菜",
@@ -665,6 +705,7 @@
       {
         "model": "minced_pork_eggplant",
         "id": "minced_pork_eggplant",
+        "pack": "base",
         "name": "肉末茄子",
         "categories": [
           "配菜",
@@ -686,6 +727,7 @@
       {
         "model": "sour_spicy_potato",
         "id": "sour_spicy_potato",
+        "pack": "base",
         "name": "酸辣土豆丝",
         "categories": [
           "配菜"
@@ -704,6 +746,7 @@
       {
         "model": "egg_fried_rice",
         "id": "egg_fried_rice",
+        "pack": "staples",
         "name": "蛋炒饭",
         "categories": [
           "主食"
@@ -723,6 +766,7 @@
       {
         "model": "yangzhou_fried_rice",
         "id": "yangzhou_fried_rice",
+        "pack": "staples",
         "name": "扬州炒饭",
         "categories": [
           "主食"
@@ -747,6 +791,7 @@
       {
         "model": "sausage_fried_rice",
         "id": "sausage_fried_rice",
+        "pack": "staples",
         "name": "腊肠炒饭",
         "categories": [
           "主食"
@@ -769,6 +814,7 @@
       {
         "model": "beef_chow_fun",
         "id": "beef_chow_fun",
+        "pack": "staples",
         "name": "干炒牛河",
         "categories": [
           "主食"
@@ -791,6 +837,7 @@
       {
         "model": "pork_rice_noodles",
         "id": "pork_rice_noodles",
+        "pack": "staples",
         "name": "肉丝炒米粉",
         "categories": [
           "主食"
@@ -811,6 +858,7 @@
       {
         "model": "egg_chow_mein",
         "id": "egg_chow_mein",
+        "pack": "staples",
         "name": "鸡蛋炒面",
         "categories": [
           "主食"
@@ -830,6 +878,7 @@
       {
         "model": "pork_chow_mein",
         "id": "pork_chow_mein",
+        "pack": "staples",
         "name": "肉丝炒面",
         "categories": [
           "主食"
@@ -851,6 +900,7 @@
       {
         "model": "steamed_rice",
         "id": "steamed_rice",
+        "pack": "staples",
         "name": "白米饭",
         "categories": [
           "主食"
@@ -892,6 +942,7 @@
       {
         "model": "chilli_chicken",
         "id": "chilli_chicken",
+        "pack": "base",
         "name": "辣子鸡",
         "categories": [
           "主菜"
@@ -913,6 +964,7 @@
       {
         "model": "huangmen_chicken",
         "id": "huangmen_chicken",
+        "pack": "base",
         "name": "黄焖鸡",
         "categories": [
           "主菜"
@@ -933,6 +985,7 @@
       {
         "model": "potato_chicken",
         "id": "potato_chicken",
+        "pack": "base",
         "name": "土豆烧鸡",
         "categories": [
           "主菜"
@@ -954,6 +1007,7 @@
       {
         "model": "poached_chicken",
         "id": "poached_chicken",
+        "pack": "base",
         "name": "白切鸡",
         "categories": [
           "主菜"
@@ -973,6 +1027,7 @@
       {
         "model": "black_pepper_beef",
         "id": "black_pepper_beef",
+        "pack": "base",
         "name": "黑椒牛柳",
         "categories": [
           "主菜"
@@ -993,6 +1048,7 @@
       {
         "model": "hunan_beef",
         "id": "hunan_beef",
+        "pack": "base",
         "name": "小炒黄牛肉",
         "categories": [
           "主菜"
@@ -1013,6 +1069,7 @@
       {
         "model": "scallion_beef",
         "id": "scallion_beef",
+        "pack": "base",
         "name": "葱爆牛肉",
         "categories": [
           "主菜"
@@ -1033,6 +1090,7 @@
       {
         "model": "chilli_fish",
         "id": "chilli_fish",
+        "pack": "base",
         "name": "水煮鱼",
         "categories": [
           "主菜"
@@ -1053,6 +1111,7 @@
       {
         "model": "steamed_bass",
         "id": "steamed_bass",
+        "pack": "base",
         "name": "清蒸鲈鱼",
         "categories": [
           "主菜"
@@ -1072,6 +1131,7 @@
       {
         "model": "braised_fish",
         "id": "braised_fish",
+        "pack": "base",
         "name": "红烧鱼",
         "categories": [
           "主菜"
@@ -1092,6 +1152,7 @@
       {
         "model": "shrimp_eggs",
         "id": "shrimp_eggs",
+        "pack": "base",
         "name": "虾仁滑蛋",
         "categories": [
           "主菜",
@@ -1113,6 +1174,7 @@
       {
         "model": "pepper_eggs",
         "id": "pepper_eggs",
+        "pack": "base",
         "name": "青椒炒蛋",
         "categories": [
           "配菜",
@@ -1133,6 +1195,7 @@
       {
         "model": "chive_eggs",
         "id": "chive_eggs",
+        "pack": "base",
         "name": "韭菜炒蛋",
         "categories": [
           "配菜",
@@ -1153,6 +1216,7 @@
       {
         "model": "bitter_melon_eggs",
         "id": "bitter_melon_eggs",
+        "pack": "base",
         "name": "苦瓜炒蛋",
         "categories": [
           "配菜",
@@ -1174,6 +1238,7 @@
       {
         "model": "homestyle_tofu",
         "id": "homestyle_tofu",
+        "pack": "base",
         "name": "家常豆腐",
         "categories": [
           "配菜"
@@ -1195,6 +1260,7 @@
       {
         "model": "di_san_xian",
         "id": "di_san_xian",
+        "pack": "base",
         "name": "地三鲜",
         "categories": [
           "配菜"
@@ -1214,6 +1280,7 @@
       {
         "model": "dry_fried_beans",
         "id": "dry_fried_beans",
+        "pack": "base",
         "name": "干煸四季豆",
         "categories": [
           "配菜"
@@ -1235,6 +1302,7 @@
       {
         "model": "torn_cabbage",
         "id": "torn_cabbage",
+        "pack": "base",
         "name": "手撕包菜",
         "categories": [
           "配菜"
@@ -1256,6 +1324,7 @@
       {
         "model": "garlic_lettuce",
         "id": "garlic_lettuce",
+        "pack": "base",
         "name": "蒜蓉生菜",
         "categories": [
           "配菜"
@@ -1275,6 +1344,7 @@
       {
         "model": "stir_fried_broccoli",
         "id": "stir_fried_broccoli",
+        "pack": "base",
         "name": "清炒西兰花",
         "categories": [
           "配菜"
@@ -1294,6 +1364,7 @@
       {
         "model": "shiitake_bok_choy",
         "id": "shiitake_bok_choy",
+        "pack": "base",
         "name": "香菇油菜",
         "categories": [
           "配菜"
@@ -1314,6 +1385,7 @@
       {
         "model": "dry_pot_cauliflower",
         "id": "dry_pot_cauliflower",
+        "pack": "base",
         "name": "干锅花菜",
         "categories": [
           "配菜"
@@ -1334,6 +1406,7 @@
       {
         "model": "vinegar_cabbage",
         "id": "vinegar_cabbage",
+        "pack": "base",
         "name": "醋溜白菜",
         "categories": [
           "配菜"
@@ -1398,7 +1471,7 @@
       {
         "model": "ramen",
         "id": "ramen",
-        "pack": "western",
+        "pack": "staples",
         "name": "拉面",
         "categories": [
           "主食"
@@ -1617,6 +1690,7 @@
       {
         "model": "curry_cutlet_rice",
         "id": "curry_cutlet_rice",
+        "pack": "staples",
         "name": "咖喱鸡排饭",
         "categories": [
           "主食",
@@ -1640,6 +1714,7 @@
       {
         "model": "teriyaki_rice",
         "id": "teriyaki_rice",
+        "pack": "staples",
         "name": "照烧鸡腿饭",
         "categories": [
           "主食",
@@ -1662,6 +1737,7 @@
       {
         "model": "char_siu_rice",
         "id": "char_siu_rice",
+        "pack": "staples",
         "name": "广式叉烧饭",
         "categories": [
           "主食",
@@ -1685,6 +1761,7 @@
       {
         "model": "eel_rice",
         "id": "eel_rice",
+        "pack": "staples",
         "name": "鳗鱼饭",
         "categories": [
           "主食",
@@ -1707,6 +1784,7 @@
       {
         "model": "beef_rice",
         "id": "beef_rice",
+        "pack": "staples",
         "name": "肥牛饭",
         "categories": [
           "主食",
@@ -1730,6 +1808,7 @@
       {
         "model": "claypot_rice",
         "id": "claypot_rice",
+        "pack": "staples",
         "name": "腊味煲仔饭",
         "categories": [
           "主食",
@@ -1753,6 +1832,7 @@
       {
         "model": "pork_cabbage_dumplings",
         "id": "pork_cabbage_dumplings",
+        "pack": "staples",
         "name": "猪肉白菜水饺",
         "categories": [
           "主食"
@@ -1774,6 +1854,7 @@
       {
         "model": "beef_potstickers",
         "id": "beef_potstickers",
+        "pack": "staples",
         "name": "牛肉锅贴",
         "categories": [
           "主食"
@@ -1795,6 +1876,7 @@
       {
         "model": "lanzhou_noodles",
         "id": "lanzhou_noodles",
+        "pack": "staples",
         "name": "兰州牛肉面",
         "categories": [
           "主食"
@@ -1817,6 +1899,7 @@
       {
         "model": "chongqing_noodles",
         "id": "chongqing_noodles",
+        "pack": "staples",
         "name": "重庆小面",
         "categories": [
           "主食"
@@ -1837,6 +1920,7 @@
       {
         "model": "luosifen",
         "id": "luosifen",
+        "pack": "staples",
         "name": "螺蛳粉",
         "categories": [
           "主食"
@@ -1857,6 +1941,7 @@
       {
         "model": "guilin_noodles",
         "id": "guilin_noodles",
+        "pack": "staples",
         "name": "桂林米粉",
         "categories": [
           "主食"
@@ -1982,6 +2067,7 @@
       {
         "model": "malatang",
         "id": "malatang",
+        "pack": "western",
         "name": "麻辣烫",
         "categories": [
           "主菜",
@@ -2004,6 +2090,7 @@
       {
         "model": "maocai",
         "id": "maocai",
+        "pack": "western",
         "name": "冒菜",
         "categories": [
           "主菜"
@@ -2024,6 +2111,7 @@
       {
         "model": "mala_pot",
         "id": "mala_pot",
+        "pack": "western",
         "name": "麻辣香锅",
         "categories": [
           "主菜"
@@ -2046,6 +2134,7 @@
       {
         "model": "chuanchuan",
         "id": "chuanchuan",
+        "pack": "western",
         "name": "串串香",
         "categories": [
           "主菜"
@@ -2067,6 +2156,7 @@
       {
         "model": "nine_grid_hotpot",
         "id": "nine_grid_hotpot",
+        "pack": "western",
         "name": "九宫格火锅",
         "categories": [
           "主菜"
@@ -2089,6 +2179,7 @@
       {
         "model": "lamb_skewers",
         "id": "lamb_skewers",
+        "pack": "western",
         "name": "羊肉串",
         "categories": [
           "主菜"
@@ -2109,6 +2200,7 @@
       {
         "model": "grilled_wings",
         "id": "grilled_wings",
+        "pack": "western",
         "name": "烤鸡翅",
         "categories": [
           "主菜"
@@ -2129,6 +2221,7 @@
       {
         "model": "grilled_eggplant",
         "id": "grilled_eggplant",
+        "pack": "western",
         "name": "烤茄子",
         "categories": [
           "配菜"
@@ -2149,6 +2242,7 @@
       {
         "model": "grilled_oysters",
         "id": "grilled_oysters",
+        "pack": "western",
         "name": "烤生蚝",
         "categories": [
           "主菜"
@@ -2170,6 +2264,7 @@
       {
         "model": "crayfish",
         "id": "crayfish",
+        "pack": "western",
         "name": "小龙虾",
         "categories": [
           "主菜"
@@ -2190,6 +2285,7 @@
       {
         "model": "fried_skewers",
         "id": "fried_skewers",
+        "pack": "western",
         "name": "炸串",
         "categories": [
           "点心",
@@ -2306,7 +2402,7 @@
       {
         "model": "mushroom_soup",
         "id": "mushroom_soup",
-        "pack": "drinks-soups",
+        "pack": "western",
         "name": "奶油蘑菇汤",
         "categories": [
           "汤羹",
@@ -2446,6 +2542,7 @@
       {
         "model": "smashed_cucumber",
         "id": "smashed_cucumber",
+        "pack": "base",
         "name": "拍黄瓜",
         "categories": [
           "配菜"
@@ -2465,6 +2562,7 @@
       {
         "model": "wood_ear_salad",
         "id": "wood_ear_salad",
+        "pack": "base",
         "name": "凉拌木耳",
         "categories": [
           "配菜"
@@ -2483,6 +2581,7 @@
       {
         "model": "fuqi_feipian",
         "id": "fuqi_feipian",
+        "pack": "base",
         "name": "夫妻肺片",
         "categories": [
           "主菜",
@@ -2503,6 +2602,7 @@
       {
         "model": "braised_duck_leg",
         "id": "braised_duck_leg",
+        "pack": "base",
         "name": "卤鸭腿",
         "categories": [
           "主菜"
@@ -2523,6 +2623,7 @@
       {
         "model": "spiced_beef",
         "id": "spiced_beef",
+        "pack": "base",
         "name": "酱牛肉",
         "categories": [
           "主菜",
@@ -2543,7 +2644,7 @@
       {
         "model": "croissant",
         "id": "croissant",
-        "pack": "western",
+        "pack": "breakfast",
         "name": "牛角包",
         "categories": [
           "主食",
@@ -2565,7 +2666,7 @@
       {
         "model": "toast",
         "id": "toast",
-        "pack": "western",
+        "pack": "breakfast",
         "name": "吐司",
         "categories": [
           "主食"
@@ -2586,7 +2687,7 @@
       {
         "model": "egg_tart",
         "id": "egg_tart",
-        "pack": "western",
+        "pack": "breakfast",
         "name": "蛋挞",
         "categories": [
           "点心"
@@ -2606,7 +2707,7 @@
       {
         "model": "pineapple_bun",
         "id": "pineapple_bun",
-        "pack": "western",
+        "pack": "breakfast",
         "name": "菠萝包",
         "categories": [
           "点心",
@@ -2627,7 +2728,7 @@
       {
         "model": "bagel",
         "id": "bagel",
-        "pack": "western",
+        "pack": "breakfast",
         "name": "贝果",
         "categories": [
           "主食"
@@ -2646,7 +2747,7 @@
       {
         "model": "doughnut",
         "id": "doughnut",
-        "pack": "western",
+        "pack": "breakfast",
         "name": "甜甜圈",
         "categories": [
           "点心"
@@ -2668,7 +2769,7 @@
       {
         "model": "fruit_platter",
         "id": "fruit_platter",
-        "pack": "drinks-soups",
+        "pack": "breakfast",
         "name": "水果拼盘",
         "categories": [
           "点心"
@@ -2688,7 +2789,7 @@
       {
         "model": "chicken_salad",
         "id": "chicken_salad",
-        "pack": "western",
+        "pack": "breakfast",
         "name": "鸡胸肉沙拉",
         "categories": [
           "主菜",
@@ -2710,7 +2811,7 @@
       {
         "model": "avocado_salad",
         "id": "avocado_salad",
-        "pack": "western",
+        "pack": "breakfast",
         "name": "牛油果沙拉",
         "categories": [
           "配菜"
@@ -2730,7 +2831,7 @@
       {
         "model": "oatmeal",
         "id": "oatmeal",
-        "pack": "drinks-soups",
+        "pack": "breakfast",
         "name": "燕麦碗",
         "categories": [
           "主食"
@@ -2757,48 +2858,74 @@
       "manifest": {
         "format": 1,
         "id": "@shiyun/base",
-        "name": "食运家常",
-        "version": "1.6.0",
+        "name": "家常菜肴",
+        "version": "1.7.0",
         "authors": [
           "食运制作组"
         ],
-        "description": "94 道餐品，有家常三餐、爽口凉菜、卤味，以及周末的火锅和烧烤。",
+        "description": "家常荤素小炒、鱼虾、蛋与豆腐，再搭一盘凉菜或卤味。",
         "textureLayouts": {
           "assets/shiyun/food/egg/textures/plate.png": "plate-v1",
           "assets/shiyun/food/egg/textures/egg.png": "egg-v1"
         }
       },
-      "sha256": "9b53c5215604f25f40ea459853e355cfe468af4310c55ea5b34d4e23725e5dcf"
+      "sha256": "0dc2ba7c2589e96c665c74a3cd296a82d7b72d73e202f2882a5455f819c076ab"
     },
-    "drinks-soups": {
+    "staples": {
       "manifest": {
         "format": 1,
-        "id": "@shiyun/drinks-soups",
-        "name": "饮品与汤",
-        "version": "1.3.0",
+        "id": "@shiyun/staples",
+        "name": "米面主食",
+        "version": "1.0.0",
         "authors": [
           "食运制作组"
         ],
-        "description": "21 款饮品、汤羹和甜点。早餐吃碗热燕麦，正餐配一碗汤，下午来份鲜果或茶饮。"
+        "description": "从一碗白米饭到盖饭、炒粉、汤面，还有饺子和馄饨。"
       },
-      "sha256": "4e889c27fccb8142ddee3ab0eb0c5867bcbaf52b93c96e854b2818052d1ee977"
+      "sha256": "62b8633f5afd530f5e3f61ba8fe4f59a2a30c9e71b71461010e38008784a180c"
+    },
+    "breakfast": {
+      "manifest": {
+        "format": 1,
+        "id": "@shiyun/breakfast",
+        "name": "早餐与轻食",
+        "version": "1.0.0",
+        "authors": [
+          "食运制作组"
+        ],
+        "description": "早点摊的小吃、面包房的烘焙，以及水果、沙拉和燕麦碗。"
+      },
+      "sha256": "bd016d05611a1e17dbd37ce3af65ba4cba847d5b668f4ec550826a4c527bb64c"
     },
     "western": {
       "manifest": {
         "format": 1,
         "id": "@shiyun/western",
-        "name": "西餐、日韩与烘焙",
-        "version": "1.2.0",
+        "name": "外食与聚餐",
+        "version": "1.3.0",
         "authors": [
           "食运制作组"
         ],
-        "description": "21 道餐品，从牛排、寿司、石锅拌饭到各式面包、蛋挞和沙拉。"
+        "description": "从汉堡快餐到火锅、烧烤，也有西式正餐和日韩料理。"
       },
-      "sha256": "460e828c76b39f369acb4e5e64c7ec9b710a455c57fb4c936e2c434c8caadc1f"
+      "sha256": "3d71b500770ece35ce0122117d9071417ee9b0e3c051cef1e571c9b46a843793"
+    },
+    "drinks-soups": {
+      "manifest": {
+        "format": 1,
+        "id": "@shiyun/drinks-soups",
+        "name": "汤饮与甜点",
+        "version": "1.4.0",
+        "authors": [
+          "食运制作组"
+        ],
+        "description": "一碗热粥或汤羹，一杯饮品，或一份餐后甜点。"
+      },
+      "sha256": "02cd42ac664cc0e1a9479fdf5280943602b615e9f1cfe9e9052995851bcb0ca5"
     }
   },
   "reports": {
-    "catalog.csv": "9e97d1d3498f20b5c3dbd0b70cc85e61ca49e3b0834ddad6547d00d93ddcf335",
+    "catalog.csv": "c2fd5de4e62f8233d2196d7f00f099b5de0821cd4abcd4a49a23c12a336f6d29",
     "plates.json": "e8061587e163f40d7f4abc80069d5528aebc407b62246c64c8d3e15daf92830f",
     "bowl.json": "106b9735cb5fc401c4e1614a4b8b1e24e33bfc1c8f5b87105be8f0eda9651689"
   },
